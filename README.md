@@ -108,7 +108,7 @@ Try “Hide the promotional banner on this page and check that it stays hidden a
 
 The server and model provider receive recent chat text, current attachments, selected references and tool results. With the page chip on, that can include sensitive page content. Turn the chip off to omit the target tab for a new request. Earlier chat text and the linked app's metadata can still contain site details. The server keeps no chat database. Provider retention policies still apply.
 
-Cloud only runs from chat. It has no local shell, file access or native connectors. Automatic repairs require a local agent. Apps that call `tk.ai` require your own provider. Other saved changes keep working offline.
+Cloud supports chat and tool-free app inference through `tk.ai`. It has no local shell, file access or native connectors. Automatic repairs require a local agent. Other saved changes keep working offline.
 
 ### Run the preview server
 
