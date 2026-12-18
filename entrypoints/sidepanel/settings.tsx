@@ -1,4 +1,5 @@
-import { IntegrationSettings, IntegrationsList } from "./integrations/Settings";
+import { IntegrationsList } from "./integrations/Integrations";
+import type { Integration } from "../../shared/integrations/types";
 import { useEffect, useRef, useState } from "react";
 import {
   listAccounts,
@@ -434,13 +435,13 @@ function Pair() {
   return <div ref={ref} className="connect" />;
 }
 export function SettingsView({
-  discoveryUrl,
+  openIntegration,
   settings,
   sources,
   choose,
   back,
 }: {
-  discoveryUrl?: string;
+  openIntegration: (start: string | Integration) => void;
   settings: Settings;
   sources: Sources;
   choose: Choose;
@@ -452,9 +453,6 @@ export function SettingsView({
   const api =
     form === "gateway" ? "openai" : form === "cloud" ? undefined : form;
   const [adding, setAdding] = useState(false);
-  const [integration, setIntegration] = useState(
-    discoveryUrl === undefined ? undefined : { url: discoveryUrl, fromChat: true },
-  );
   const [pair, setPair] = useState(false);
   const [working, setWorking] = useState<AbortController>();
   const login = useRef<AbortController | null>(null);
@@ -640,12 +638,6 @@ export function SettingsView({
       <button className="btn wide press">Save and use</button>
     </form>
   );
-  if (integration !== undefined) {
-    return <IntegrationSettings initialUrl={integration.url}
-      back={integration.fromChat ? back : () => setIntegration(undefined)}
-      fromChat={integration.fromChat}
-      done={() => setIntegration(undefined)} />;
-  }
   return (
     <>
       <Head
@@ -828,7 +820,7 @@ export function SettingsView({
               </button>
             )}
           </div>
-          <IntegrationsList add={() => setIntegration({ url: "", fromChat: false })} />
+          <IntegrationsList open={openIntegration} />
           <div className="list">
             <button
               type="button"

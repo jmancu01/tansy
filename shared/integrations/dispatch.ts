@@ -1,71 +1,64 @@
-import { catalogFor, connections, host, resolveCall } from "./client";
-import { parseTool } from "../../extension/parse.js";
-import { readHtmlApps } from "../catalog";
+import { callSite } from "./session";
+import { host, integrations } from "./store";
+import type { CallInput } from "./types";
 
-export async function dispatchIntegration(
-  appId: string,
-  token: string,
-  params: { integrationId: string; operationId: string; input: unknown },
+// One call from a running app, or from the agent trying an action. The caller
+// has already checked that the user approved this action for this app, and
+// `live` tells whether it still runs. With `anyOutput` the answer is returned
+// even when it differs from the action's output schema.
+export async function callIntegration(
+  app: { name: string },
+  live: () => Promise<boolean>,
+  params: { integrationId: string; operationId: string; input: CallInput },
+  anyOutput = false,
 ) {
   const { integrationId, operationId, input } = params;
-  const app = (await readHtmlApps())[appId];
-  if (!app || app.surface !== "panel")
-    throw new Error("Open the integration in its panel.");
-  const account = (await connections()).find(
-    (c) => c.catalog.id === integrationId,
-  );
-  if (!account) throw new Error("Connect the integration in Settings.");
-  const { accountRef } = account;
-  const catalog = await catalogFor(account, parseTool(app.html).integrations);
-  const op = resolveCall(
-    catalog,
-    parseTool(app.html).integrations,
-    operationId,
-  );
-  const request = {
-    integrationId,
-    revision: catalog.revision,
-    operationId,
-    input,
-  };
-  const check = async () => {
-    const { tokens, running } = (await browser.storage.local.get([
-      "tokens",
-      "running",
-    ])) as {
-      tokens?: Record<string, string>;
-      running?: Record<string, unknown>;
-    };
-    if (tokens?.[appId] !== token || !running?.[appId])
-      throw new Error("App stopped or changed.");
-  };
-  await check();
-  const allowed = await browser.runtime.sendMessage({
-    to: "integrationApproval",
-    appId,
-    token,
-    name: app.name,
-    destination: catalog.origin,
-    account: accountRef.slice(-8),
-    operation: op.id,
-    method: op.method,
-    path: op.path,
-    effect: op.effect,
-    input,
-  });
-  if (allowed !== true) throw new Error("Request declined.");
-  await check();
+  const all = await integrations();
+  const integration = Object.hasOwn(all, integrationId)
+    ? all[integrationId]!
+    : undefined;
+  const operation =
+    integration && Object.hasOwn(integration.operations, operationId)
+      ? integration.operations[operationId]!
+      : undefined;
+  if (!integration || !operation)
+    throw new Error(
+      "Connect this integration in Settings, then rebuild the app.",
+    );
+  if (operation.effect === "write") {
+    // Reads were approved when the app started. The user confirms every write.
+    const request = crypto.randomUUID();
+    const allowed = await browser.runtime
+      .sendMessage({
+        to: "integrationApproval",
+        request,
+        name: app.name,
+        destination: integration.origin,
+        operation: operation.id,
+        method: operation.method,
+        path: operation.path,
+        input,
+      })
+      .catch(() => undefined);
+    // Another window may still show the question.
+    void browser.runtime
+      .sendMessage({ to: "integrationApproval", close: request })
+      .catch(() => {});
+    if (allowed === undefined)
+      throw new Error("Open the Tansy panel to approve this write.");
+    if (allowed !== true) throw new Error("Request declined.");
+    if (!(await live())) throw new Error("App stopped or changed.");
+  }
+  const sent = anyOutput ? { ...operation, output: {} } : operation;
   try {
-    return await host("execute", {
-      appId,
-      accountRef,
-      request,
-      ...(account.index ? { snapshot: catalog } : {}),
-    });
+    // A token is added by the local connector, a browser session by the site's tab.
+    return integration.auth === "session"
+      ? await callSite(integration, sent, input)
+      : await host("execute", { id: integrationId, operation: sent, input });
   } catch (error) {
-    // A disconnected host may have dispatched the request before losing the receipt.
+    // A disconnected connector may have sent the request before losing the receipt.
     if (
-      op.effect === "write" &&
+      operation.effect === "write" &&
       !(error instanceof Error && /^[A-Z_]+$/.test(error.message))
     )
       throw new Error("WRITE_UNKNOWN");

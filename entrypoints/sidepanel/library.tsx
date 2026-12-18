@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { openFrame, closeFrame, hasFrame } from "../../extension/frames.js";
-import { CAPABILITIES } from "../../extension/capabilities.js";
+import { describeCapability } from "../../extension/capabilities.js";
 import { I } from "../../extension/kit.js";
 
 import { BackButton, Head, Icon } from "./Chat";
@@ -96,7 +96,7 @@ function PermissionDialog({
       <h2 id="approveName">{approval.name} wants to</h2>
       <ul id="approveList">
         {approval.capabilities.map((c) => (
-          <li key={c}>{CAPABILITIES[c as keyof typeof CAPABILITIES]}</li>
+          <li key={c}>{describeCapability(c)}</li>
         ))}
       </ul>
       <p className="muted">Only allow this for apps you trust.</p>

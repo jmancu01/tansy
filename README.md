@@ -102,11 +102,18 @@ The extension keeps the original browser agent's ID. An older unpacked extension
 
 ## API integrations (pilot)
 
-Install the updated local connector with `pnpm run setup` and reload the extension. Open **Settings → API integrations** or send `/connect example.com` in chat. The command looks up public documentation automatically. In Settings, choose **Find documentation**. Describe your goal and choose **Find actions** or select pages manually. Paste or upload OpenAPI 3 JSON, structured Markdown or catalog JSON without credentials. Review the generated definition, fix unresolved schemas and mark each operation as `read` or `write` (OpenAPI extension `x-effect`). Validate, check the origin and approve. Public APIs and manually supplied bearer tokens are supported. Bearer storage currently requires macOS Keychain.
+Install the local connector with `pnpm run setup` and reload the extension. Send `/connect example.com` or `/connect` with a product name in chat. The browser agent finds out how the service works and proposes the integration in the chat. It reads the public API documentation, and when the tab shows the service's web app it also scans the calls that page makes to its own API. The proposal connects the way the service signs in:
 
-Enable **Attach to builder** to share the reviewed operation descriptions with the selected model on future builds. Ask for a panel app that uses the integration by name. Each call requires approval in the panel. Check the destination and fields before allowing a request. Disconnect in Settings to invalidate access. If a write returns `WRITE_UNKNOWN`, check the provider before trying again.
+- **Sign in with the service.** For an API that publishes an OAuth sign-in. Tansy opens the service's sign-in page in a tab. There is no token to paste, and the access stays in macOS Keychain.
+- **Your sign-in in the browser.** For a web app's own API. There is no token to paste. Tansy calls the API from your open tab of the site, signed in as that page is, so keep a signed-in tab open.
+- **Bearer token.** For a documented API. You enter the token, which stays in macOS Keychain.
+- **Public API.** No sign-in.
 
-See the [pilot guide](docs/integrations/pilot.md) for a sample catalog, builder prompt and offline checks.
+Review the API address, the way to sign in, the fixed headers and the actions, then choose **Connect** or **Sign in and connect**. After that the agent can try the actions, add more and correct them on its own. To set one up by hand, or in a Build tool chat, open **Settings → Add integration** and enter a public documentation URL or an OpenAPI 3 JSON file.
+
+One connection serves every app. Ask for an app that uses the integration by name. Tansy takes the actions the app needs from that integration's library and looks up the missing ones. Running the app asks once for its actions. Reads then run without a prompt, and Tansy asks before every write. If a write returns `WRITE_UNKNOWN`, check the provider before trying again.
+
+See [how integrations work](docs/integrations.md) for the model and the checks.
 
 ## Tansy Cloud (private preview)
 

@@ -46,34 +46,36 @@ if (location.pathname !== '/offscreen.html') addEventListener('pagehide', () => 
     chrome.runtime.sendMessage({ type: 'rpc', token, method: 'stop' }).catch(() => {});
 });
 
-// The parent panel owns this dialog. An app cannot approve its own request.
-chrome.runtime.onMessage.addListener((m, sender, reply) => {
-  if (m?.to !== 'integrationApproval' || sender.id !== chrome.runtime.id ||
-      !frames.has(m.appId) || frames.get(m.appId).token !== m.token) return;
-  const dialog = document.createElement('dialog');
-  dialog.className = 'api-consent';
-  const title = document.createElement('strong');
-  title.textContent = m.effect === 'write' ? 'Allow this write?' : 'Allow this request?';
-  const detail = document.createElement('pre');
-  detail.textContent = [m.name, m.destination, 'Account · ' + m.account, m.operation,
-    m.method + ' ' + m.path, JSON.stringify(m.input, null, 2)].join('\n');
-  dialog.append(title, detail);
-  for (const label of ['Cancel', 'Allow once']) {
-    const button = document.createElement('button');
-    button.textContent = label;
-    button.onclick = () => finish(label === "Allow once");
-    dialog.append(button);
-  }
+// A panel asks the user before an app writes through an integration. An app
+// cannot answer for itself: its frame has no access to extension messages.
+const asking = new Map();
+if (location.pathname !== '/offscreen.html') chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.to !== 'integrationApproval' || sender.id !== chrome.runtime.id) return;
+  if (m.close) return void asking.get(m.close)?.(false);
+  const el = (tag, text = '', className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
+  const dialog = el('dialog', '', 'api-consent');
+  const cancel = el('button', 'Cancel', 'btn quiet');
+  const allow = el('button', 'Allow once', 'btn');
+  cancel.onclick = () => finish(false);
+  allow.onclick = () => finish(true);
+  const buttons = el('div', '', 'two-btn');
+  buttons.append(cancel, allow);
+  dialog.append(
+    el('h2', 'Allow this write?'),
+    el('p', `${m.name} wants to change data on ${new URL(m.destination).host}.`),
+    el('pre', `${m.method} ${m.path}\n${JSON.stringify(m.input, null, 2)}`),
+    buttons);
   const timer = setTimeout(() => finish(false), 60000);
   // The close event may wait for a rendering frame in a background panel.
   function finish(allowed) {
-    if (!dialog.isConnected) return;
+    if (!asking.delete(m.request)) return;
     clearTimeout(timer);
     dialog.onclose = null;
     dialog.close();
     dialog.remove();
-    reply(allowed && frames.get(m.appId)?.token === m.token);
+    reply(allowed);
   }
+  asking.set(m.request, finish);
   dialog.onclose = () => finish(false);
   document.body.append(dialog);
   dialog.showModal();

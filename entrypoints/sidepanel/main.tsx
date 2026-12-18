@@ -1,4 +1,5 @@
-import { discoveryCommand } from "../../shared/integrations/discovery";
+import { IntegrationSetup } from "./integrations/Integrations";
+import type { Integration } from "../../shared/integrations/types";
 import { HOST_VERSION } from "../../extension/host-version.js";
 import type { Image } from "../../shared/protocol";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
@@ -84,7 +85,8 @@ addEventListener(
 
 type View =
   | { screen: "chat" }
-  | { screen: "settings"; discoveryUrl?: string }
+  | { screen: "settings" }
+  | { screen: "integration"; start: string | Integration; from: "chat" | "settings" }
   | { screen: "apps" };
 
 function locationFor(tab?: Parameters<typeof pageFromTab>[0]) {
@@ -424,14 +426,6 @@ function Root({
     references?: Pending["references"],
   ) {
     const s = current.current;
-    const discoveryUrl = discoveryCommand(text);
-    if (
-      discoveryUrl !== undefined && !retry && !removal &&
-      !images.length && !picks.length && !references?.length
-    ) {
-      setView({ screen: "settings", discoveryUrl });
-      return true;
-    }
     const id = removal ? undefined : s.active;
     const lock = id ?? composerKey;
     if (
@@ -748,13 +742,28 @@ function Root({
       case "settings":
         return (
           <SettingsView
-            discoveryUrl={view.discoveryUrl}
+            openIntegration={(start) =>
+              setView({ screen: "integration", start, from: "settings" })
+            }
             settings={settings}
             sources={sources}
             choose={choose}
             back={back}
           />
         );
+      case "integration": {
+        const leave = () =>
+          setView({ screen: view.from === "chat" ? "chat" : "settings" });
+        return (
+          <IntegrationSetup
+            start={view.start}
+            proposed={view.from === "chat" && typeof view.start !== "string"}
+            backTitle={view.from === "chat" ? "Back to chat" : "Back to settings"}
+            back={leave}
+            done={leave}
+          />
+        );
+      }
       case "apps":
         return (
           <AppsView
@@ -791,6 +800,8 @@ function Root({
               setAttachment,
               page,
               settingsView: () => setView({ screen: "settings" }),
+              connect: (start) =>
+                setView({ screen: "integration", start, from: "chat" }),
             }}
             windowId={windowId}
             state={state}

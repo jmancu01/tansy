@@ -28,6 +28,16 @@ export const CAPABILITIES = {
   pages: 'Run code inside any open page'
 };
 
+// An approved integration action is a capability too: "api:<integration>:<operation>".
+// Running an app asks for it once, like any other capability.
+const ACTION = /^api:([a-zA-Z_][\w.-]*):([a-zA-Z_][\w.-]*)$/;
+export const actionCapability = (integration, operation) => `api:${integration}:${operation}`;
+export const isCapability = name => Object.hasOwn(CAPABILITIES, name) || ACTION.test(name);
+export function describeCapability(name) {
+  const [, integration, operation] = ACTION.exec(name) || [];
+  return integration ? `Use ${integration}: ${operation.replace(/[._-]+/g, ' ')}` : CAPABILITIES[name];
+}
+
 export const EVENTS = [
   'tabs.onCreated', 'tabs.onUpdated', 'tabs.onActivated', 'tabs.onRemoved', 'windows.onFocusChanged',
   'tabGroups.onUpdated', 'bookmarks.onCreated', 'bookmarks.onRemoved', 'history.onVisited',

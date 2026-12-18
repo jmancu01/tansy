@@ -29,7 +29,8 @@ export function native(request, { signal, onEvent } = {}) {
       try { port?.postMessage({ type: 'cancel' }); } catch {}
       finish(signal.reason);
     };
-    const long = request.type === 'complete' || request.type === 'signin';
+    // Signing in to a service waits for the user, like a turn does.
+    const long = request.type === 'complete' || request.type === 'signin' || request.service?.auth === 'oauth';
     const timer = setTimeout(() => finish(new Error('The local agent did not answer in time.')), long ? 660_000 : 35_000);
     signal?.addEventListener('abort', abort, { once: true });
     try {
@@ -49,6 +50,11 @@ export function native(request, { signal, onEvent } = {}) {
         if (event.type === 'cancelled') return finish(new DOMException('Cancelled', 'AbortError'));
         if (request.type === 'status' && event.type === 'status') return finish(null, event);
         if (request.type !== 'status' && event.type === 'result') return finish(null, event.value);
+        // The connector asks for a sign-in page while it waits for the user.
+        if (request.type === 'integration' && event.type === 'open') {
+          try { onEvent?.(event); } catch (error) { finish(error); }
+          return;
+        }
         if (request.type !== 'complete' || !['text', 'thinking', 'approve'].includes(event.type))
           return finish(oldHost());
         if (event.type === 'approve') approvals.set(event.id, port);

@@ -1,5 +1,7 @@
 import { CornerDownLeft, Plug } from "lucide-react";
-import { discoveryCommand } from "../../shared/integrations/discovery";
+import { connectCommand } from "./integrations/command";
+import { Proposal } from "./integrations/Proposal";
+import type { Integration } from "../../shared/integrations/types";
 import { ContextPicker, References, SiteLinks } from "./Context";
 import type { Reference } from "../../shared/chat/references";
 import type { Connection } from "../../shared/chat/client";
@@ -73,7 +75,11 @@ function Running({
             data-waiting={asking || undefined}
             onClick={() => open(c.id)}
           >
-            {host ? <img src={pageIcon(c.url!)} alt="" /> : <Icon html={I.spark} />}
+            {host ? (
+              <img src={pageIcon(c.url!)} alt="" />
+            ) : (
+              <Icon html={I.spark} />
+            )}
             <span>{c.title || host}</span>
             <i aria-hidden />
           </button>
@@ -137,14 +143,17 @@ const steps: Record<string, { label: string; icon: string }> = {
   app_evidence: { label: "Local results", icon: I.text },
   app_rejected: { label: "App not saved", icon: I.x },
   delete_app: { label: "Deleted app", icon: I.x },
+  read_docs: { label: "Read documentation", icon: I.text },
+  propose_integration: { label: "Proposed an integration", icon: I.tool },
+  scan_api: { label: "Scanned how the page calls its API", icon: I.text },
+  call_action: { label: "Tried an action", icon: I.tool },
   command: { label: "Ran a command", icon: I.chip },
   Bash: { label: "Ran a command", icon: I.chip },
 };
 // Claude Code loads deferred tools with ToolSearch. It is not a user-visible step.
 const hidden = new Set(["ToolSearch"]);
 type ToolPart = Extract<Part, { kind: "tool" }>;
-const toolName = (part: ToolPart) =>
-  part.name.replace(/^mcp__tansy__/, "");
+const toolName = (part: ToolPart) => part.name.replace(/^mcp__tansy__/, "");
 const stepOf = (name: string) => steps[name] ?? { label: name, icon: I.tool };
 
 function Trail({
@@ -184,7 +193,9 @@ function Trail({
     ? view(parts.at(-1)!).label
     : labels
         .map((l, i) =>
-          i ? l[0]!.toLowerCase() + l.slice(1) : l[0]!.toUpperCase() + l.slice(1),
+          i
+            ? l[0]!.toLowerCase() + l.slice(1)
+            : l[0]!.toUpperCase() + l.slice(1),
         )
         .join(", ");
   return (
@@ -236,14 +247,17 @@ function Parts({
   parts,
   live,
   account,
+  review,
 }: {
   parts: Part[];
   live: boolean;
   account: string;
+  review: (proposal: Integration) => void;
 }) {
-  const groups: (string | ToolPart[])[] = [];
+  const groups: (string | ToolPart[] | ToolPart)[] = [];
   for (const part of parts) {
     if (part.kind === "text") groups.push(part.text);
+    else if (part.name === "integration_proposed") groups.push(part);
     else if (!hidden.has(toolName(part))) {
       const last = groups.at(-1);
       if (Array.isArray(last)) last.push(part);
@@ -258,6 +272,8 @@ function Parts({
         live={live && i === groups.length - 1}
         account={account}
       />
+    ) : typeof group === "object" ? (
+      <Proposal key={i} detail={group.detail} review={review} />
     ) : (
       <div key={i} className="say" data-ui="response">
         <Reply text={group} />
@@ -477,6 +493,7 @@ export function ChatView({
     waiting: string[];
     answer: (call: Approval, answer: "chat" | "once" | "deny") => void;
     settingsView: () => void;
+    connect: (start: string | Integration) => void;
   };
   openApps: () => void;
   details: boolean;
@@ -488,7 +505,8 @@ export function ChatView({
   newChat: () => void;
 }) {
   const { provider, error, running } = state;
-  const status = options.chatConnection === "ready" ? state.status : "connecting";
+  const status =
+    options.chatConnection === "ready" ? state.status : "connecting";
   const chat = state.chats.find((c) => c.id === state.active);
   const busy = !!chat && running.has(chat.id);
   const target = chat && running.get(chat.id);
@@ -499,11 +517,21 @@ export function ChatView({
   const saved = options.drafts.get(options.composerKey);
   const [draft, setDraft] = useState(saved?.text ?? options.prefill);
   const [choosing, setChoosing] = useState(false);
-  const [references, setReferences] = useState<Reference[]>(saved?.references ?? []);
+  const [references, setReferences] = useState<Reference[]>(
+    saved?.references ?? [],
+  );
   function attach(item: Reference) {
     close("more");
-    setReferences(list => list.some(r => r.kind === item.kind && r.label === item.label && r.text === item.text)
-      ? list : [...list, item]);
+    setReferences((list) =>
+      list.some(
+        (r) =>
+          r.kind === item.kind &&
+          r.label === item.label &&
+          r.text === item.text,
+      )
+        ? list
+        : [...list, item],
+    );
     input.current?.focus();
   }
   const [menuOpens, setMenuOpens] = useState(0);
@@ -540,9 +568,21 @@ export function ChatView({
   const [images, setImages] = useState<Image[]>(saved?.images ?? []);
   useLayoutEffect(() => {
     options.drafts.set(options.composerKey, {
-      text: draft, images, references, attachment: options.attachment, connectors: options.connectors,
+      text: draft,
+      images,
+      references,
+      attachment: options.attachment,
+      connectors: options.connectors,
     });
-  }, [options.composerKey, draft, images, references, options.attachment, options.connectors, options.drafts]);
+  }, [
+    options.composerKey,
+    draft,
+    images,
+    references,
+    options.attachment,
+    options.connectors,
+    options.drafts,
+  ]);
   const [dropping, setDropping] = useState(false);
   const chooser = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState("");
@@ -664,32 +704,60 @@ export function ChatView({
   function retry() {
     const last = chat?.messages.findLast((m) => m.role === "user");
     if (last?.role === "user")
-      void send(last.text, last.picks ?? [], true, last.images, false, last.references);
+      void send(
+        last.text,
+        last.picks ?? [],
+        true,
+        last.images,
+        false,
+        last.references,
+      );
   }
   const written = !!draft.trim() || images.length > 0;
-  const connectUrl = !images.length && !picks.length && !references.length
-    ? discoveryCommand(draft)
-    : undefined;
-  const [dismissedCommand, dismissCommand] = useState("");
-  const suggestConnect = !picking && !images.length && !references.length && !picks.length &&
-    draft !== dismissedCommand && draft.startsWith("/") && "/connect".startsWith(draft.toLowerCase());
-  const connectingApi = suggestConnect || connectUrl !== undefined;
-  const canSubmit = !picking && written && (connectingApi || status === "ready");
-  const submitLabel = connectingApi ? "Open API setup" : queueing ? "Queue message" : "Send message";
+  // "/connect acme.com" goes to the agent, which researches the API and proposes
+  // the integration. Build tool chats have no agent and open the setup instead.
+  const [dismissed, dismiss] = useState("");
+  const connect =
+    picking ||
+    images.length ||
+    picks.length ||
+    references.length ||
+    draft === dismissed
+      ? undefined
+      : connectCommand(draft);
+  const suggestConnect = connect === "";
+  const setup = connect !== undefined && (restricted || !connect);
+  const canSubmit = !picking && written && (setup || status === "ready");
+  const submitLabel = setup
+    ? "Connect an API"
+    : queueing
+      ? "Queue message"
+      : "Send message";
   async function submit(now = false) {
     if (!canSubmit) return;
+    if (setup) {
+      if (!restricted) return setDraft("/connect ");
+      setDraft("");
+      return options.connect(connect);
+    }
     follow.current = true;
-    if (await send(suggestConnect ? "/connect" : draft.trim(), picks, false, images, now, references)) {
+    if (await send(draft.trim(), picks, false, images, now, references)) {
       // A tab switch can unmount the composer before the worker acknowledges.
       const cached = options.drafts.get(options.composerKey);
       if (cached) {
         if (cached.text === draft) cached.text = "";
-        cached.images = cached.images.filter(image => !images.includes(image));
-        cached.references = cached.references.filter(r => !references.includes(r));
+        cached.images = cached.images.filter(
+          (image) => !images.includes(image),
+        );
+        cached.references = cached.references.filter(
+          (r) => !references.includes(r),
+        );
       }
-      setReferences(list => list.filter(r => !references.includes(r)));
-      setDraft(current => current === draft ? "" : current);
-      setImages(current => current.filter(image => !images.includes(image)));
+      setReferences((list) => list.filter((r) => !references.includes(r)));
+      setDraft((current) => (current === draft ? "" : current));
+      setImages((current) =>
+        current.filter((image) => !images.includes(image)),
+      );
       setFileError("");
       setPicks([]);
     }
@@ -700,16 +768,24 @@ export function ChatView({
       return;
     }
     // A row can already be running by the time the edit reaches the worker.
-    if (!await queue.remove(item.id)) return;
+    if (!(await queue.remove(item.id))) return;
     setDraft((d) => [item.text, d].filter(Boolean).join("\n"));
     setImages((list) => [...item.images, ...list]);
-    setReferences(list => [...(item.references ?? []), ...list]);
-    setPicks(item.target?.tabId === page?.tabId && item.target?.url === page?.url ? item.picks : []);
+    setReferences((list) => [...(item.references ?? []), ...list]);
+    setPicks(
+      item.target?.tabId === page?.tabId && item.target?.url === page?.url
+        ? item.picks
+        : [],
+    );
     input.current?.focus();
   }
   const skin = "tansy";
   const filled = !!chat?.messages.length;
-  const needsSetup = status === "offline" && !options.settings.provider && !app && !state.chats.length;
+  const needsSetup =
+    status === "offline" &&
+    !options.settings.provider &&
+    !app &&
+    !state.chats.length;
   const alerts = (
     <>
       {/* The open app panel carries its own repair notice. */}
@@ -718,8 +794,14 @@ export function ChatView({
       )}
       {options.chatConnection === "unavailable" && (
         <div className="err" role="alert">
-          <p>Chat can’t connect. Reload Tansy, then reopen the panel. Reloading stops active chats and clears unsent drafts.</p>
-          <button className="btn small press" onClick={() => browser.runtime.reload()}>
+          <p>
+            Chat can’t connect. Reload Tansy, then reopen the panel. Reloading
+            stops active chats and clears unsent drafts.
+          </p>
+          <button
+            className="btn small press"
+            onClick={() => browser.runtime.reload()}
+          >
             Reload Tansy
           </button>
         </div>
@@ -762,9 +844,14 @@ export function ChatView({
       }}
     >
       {!restricted && page && target && target.tabId !== page.tabId && (
-        <p className="next-tab" title={page.url}>Next message goes to {page.host}</p>
+        <p className="next-tab" title={page.url}>
+          Next message goes to {page.host}
+        </p>
       )}
-      <References items={references} remove={i => setReferences(list => list.filter((_, j) => i !== j))} />
+      <References
+        items={references}
+        remove={(i) => setReferences((list) => list.filter((_, j) => i !== j))}
+      />
       {images.length > 0 && (
         <Thumbs
           images={images}
@@ -806,18 +893,23 @@ export function ChatView({
         aria-describedby={suggestConnect ? "connect-help" : undefined}
         aria-label="Message"
         placeholder={
-          queueing ? "Queue a follow-up…" : picks.length
-            ? picks.length > 1 || picks[0]?.all
-              ? "What should happen to these?"
-              : "What should change here?"
-            : app
-              ? "What should change in this app?"
-              : filled
-                ? "Reply…"
-                : "Ask about this page or build an app…"
+          queueing
+            ? "Queue a follow-up…"
+            : picks.length
+              ? picks.length > 1 || picks[0]?.all
+                ? "What should happen to these?"
+                : "What should change here?"
+              : app
+                ? "What should change in this app?"
+                : filled
+                  ? "Reply…"
+                  : "Ask about this page or build an app…"
         }
         value={draft}
-        onChange={(e) => { dismissCommand(""); setDraft(e.target.value); }}
+        onChange={(e) => {
+          dismiss("");
+          setDraft(e.target.value);
+        }}
         onPaste={(e) => {
           const files = [...e.clipboardData.files];
           // Copied text often carries a picture of itself; the text wins.
@@ -830,10 +922,15 @@ export function ChatView({
           if (suggestConnect && e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation();
-            dismissCommand(draft);
+            dismiss(draft);
             return;
           }
-          if (suggestConnect && e.key === "Tab" && !e.shiftKey) {
+          if (
+            suggestConnect &&
+            e.key === "Tab" &&
+            !e.shiftKey &&
+            draft !== "/connect "
+          ) {
             e.preventDefault();
             setDraft("/connect ");
             return;
@@ -851,11 +948,27 @@ export function ChatView({
         }}
       />
       {suggestConnect && (
-        <button id="connect-help" type="button" className="command-match"
-          onMouseDown={e=>e.preventDefault()} onClick={()=>void submit()}>
-          <span className="command-icon"><Plug size={18} /></span>
-          <span><b>/connect</b><small>Connect an app or API</small></span>
-          <kbd aria-label="Enter"><CornerDownLeft size={13} /></kbd>
+        <button
+          id="connect-help"
+          type="button"
+          className="command-match"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => void submit()}
+        >
+          <span className="command-icon">
+            <Plug size={18} />
+          </span>
+          <span>
+            <b>/connect</b>
+            <small>
+              {restricted || !/\s$/.test(draft)
+                ? "Connect an app or API"
+                : "Name the service or paste its website"}
+            </small>
+          </span>
+          <kbd aria-label="Enter">
+            <CornerDownLeft size={13} />
+          </kbd>
         </button>
       )}
       <div className="tools" data-part="bar">
@@ -941,8 +1054,12 @@ export function ChatView({
               type="submit"
               className="go press add-queue"
               data-part="send"
-              title={connectingApi ? submitLabel : "Add to queue (Enter). ⌘ Enter sends it now"}
-              aria-label={connectingApi ? submitLabel : "Add to queue"}
+              title={
+                setup
+                  ? submitLabel
+                  : "Add to queue (Enter). ⌘ Enter sends it now"
+              }
+              aria-label={setup ? submitLabel : "Add to queue"}
               disabled={!canSubmit}
             >
               <Icon html={I.up} />
@@ -982,10 +1099,12 @@ export function ChatView({
     return c ? [{ id, title: c.title, url: target?.url }] : [];
   });
   // The chat on screen needs no pill when it is the only one working.
-  const switching = atWork.length > 1 || atWork.some((c) => c.id !== state.active);
+  const switching =
+    atWork.length > 1 || atWork.some((c) => c.id !== state.active);
   const title = options.waiting.length ? "Awaiting approval" : chat?.title;
   const appState =
-    app && `${app.kind === "site" && !app.enabled ? "Paused · " : ""}v${app.version}`;
+    app &&
+    `${app.kind === "site" && !app.enabled ? "Paused · " : ""}v${app.version}`;
   const escape = (e: ReactKeyboardEvent) => {
     if (e.key === "Escape") setDetails(false);
   };
@@ -1042,7 +1161,9 @@ export function ChatView({
         {app && (
           <span
             className="app-actions"
-            data-show={details || (app.kind === "site" && !app.enabled) || undefined}
+            data-show={
+              details || (app.kind === "site" && !app.enabled) || undefined
+            }
           >
             <AppUndo app={app} busy={busy} />
             {app.surface !== "panel" && <AppSwitch app={app} />}
@@ -1082,9 +1203,14 @@ export function ChatView({
                       <span>{c.title}</span>
                       {(running.has(c.id) || !!c.queue?.length) && (
                         <small>
-                          {options.waiting.includes(c.id) ? "Awaiting approval" : running.has(c.id) ? "Running" : "Paused"}
+                          {options.waiting.includes(c.id)
+                            ? "Awaiting approval"
+                            : running.has(c.id)
+                              ? "Running"
+                              : "Paused"}
                           {c.queue?.length ? ` · ${c.queue.length} queued` : ""}
-                          {running.get(c.id)?.url && ` · ${targetHost(running.get(c.id)?.url)}`}
+                          {running.get(c.id)?.url &&
+                            ` · ${targetHost(running.get(c.id)?.url)}`}
                         </small>
                       )}
                     </button>
@@ -1107,7 +1233,9 @@ export function ChatView({
             <button
               type="button"
               className="link"
-              disabled={!!running.size || state.chats.some(c=>c.queue?.length)}
+              disabled={
+                !!running.size || state.chats.some((c) => c.queue?.length)
+              }
               onClick={() => {
                 close("recents");
                 clearChats();
@@ -1194,8 +1322,7 @@ export function ChatView({
                           </div>
                         </div>
                       );
-                    const live =
-                      busy && i === chat.messages.length - 1;
+                    const live = busy && i === chat.messages.length - 1;
                     const said = m.parts
                       .flatMap((p) => (p.kind === "text" ? [p.text] : []))
                       .join("\n\n");
@@ -1205,6 +1332,7 @@ export function ChatView({
                           parts={m.parts}
                           live={live}
                           account={chat.account ?? chat.provider}
+                          review={options.connect}
                         />
                         {live && options.writing && (
                           <Writing text={options.writing} skin={skin} />
@@ -1257,7 +1385,11 @@ export function ChatView({
                         {live ? (
                           <p className="step">
                             <span className="shine">Working…</span>
-                            {host && <small className="turn-host" title={target?.url}>{host}</small>}
+                            {host && (
+                              <small className="turn-host" title={target?.url}>
+                                {host}
+                              </small>
+                            )}
                           </p>
                         ) : m.failed ? (
                           <div className="err" role="alert">
@@ -1345,8 +1477,15 @@ export function ChatView({
           ) : needsSetup ? (
             <div className="empty">
               <h1 className="greet">Get started with Tansy</h1>
-              <button className="btn press" onClick={openApps}>Browse apps and templates</button>
-              <button className="link" onClick={() => void browser.tabs.create({ url: "welcome.html" })}>
+              <button className="btn press" onClick={openApps}>
+                Browse apps and templates
+              </button>
+              <button
+                className="link"
+                onClick={() =>
+                  void browser.tabs.create({ url: "welcome.html" })
+                }
+              >
                 Choose a model
               </button>
             </div>
@@ -1359,7 +1498,14 @@ export function ChatView({
               </h1>
               {alerts}
               {composer}
-              {page && !app && <SiteLinks page={page} chats={state.chats} open={openChat} attach={attach} />}
+              {page && !app && (
+                <SiteLinks
+                  page={page}
+                  chats={state.chats}
+                  open={openChat}
+                  attach={attach}
+                />
+              )}
             </div>
           )}
         </div>
@@ -1373,62 +1519,66 @@ export function ChatView({
         }}
       >
         {choosing ? (
-          <ContextPicker chats={state.chats.filter(c => c.id !== state.active)}
-            windowId={windowId} back={() => setChoosing(false)} attach={attach} />
-        ) : <>
-        <ul>
-          <li>
-            <button type="button" onClick={() => setChoosing(true)}>
-              <Icon html={I.clock} />
-              <span>Add context</span>
-              <Icon html={I.right} />
-            </button>
-          </li>
-          <li>
-            <button
-              type="button"
-              onClick={() => {
-                close("more");
-                chooser.current?.click();
-              }}
-            >
-              <Icon html={I.plus} />
-              <span>Add images</span>
-            </button>
-          </li>
-          <li>
-            <button
-              type="button"
-              title={
-                scripts
-                  ? "Select an element on the page"
-                  : "Turn on Allow User Scripts to select elements"
-              }
-              disabled={!scripts}
-              onClick={() => {
-                close("more");
-                if (optionalPage) options.setAttachment(true);
-                void togglePick();
-              }}
-            >
-              <Icon html={I.page} />
-              <span>
-                {picking ? "Stop picking" : "Pick something on the page"}
-              </span>
-            </button>
-          </li>
-        </ul>
-        {provider === "claude" &&
-          !state.api &&
-          menuOpens > 0 && (
-            <Connectors
-              key={menuOpens}
-              account={state.account ?? "claude"}
-              enabled={options.connectors}
-              change={restricted ? options.setConnectors : undefined}
-            />
-          )}
-        </>}
+          <ContextPicker
+            chats={state.chats.filter((c) => c.id !== state.active)}
+            windowId={windowId}
+            back={() => setChoosing(false)}
+            attach={attach}
+          />
+        ) : (
+          <>
+            <ul>
+              <li>
+                <button type="button" onClick={() => setChoosing(true)}>
+                  <Icon html={I.clock} />
+                  <span>Add context</span>
+                  <Icon html={I.right} />
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    close("more");
+                    chooser.current?.click();
+                  }}
+                >
+                  <Icon html={I.plus} />
+                  <span>Add images</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  title={
+                    scripts
+                      ? "Select an element on the page"
+                      : "Turn on Allow User Scripts to select elements"
+                  }
+                  disabled={!scripts}
+                  onClick={() => {
+                    close("more");
+                    if (optionalPage) options.setAttachment(true);
+                    void togglePick();
+                  }}
+                >
+                  <Icon html={I.page} />
+                  <span>
+                    {picking ? "Stop picking" : "Pick something on the page"}
+                  </span>
+                </button>
+              </li>
+            </ul>
+            {provider === "claude" && !state.api && menuOpens > 0 && (
+              <Connectors
+                key={menuOpens}
+                account={state.account ?? "claude"}
+                enabled={options.connectors}
+                change={restricted ? options.setConnectors : undefined}
+              />
+            )}
+          </>
+        )}
       </div>
       {dropping && <div className="dropzone">Drop images to attach</div>}
       <ModelMenu

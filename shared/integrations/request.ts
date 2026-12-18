@@ -1,17 +1,7 @@
-import type {
-  Schema,
-  Operation,
-  RequestData,
-  Catalog,
-} from "../../shared/integrations/contracts";
+import type { CallInput, Operation, Schema } from "./types";
+import { record } from "./validate";
 
-export type Limits = { resources?: Record<string, string>; fields?: string[] };
-
-export function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-// Catalog approval has already rejected unsupported schema keywords.
+// The operation's own schemas were checked first, so only supported keywords remain.
 export function valid(schema: Schema, value: unknown, depth = 0): boolean {
   if (
     depth > 64 ||
@@ -56,28 +46,10 @@ export function valid(schema: Schema, value: unknown, depth = 0): boolean {
   }
 }
 
-export function permitted(input: RequestData["input"], limits: Limits) {
-  if (
-    limits.fields &&
-    input.body !== undefined &&
-    (!record(input.body) ||
-      Object.keys(input.body).some((key) => !limits.fields!.includes(key)))
-  )
-    return false;
-  return Object.entries(limits.resources ?? {}).every(([name, expected]) => {
-    let value: unknown = input;
-    for (const part of name.split(".")) {
-      if (!record(value) || !Object.hasOwn(value, part)) return false;
-      value = value[part];
-    }
-    return value === expected;
-  });
-}
-
 export function destination(
-  catalog: Catalog,
+  origin: string,
   operation: Operation,
-  input: RequestData["input"],
+  input: CallInput,
 ) {
   const route = operation.path.replace(/\{([\w-]+)\}/g, (_, key) => {
     const value = input.path?.[key];
@@ -91,10 +63,10 @@ export function destination(
       throw new Error("INVALID_INPUT");
     return encodeURIComponent(value);
   });
-  const url = new URL(route, catalog.origin);
+  const url = new URL(route, origin);
   if (
     url.protocol !== "https:" ||
-    url.origin !== catalog.origin ||
+    url.origin !== origin ||
     url.pathname !== route
   )
     throw new Error("INVALID_INPUT");

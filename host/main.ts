@@ -1,4 +1,4 @@
-import { integrationMessage } from "./integration-message";
+import { integrationMessage } from "./integrations";
 import { fileURLToPath } from "node:url";
 import {
   parseRequest,
@@ -166,7 +166,11 @@ try {
         "type" in input &&
         input.type === "integration"
       ) {
-        void integrationMessage(input).then(
+        void integrationMessage(
+          input as Record<string, unknown>,
+          (event) => send(event as unknown as Event),
+          lifetime.signal,
+        ).then(
           (value) => send({ type: "result", value }),
           (error) =>
             send({

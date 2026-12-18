@@ -1,4 +1,4 @@
-import { CAPABILITIES } from './capabilities.js';
+import { isCapability } from './capabilities.js';
 
 // Tools saved before the rename start with <!-- toolsmith {...} -->, and still load.
 const META = /<!--\s*(?:tansy|toolsmith)\s*(\{[\s\S]*?\})\s*-->/;
@@ -23,17 +23,8 @@ export function parseTool(html) {
   const matches = strings(meta.matches === undefined ? ['<all_urls>'] : meta.matches, 'matches');
   if (!matches.length) throw new Error('Header "matches" needs at least one URL pattern.');
   const capabilities = strings(meta.capabilities === undefined ? [] : meta.capabilities, 'capabilities');
-  const unknown = capabilities.filter(c => !Object.hasOwn(CAPABILITIES, c));
+  const unknown = capabilities.filter(c => !isCapability(c));
   if (unknown.length) throw new Error('Unknown capabilities: ' + unknown.join(', '));
-  const integrations = meta.integrations === undefined ? [] : meta.integrations;
-  const seen = new Set();
-  if (!Array.isArray(integrations)) throw new Error('Invalid integrations.');
-  for (const entry of integrations) {
-    if (surface !== 'panel' || typeof entry?.id !== 'string' || !entry.id.trim() ||
-        typeof entry.revision !== 'string' || !entry.revision.trim() || seen.has(entry.id) ||
-        !strings(entry.operations, 'operations').length) throw new Error('Invalid panel integration.');
-    seen.add(entry.id);
-  }
   const code = [...html.matchAll(SCRIPT)].map(s => s[1]).join('\n;\n');
   const markup = html.replace(META, '').replace(SCRIPT, '')
     .replace(/<!doctype[^>]*>|<\/?(html|head|body)\b[^>]*>|<meta\b[^>]*>|<title>[\s\S]*?<\/title>/gi, '').trim();
@@ -42,7 +33,7 @@ export function parseTool(html) {
     description: String(meta.description || ''),
     icon: typeof meta.icon === 'string' ? meta.icon : '',
     art: typeof meta.art === 'string' && meta.art.length <= 800 && ART.test(meta.art) ? meta.art : '',
-    surface, capabilities, integrations, code, markup,
+    surface, capabilities, code, markup,
     matches,
     runAt: ['document_start', 'document_end', 'document_idle'].includes(meta.runAt) ? meta.runAt : 'document_idle',
     ui: meta.ui !== false,
