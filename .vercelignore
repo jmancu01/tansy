@@ -1,0 +1,9 @@
+.bridge-token
+.env*
+.output
+.wxt
+build
+dist
+extension/local.json
+extension/vendor
+*.log

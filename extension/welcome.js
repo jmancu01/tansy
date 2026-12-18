@@ -1,20 +1,12 @@
-import { sp, esc, ic, svg, claudeMark, gptMark } from './brand.js';
-import { liquidLogo } from './logo.js';
+import './welcome-shell.js';
+import { esc, ic, svg, claudeMark, gptMark } from './brand.js';
 import { getSettings, saveSettings, APP } from './connect.js';
 import { AGENTS, accountOf, nativeStatus, signIn } from './ai.js';
 import { WELCOME } from './sites.js';
 import { HOST_VERSION } from './host-version.js';
 import { buildInstaller, saveInstaller, setupCommand } from './installer.js';
 
-__ui.mount(document.body, { theme: { mode: 'dark' } });
 const $ = s => document.querySelector(s);
-const wide = () => innerWidth > 860;
-$('#word').innerHTML = sp.word(24);
-try {
-  if (liquidLogo($('canvas'), { at: () => wide() ? .25 : .5, y: () => .12, scale: () => wide() ? .6 : .45 })) {
-    $('#still').hidden = true;
-  }
-} catch { /* Keep the static mark if the shader cannot compile. */ }
 
 const button = (label, attr, variant = 'primary') => `<button type="button" data-ui="button" data-variant="${variant}" data-wide data-${attr}>${label}</button>`;
 const waiting = text => `<p data-ui="status" data-live role="status">${text}</p>`;

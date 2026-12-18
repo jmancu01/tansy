@@ -13,6 +13,7 @@ const runtimeFiles = [
   "sdk.js",
   "welcome.html",
   "welcome.css",
+  "welcome-shell.js",
   "welcome.js",
   "logo.js",
   "sites.js",

@@ -1,0 +1,59 @@
+.ui a.source {
+  position: absolute;
+  z-index: 1;
+  top: 36px;
+  right: clamp(28px, 4vw, 72px);
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: 28px;
+  color: var(--ink-2);
+  font-size: var(--t-m);
+  text-decoration: none;
+}
+
+.ui a.source:hover { color: var(--ink); }
+.ui .hero h1 b { display: block; }
+
+#card {
+  padding: var(--s5);
+  gap: var(--s4);
+}
+
+#card .lead { align-items: center; }
+#card .lead h2 { font-size: 18px; }
+#card .lead p { font-size: var(--t-m); }
+#card [data-ui=steps] { gap: var(--s3); }
+#card [data-ui=steps] li { gap: var(--s3); }
+#card [data-ui=steps] li::before {
+  content: counter(s);
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.75em;
+  height: 1.75em;
+  border-radius: 50%;
+  font-size: var(--t-s);
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.address {
+  display: inline-flex;
+  gap: var(--s1);
+  align-items: center;
+  background: var(--inset);
+  padding-left: var(--s2);
+  border-radius: var(--r-s);
+  vertical-align: middle;
+}
+
+.address code { font: var(--t-m) var(--mono); }
+.address button:empty { display: none; }
+
+@media (max-width: 860px) {
+  .ui a.source { top: 24px; right: 24px; }
+  .hero { padding-bottom: var(--s4); }
+  .side { padding-top: var(--s2); }
+  #card { padding: var(--s4); }
+}
