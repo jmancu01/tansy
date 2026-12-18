@@ -44,6 +44,9 @@ globalThis.__tansySdk = (() => {
         const r = await call('fetch', { url: String(url), options });
         return { ...r, text: async () => r.body, json: async () => JSON.parse(r.body) };
       },
+      integration: integrationId => ({
+        call: (operationId, input = {}) => call('integration', { integrationId, operationId, input })
+      }),
       ai: (prompt, system) => call('ai', { prompt, system }),
       page: { run: (code, opts = {}) => call('page.run', { code: String(code), ...opts }) },
       stop: () => call('stop', {}),

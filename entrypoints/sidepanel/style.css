@@ -800,3 +800,16 @@ button:not(:disabled), label:has(input:not(:disabled)), summary { cursor: pointe
 }
 .context-search input:focus-visible { outline: none; box-shadow: none; }
 .context-search:focus-within { border-bottom-color: var(--ink-2); }
+
+.composer .command-match {
+  display:flex;align-items:center;gap:10px;width:100%;min-height:52px;text-align:left;
+  background:var(--fill);color:var(--ink);padding:9px 10px;border-radius:14px;
+  margin:3px 0 6px;cursor:pointer;
+}
+.composer .command-match:hover {background:color-mix(in srgb,var(--ink) 9%, transparent)}
+.command-match b,.command-match small {display:block;line-height:1.4}
+.command-match b {font-weight:600;font-size:14px}
+.command-match small {font-size:12px;color:var(--ink-2)}
+.command-match kbd,.command-icon {display:grid;place-items:center;background:var(--surface);box-shadow:var(--ring)}
+.command-match kbd {margin-left:auto;width:24px;height:20px;border-radius:6px;color:var(--ink-2)}
+.command-icon {width:32px;height:32px;border-radius:10px}

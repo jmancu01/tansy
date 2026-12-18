@@ -114,10 +114,21 @@ export const browserTools = [
   {
     name: "tool_guide",
     description:
-      "Read the Tansy SDK and HTML format for page widgets, panel apps and background tasks. Supply an app id to read its current HTML, or omit it for the linked HTML app, if any.",
+      "Read the Tansy SDK and HTML format for page widgets, panel apps and background tasks. Supply an app id to read its current HTML, or omit it for the linked HTML app, if any. For API apps first list available integrations here, then call again with integration and goal to discover only actions this app needs.",
     inputSchema: {
       type: "object",
-      properties: { id: { type: "string" } },
+      properties: {
+        id: { type: "string" },
+        integration: {
+          type: "string",
+          description: "Exact connected integration ID",
+        },
+        goal: {
+          type: "string",
+          description:
+            "Actions this app needs, without credentials or private data",
+        },
+      },
     },
   },
   {

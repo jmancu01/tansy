@@ -1,5 +1,7 @@
+import { validateDeclarations } from '../shared/integrations/client.ts';
 import { CAPABILITIES, EVENTS } from './capabilities.js';
 import { parseTool } from './parse.js';
+import { dispatchIntegration } from '../shared/integrations/dispatch.ts';
 import { infer, getSettings } from './ai.js';
 import { nextHtmlApp, readHtmlApps, writeHtmlApps } from '../shared/catalog.ts';
 
@@ -261,6 +263,7 @@ async function save({ id, html, source, updatedAt: expected }, operation = 'edit
   }
   if (!restoring && before && before.html === html) return { id, updatedAt: before.updatedAt };
   const parsed = parseTool(html);
+  await validateDeclarations(parsed.integrations);
   await checkCode({ id, code: parsed.code });
   const { name, description, surface, capabilities } = parsed;
   const app = nextHtmlApp(before, {
@@ -469,6 +472,7 @@ async function authenticatedCall(token, method, params = {}) {
       if (!settings.provider && provider) settings.provider = provider === 'claude' ? 'claude-code' : provider;
       return infer({ settings }, { prompt: String(params.prompt), system: params.system });
     }
+    case 'integration': return dispatchIntegration(id, token, params);
     case 'page.run': {
       need('pages');
       const tabId = params.tabId ?? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id;

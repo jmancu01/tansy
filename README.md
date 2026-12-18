@@ -100,6 +100,14 @@ The extension keeps the original browser agent's ID. An older unpacked extension
 
 `pnpm build` works without installing the host for Tansy Cloud and for HTML app generation with your own Vercel AI Gateway, Anthropic or OpenAI-compatible API key. Keys are stored in the local Chrome profile. API calls may incur charges.
 
+## API integrations (pilot)
+
+Install the updated local connector with `pnpm run setup` and reload the extension. Open **Settings → API integrations** or send `/connect example.com` in chat. The command looks up public documentation automatically. In Settings, choose **Find documentation**. Describe your goal and choose **Find actions** or select pages manually. Paste or upload OpenAPI 3 JSON, structured Markdown or catalog JSON without credentials. Review the generated definition, fix unresolved schemas and mark each operation as `read` or `write` (OpenAPI extension `x-effect`). Validate, check the origin and approve. Public APIs and manually supplied bearer tokens are supported. Bearer storage currently requires macOS Keychain.
+
+Enable **Attach to builder** to share the reviewed operation descriptions with the selected model on future builds. Ask for a panel app that uses the integration by name. Each call requires approval in the panel. Check the destination and fields before allowing a request. Disconnect in Settings to invalidate access. If a write returns `WRITE_UNKNOWN`, check the provider before trying again.
+
+See the [pilot guide](docs/integrations/pilot.md) for a sample catalog, builder prompt and offline checks.
+
 ## Tansy Cloud (private preview)
 
 Load the extension and enable **Allow User Scripts**. Choose **Menu → Settings → Add account → Tansy Cloud**. Enter the trusted server URL and its Tansy access code, then choose **Save and use**. The code is saved in the local Chrome profile. Only the server needs a Vercel AI Gateway key.

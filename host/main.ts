@@ -1,3 +1,4 @@
+import { integrationMessage } from "./integration-message";
 import { fileURLToPath } from "node:url";
 import {
   parseRequest,
@@ -159,7 +160,23 @@ async function handle(request: Request) {
 try {
   for await (const input of decode(process.stdin)) {
     try {
-      void handle(parseRequest(input));
+      if (
+        input &&
+        typeof input === "object" &&
+        "type" in input &&
+        input.type === "integration"
+      ) {
+        void integrationMessage(input).then(
+          (value) => send({ type: "result", value }),
+          (error) =>
+            send({
+              type: "error",
+              message: /^[A-Z_]+$/.test(error?.message)
+                ? error.message
+                : "Integration request failed.",
+            }),
+        );
+      } else void handle(parseRequest(input));
     } catch {
       send({ type: "error", message: "Invalid request." });
     }

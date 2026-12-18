@@ -1,3 +1,5 @@
+import { CornerDownLeft, Plug } from "lucide-react";
+import { discoveryCommand } from "../../shared/integrations/discovery";
 import { ContextPicker, References, SiteLinks } from "./Context";
 import type { Reference } from "../../shared/chat/references";
 import type { Connection } from "../../shared/chat/client";
@@ -385,7 +387,7 @@ function targetHost(url?: string) {
 }
 
 // Chrome's cached icon for the page, so nothing is fetched from the site.
-function pageIcon(url: string) {
+export function pageIcon(url: string) {
   return `${browser.runtime.getURL("/")}_favicon/?pageUrl=${encodeURIComponent(url)}&size=32`;
 }
 
@@ -665,10 +667,19 @@ export function ChatView({
       void send(last.text, last.picks ?? [], true, last.images, false, last.references);
   }
   const written = !!draft.trim() || images.length > 0;
+  const connectUrl = !images.length && !picks.length && !references.length
+    ? discoveryCommand(draft)
+    : undefined;
+  const [dismissedCommand, dismissCommand] = useState("");
+  const suggestConnect = !picking && !images.length && !references.length && !picks.length &&
+    draft !== dismissedCommand && draft.startsWith("/") && "/connect".startsWith(draft.toLowerCase());
+  const connectingApi = suggestConnect || connectUrl !== undefined;
+  const canSubmit = !picking && written && (connectingApi || status === "ready");
+  const submitLabel = connectingApi ? "Open API setup" : queueing ? "Queue message" : "Send message";
   async function submit(now = false) {
-    if (picking || !written || status !== "ready") return;
+    if (!canSubmit) return;
     follow.current = true;
-    if (await send(draft.trim(), picks, false, images, now, references)) {
+    if (await send(suggestConnect ? "/connect" : draft.trim(), picks, false, images, now, references)) {
       // A tab switch can unmount the composer before the worker acknowledges.
       const cached = options.drafts.get(options.composerKey);
       if (cached) {
@@ -792,6 +803,7 @@ export function ChatView({
         rows={1}
         ref={input}
         id="msg"
+        aria-describedby={suggestConnect ? "connect-help" : undefined}
         aria-label="Message"
         placeholder={
           queueing ? "Queue a follow-up…" : picks.length
@@ -805,7 +817,7 @@ export function ChatView({
                 : "Ask about this page or build an app…"
         }
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => { dismissCommand(""); setDraft(e.target.value); }}
         onPaste={(e) => {
           const files = [...e.clipboardData.files];
           // Copied text often carries a picture of itself; the text wins.
@@ -815,6 +827,17 @@ export function ChatView({
         }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
+          if (suggestConnect && e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            dismissCommand(draft);
+            return;
+          }
+          if (suggestConnect && e.key === "Tab" && !e.shiftKey) {
+            e.preventDefault();
+            setDraft("/connect ");
+            return;
+          }
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             void submit(e.metaKey || e.ctrlKey);
@@ -827,6 +850,14 @@ export function ChatView({
           }
         }}
       />
+      {suggestConnect && (
+        <button id="connect-help" type="button" className="command-match"
+          onMouseDown={e=>e.preventDefault()} onClick={()=>void submit()}>
+          <span className="command-icon"><Plug size={18} /></span>
+          <span><b>/connect</b><small>Connect an app or API</small></span>
+          <kbd aria-label="Enter"><CornerDownLeft size={13} /></kbd>
+        </button>
+      )}
       <div className="tools" data-part="bar">
         <span id="context">
           <button
@@ -910,9 +941,9 @@ export function ChatView({
               type="submit"
               className="go press add-queue"
               data-part="send"
-              title="Add to queue (Enter). ⌘ Enter sends it now"
-              aria-label="Add to queue"
-              disabled={!!picking || status !== "ready"}
+              title={connectingApi ? submitLabel : "Add to queue (Enter). ⌘ Enter sends it now"}
+              aria-label={connectingApi ? submitLabel : "Add to queue"}
+              disabled={!canSubmit}
             >
               <Icon html={I.up} />
             </button>
@@ -933,11 +964,9 @@ export function ChatView({
               type="submit"
               className="go press"
               data-part="send"
-              title={queueing ? "Queue message" : "Send message"}
-              aria-label={queueing ? "Queue message" : "Send message"}
-              disabled={
-                !!picking || status !== "ready" || (!draft.trim() && !images.length)
-              }
+              title={submitLabel}
+              aria-label={submitLabel}
+              disabled={!canSubmit}
             >
               <Icon html={I.up} />
             </button>

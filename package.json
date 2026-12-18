@@ -24,7 +24,7 @@
     "board": "vercel --scope gettansy board",
     "test:ui": "pnpm build && node tests/ui.mjs && node tests/shifts.mjs",
     "test:tools": "pnpm build && node tests/e2e.mjs",
-    "test:all": "pnpm typecheck && pnpm test && pnpm test:browser && node tests/sidepanel.mjs && node --import tsx tests/cloud.mjs && node tests/welcome.mjs && node tests/e2e.mjs && node tests/ui.mjs && node tests/shifts.mjs",
+    "test:all": "pnpm typecheck && pnpm test && pnpm test:browser && node tests/sidepanel.mjs && node --import tsx tests/cloud.mjs && node tests/welcome.mjs && node tests/e2e.mjs && node tests/ui.mjs && node tests/shifts.mjs && node --import tsx tests/integrations.mjs",
     "test:cloud": "pnpm build && node --import tsx --test tests/cloud.test.ts && node --import tsx tests/cloud.mjs",
     "cloud": "node --env-file-if-exists=.env.cloud --import tsx cloud/serve.ts"
   },
@@ -37,7 +37,8 @@
     "@ai-sdk/anthropic": "^4.0.120",
     "@ai-sdk/openai-compatible": "^3.0.105",
     "ai": "^7.1.5",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@noble/hashes": "^2.5.1"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",

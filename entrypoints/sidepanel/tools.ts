@@ -1,3 +1,4 @@
+import { integrationGuide } from "../../shared/integrations/client";
 import {
   checkFeatures,
   parseCheck,
@@ -46,6 +47,7 @@ import {
 
 type Tab = Browser.tabs.Tab;
 export type ToolContext = {
+  integrationLookup?:(id:string,goal:string)=>Promise<import("../../shared/integrations/contracts").Catalog>;
   signal?: AbortSignal;
   tabId: number | undefined;
   onSaved: (app: App) => void;
@@ -892,7 +894,11 @@ export async function runTool(
       if (context.removal || context.repair || !draft)
         throw new Error("HTML editing is unavailable for this request.");
       if (name === "tool_guide") {
-        const guide = toolGuide((await loadToolUI()).icons);
+        const integration=optional(input,"integration");
+        const goal=optional(input,"goal");
+        if((integration||goal)&&(!integration||!goal||!context.integrationLookup))throw Error("Specify a connected integration and goal for this app.");
+        const selected=integration&&goal?await context.integrationLookup!(integration,goal):undefined;
+        const guide = toolGuide((await loadToolUI()).icons) + (await integrationGuide(selected));
         const id = optional(input, "id") ?? draft.id;
         const original = id ? await readTool(id) : undefined;
         const source = original

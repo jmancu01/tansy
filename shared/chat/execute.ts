@@ -1,4 +1,5 @@
-import { getSettings } from "../../extension/ai.js";
+import { lookupActions } from "../integrations/discovery/ondemand";
+import { infer, getSettings } from "../../extension/ai.js";
 import type { Settings } from "../../entrypoints/sidepanel/settings";
 import { nativeTurn } from "../../entrypoints/sidepanel/native-turn";
 import { contextBlock, systemPrompt } from "../../entrypoints/sidepanel/prompt";
@@ -100,6 +101,16 @@ export async function execute({
     const link = (key: string) => emit({ type: "link", id, key });
     const cloud = chat.api === "cloud";
     const context: ToolContext = {
+      integrationLookup: async (id, goal) => {
+        emit({ type: "activity", name: "Finding actions for " + id });
+        const settings = applied((await getSettings()) as Settings, chat);
+        return lookupActions(
+          id,
+          goal,
+          (prompt, system) => infer({ settings, signal }, { prompt, system }),
+          signal,
+        );
+      },
       tabId: target?.tabId,
       removal,
       signal,

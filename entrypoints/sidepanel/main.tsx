@@ -1,3 +1,4 @@
+import { discoveryCommand } from "../../shared/integrations/discovery";
 import { HOST_VERSION } from "../../extension/host-version.js";
 import type { Image } from "../../shared/protocol";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
@@ -81,7 +82,10 @@ addEventListener(
   true,
 );
 
-type View = { screen: "chat" } | { screen: "settings" } | { screen: "apps" };
+type View =
+  | { screen: "chat" }
+  | { screen: "settings"; discoveryUrl?: string }
+  | { screen: "apps" };
 
 function locationFor(tab?: Parameters<typeof pageFromTab>[0]) {
   const page = pageFromTab(tab);
@@ -420,6 +424,14 @@ function Root({
     references?: Pending["references"],
   ) {
     const s = current.current;
+    const discoveryUrl = discoveryCommand(text);
+    if (
+      discoveryUrl !== undefined && !retry && !removal &&
+      !images.length && !picks.length && !references?.length
+    ) {
+      setView({ screen: "settings", discoveryUrl });
+      return true;
+    }
     const id = removal ? undefined : s.active;
     const lock = id ?? composerKey;
     if (
@@ -736,6 +748,7 @@ function Root({
       case "settings":
         return (
           <SettingsView
+            discoveryUrl={view.discoveryUrl}
             settings={settings}
             sources={sources}
             choose={choose}

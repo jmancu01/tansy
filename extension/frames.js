@@ -45,3 +45,37 @@ if (location.pathname !== '/offscreen.html') addEventListener('pagehide', () => 
   for (const { token } of frames.values())
     chrome.runtime.sendMessage({ type: 'rpc', token, method: 'stop' }).catch(() => {});
 });
+
+// The parent panel owns this dialog. An app cannot approve its own request.
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.to !== 'integrationApproval' || sender.id !== chrome.runtime.id ||
+      !frames.has(m.appId) || frames.get(m.appId).token !== m.token) return;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'api-consent';
+  const title = document.createElement('strong');
+  title.textContent = m.effect === 'write' ? 'Allow this write?' : 'Allow this request?';
+  const detail = document.createElement('pre');
+  detail.textContent = [m.name, m.destination, 'Account · ' + m.account, m.operation,
+    m.method + ' ' + m.path, JSON.stringify(m.input, null, 2)].join('\n');
+  dialog.append(title, detail);
+  for (const label of ['Cancel', 'Allow once']) {
+    const button = document.createElement('button');
+    button.textContent = label;
+    button.onclick = () => finish(label === "Allow once");
+    dialog.append(button);
+  }
+  const timer = setTimeout(() => finish(false), 60000);
+  // The close event may wait for a rendering frame in a background panel.
+  function finish(allowed) {
+    if (!dialog.isConnected) return;
+    clearTimeout(timer);
+    dialog.onclose = null;
+    dialog.close();
+    dialog.remove();
+    reply(allowed && frames.get(m.appId)?.token === m.token);
+  }
+  dialog.onclose = () => finish(false);
+  document.body.append(dialog);
+  dialog.showModal();
+  return true;
+});

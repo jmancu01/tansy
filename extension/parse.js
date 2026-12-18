@@ -25,6 +25,15 @@ export function parseTool(html) {
   const capabilities = strings(meta.capabilities === undefined ? [] : meta.capabilities, 'capabilities');
   const unknown = capabilities.filter(c => !Object.hasOwn(CAPABILITIES, c));
   if (unknown.length) throw new Error('Unknown capabilities: ' + unknown.join(', '));
+  const integrations = meta.integrations === undefined ? [] : meta.integrations;
+  const seen = new Set();
+  if (!Array.isArray(integrations)) throw new Error('Invalid integrations.');
+  for (const entry of integrations) {
+    if (surface !== 'panel' || typeof entry?.id !== 'string' || !entry.id.trim() ||
+        typeof entry.revision !== 'string' || !entry.revision.trim() || seen.has(entry.id) ||
+        !strings(entry.operations, 'operations').length) throw new Error('Invalid panel integration.');
+    seen.add(entry.id);
+  }
   const code = [...html.matchAll(SCRIPT)].map(s => s[1]).join('\n;\n');
   const markup = html.replace(META, '').replace(SCRIPT, '')
     .replace(/<!doctype[^>]*>|<\/?(html|head|body)\b[^>]*>|<meta\b[^>]*>|<title>[\s\S]*?<\/title>/gi, '').trim();
@@ -33,7 +42,7 @@ export function parseTool(html) {
     description: String(meta.description || ''),
     icon: typeof meta.icon === 'string' ? meta.icon : '',
     art: typeof meta.art === 'string' && meta.art.length <= 800 && ART.test(meta.art) ? meta.art : '',
-    surface, capabilities, code, markup,
+    surface, capabilities, integrations, code, markup,
     matches,
     runAt: ['document_start', 'document_end', 'document_idle'].includes(meta.runAt) ? meta.runAt : 'document_idle',
     ui: meta.ui !== false,
