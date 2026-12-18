@@ -247,19 +247,32 @@ async function runJs(tab: Tab, input: Record<string, unknown>) {
   return [text(result.value)];
 }
 
-function waitForLoad(tabId: number, start: () => Promise<unknown>) {
-  return new Promise<void>((resolve, reject) => {
+// Resolves true when the tab reports complete, or false after 30 seconds.
+// Chrome reports a tab as loading while any of its frames loads, so pages that
+// start iframes after their load event, such as LinkedIn, report complete
+// several times. A reload always reports loading first, so it ignores a
+// complete left over from the previous document. Other navigations can stay in
+// the same document and report no loading at all.
+function waitForLoad(
+  tabId: number,
+  start: () => Promise<unknown>,
+  reload = false,
+) {
+  return new Promise<boolean>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout>;
+    let loading = !reload;
     const listener = (id: number, change: { status?: string }) => {
-      if (id === tabId && change.status === "complete") finish();
+      if (id !== tabId) return;
+      if (change.status === "loading") loading = true;
+      else if (change.status === "complete" && loading) finish(true);
     };
-    function finish() {
+    function finish(completed: boolean) {
       clearTimeout(timer);
       browser.tabs.onUpdated.removeListener(listener);
-      resolve();
+      resolve(completed);
     }
     browser.tabs.onUpdated.addListener(listener);
-    timer = setTimeout(finish, 30_000);
+    timer = setTimeout(() => finish(false), 30_000);
     start().catch((error) => {
       clearTimeout(timer);
       browser.tabs.onUpdated.removeListener(listener);
@@ -267,6 +280,9 @@ function waitForLoad(tabId: number, start: () => Promise<unknown>) {
     });
   });
 }
+
+const reloadTab = (tabId: number) =>
+  waitForLoad(tabId, () => browser.tabs.reload(tabId), true);
 
 async function describeTab(tabId: number) {
   const tab = await browser.tabs.get(tabId);
@@ -283,8 +299,7 @@ async function navigate(tab: Tab, input: Record<string, unknown>) {
     await waitForLoad(tabId, () => browser.tabs.goBack(tabId));
   else if (input.action === "forward")
     await waitForLoad(tabId, () => browser.tabs.goForward(tabId));
-  else if (input.action === "reload")
-    await waitForLoad(tabId, () => browser.tabs.reload(tabId));
+  else if (input.action === "reload") await reloadTab(tabId);
   else throw new Error("Pass url or action.");
   return [text(await describeTab(tabId))];
 }
@@ -705,16 +720,25 @@ async function save(
       context.signal?.throwIfAborted();
       context.repair?.signal.throwIfAborted();
       reloaded = true;
-      await waitForLoad(tab.id!, () => browser.tabs.reload(tab.id!));
+      const completed = await reloadTab(tab.id!);
       // document_idle may run shortly after the load event.
       await new Promise((resolve) => setTimeout(resolve, 700));
       const loaded = await targetTab(tab.id);
-      if (
-        loaded.status !== "complete" ||
-        !matchesUrl(candidate.matches, loaded.url)
-      )
+      if (!matchesUrl(candidate.matches, loaded.url))
         throw new Error(
-          "The target page did not finish loading on a matching URL.",
+          "The target page moved to a URL this app does not match: " +
+            loaded.url,
+        );
+      // The tab status also covers iframes that start after the load event,
+      // so ask the top document itself.
+      const state = await execute<string>(loaded, "document.readyState").catch(
+        () => undefined,
+      );
+      if (state !== "complete")
+        throw new Error(
+          completed
+            ? "The target page did not finish loading."
+            : "The target page did not finish loading within 30 seconds.",
         );
       if (candidate.js.trim()) {
         const status = await execute<{ started: boolean; error?: string }>(

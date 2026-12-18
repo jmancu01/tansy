@@ -43,8 +43,11 @@ $("open2").addEventListener("click", () => {
 });
 </script></body></html>`;
 // A video site with two Shorts shelves and a value only the page's own
-// JavaScript can see.
+// JavaScript can see. With lateFrame it also starts a slow iframe after its
+// load event, as LinkedIn does, so Chrome reports the tab as loading again
+// while the top document is already complete.
 let changedSite = false;
+let lateFrame = false;
 const server = createServer((req, res) => {
   if (req.url === "/items") {
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -53,9 +56,16 @@ const server = createServer((req, res) => {
   }
   res.writeHead(200, { "Content-Type": "text/html" });
   if (req.url === "/flow") return res.end(flow);
+  if (req.url === "/late") {
+    setTimeout(() => res.end("<!doctype html><p>Late</p>"), 1500);
+    return;
+  }
+  const late = lateFrame
+    ? `<script>addEventListener("load", () => setTimeout(() => document.body.append(Object.assign(document.createElement("iframe"), { src: "/late", hidden: true })), 100))</script>`
+    : "";
   res.end(`<!doctype html><html><head><title>Videos</title>
 <style>body{font:16px system-ui;margin:0}.short{background:#fdd;height:120px;margin:8px}.video{background:#ddf;height:80px;margin:8px}</style>
-<script>window.pageValue = 42</script></head>
+<script>window.pageValue = 42</script>${late}</head>
 <body><h1>Home</h1><section class="video">Video one</section><section data-short class="${changedSite ? "new-short" : "short"}">Short one</section>
 <section class="video">Video two</section><section data-short class="${changedSite ? "new-short" : "short"}">Short two</section></body></html>`);
 });
@@ -463,6 +473,8 @@ try {
       hidden,
     );
   await shortsHidden(false);
+  lateFrame = true;
+  await site.reload();
   await panel.getByTitle("New chat").click();
   await send("Hide shorts");
   try {
@@ -491,8 +503,9 @@ try {
   assert.equal(await site.evaluate(() => document.body.dataset.tansy), "on");
   if (process.env.TANSY_SCREENSHOT)
     await panel.screenshot({ path: process.env.TANSY_SCREENSHOT });
+  lateFrame = false;
   console.log(
-    "The agent saw the page, ran JavaScript, saved an app and verified it.",
+    "The agent saw the page, ran JavaScript, saved an app and verified it, although an iframe kept loading after the page load.",
   );
 
   await site.goto(siteUrl + "flow");

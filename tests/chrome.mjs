@@ -29,7 +29,10 @@ export async function launch(extensionDir, { claude, codex, env = process.env } 
     });
     fs.mkdirSync(path.join(profile, 'Default'));
     fs.writeFileSync(path.join(profile, 'Default/Preferences'), JSON.stringify({ download: { default_directory: path.join(profile, 'downloads'), prompt_for_download: false } }));
+    // Keep the macOS keychain out of throwaway profiles, as Playwright's own launcher does;
+    // without these flags every launch prompts for "Chromium Safe Storage".
     child = spawn(bin, ['--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
+      '--use-mock-keychain', '--password-store=basic',
       `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--window-size=1200,800', 'about:blank'],
       { env, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
     return { ...await connect(child, extensionDir), close };
