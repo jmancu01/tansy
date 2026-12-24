@@ -100,20 +100,11 @@ The extension keeps the original browser agent's ID. An older unpacked extension
 
 `pnpm build` works without installing the host for Tansy Cloud and for HTML app generation with your own Vercel AI Gateway, Anthropic or OpenAI-compatible API key. Keys are stored in the local Chrome profile. API calls may incur charges.
 
-## API integrations (pilot)
+## API integrations
 
-Install the local connector with `pnpm run setup` and reload the extension. Send `/connect example.com` or `/connect` with a product name in chat. The browser agent finds out how the service works and proposes the integration in the chat. It reads the public API documentation, and when the tab shows the service's web app it also scans the calls that page makes to its own API. The proposal connects the way the service signs in:
+Open a business app from its link and sign in to its service. In the full extension you can make a personal copy and use its approved actions in other apps. Existing connections stay available in Settings. The public build does not discover or add providers from chat.
 
-- **Sign in with the service.** For an API that publishes an OAuth sign-in. Tansy opens the service's sign-in page in a tab. There is no token to paste, and the access stays in macOS Keychain.
-- **Your sign-in in the browser.** For a web app's own API. There is no token to paste. Tansy calls the API from your open tab of the site, signed in as that page is, so keep a signed-in tab open.
-- **Bearer token.** For a documented API. You enter the token, which stays in macOS Keychain.
-- **Public API.** No sign-in.
-
-Review the API address, the way to sign in, the fixed headers and the actions, then choose **Connect** or **Sign in and connect**. After that the agent can try the actions, add more and correct them on its own. To set one up by hand, or in a Build tool chat, open **Settings → Add integration** and enter a public documentation URL or an OpenAPI 3 JSON file.
-
-One connection serves every app. Ask for an app that uses the integration by name. Tansy takes the actions the app needs from that integration's library and looks up the missing ones. Running the app asks once, with one sentence for each integration it uses. Reads then run without a prompt, and Tansy asks before every write, showing the records it sends. If a write returns `WRITE_UNKNOWN`, check the provider before trying again.
-
-See [how integrations work](docs/integrations.md) for the model and the checks.
+See [how integrations work](docs/integrations.md) for permissions, credentials and write confirmations.
 
 ## Branded extensions
 

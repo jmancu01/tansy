@@ -287,3 +287,6 @@ export function checkService(value: unknown): asserts value is Service {
       "Fixed headers hold protocol constants only, never credentials",
     );
 }
+
+export const routeId = (method: string, path: string) =>
+  method.toLowerCase() + path.replace(/[^\w-]+/g, ".").replace(/\.$/, "");
