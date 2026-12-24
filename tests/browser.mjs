@@ -106,6 +106,19 @@ try {
   panel.on("pageerror", (error) => console.error(error.message));
   const button = (name) => panel.getByRole("button", { name, exact: true });
   const message = panel.getByRole("textbox", { name: "Message" });
+  // waitForFunction checks the Promise itself before storage resolves.
+  // Poll completed reads and return the exact snapshot that met the condition.
+  async function waitForChats(matches) {
+    const deadline = Date.now() + 8000;
+    do {
+      const chats = await panel.evaluate(
+        async () => (await chrome.storage.local.get("chats")).chats ?? [],
+      );
+      if (matches(chats)) return chats;
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    } while (Date.now() < deadline);
+    throw new Error("Timed out waiting for saved chat state: " + matches);
+  }
   async function send(text) {
     await message.fill(text);
     await message.press("Enter");
@@ -208,14 +221,10 @@ try {
   await button("Resume queue").click();
   await openRecent("Parallel wait");
   await button("Stop response").waitFor();
-  await panel.waitForFunction(async () => {
-    const { chats } = await chrome.storage.local.get("chats");
+  const records = await waitForChats((chats) => {
     const chat = chats.find((c) => c.title === "Wait");
     return chat?.messages.length === 6 && !chat.interrupted;
   });
-  const records = await panel.evaluate(
-    async () => (await chrome.storage.local.get("chats")).chats,
-  );
   const first = records.find((c) => c.title === "Wait");
   const second = records.find((c) => c.title === "Parallel wait");
   assert.notEqual(first.sessionId, second.sessionId);
@@ -333,12 +342,9 @@ try {
   await panel.getByText("Still running").waitFor();
   await send("Read the new tab");
   await pending.getByText("Read the new tab").waitFor();
-  await panel.waitForFunction(async () => {
-    const { chats } = await chrome.storage.local.get("chats");
-    return (
-      chats[0].title === "Wait after reload" && chats[0].queue?.length === 1
-    );
-  });
+  await waitForChats(
+    ([chat]) => chat?.title === "Wait after reload" && chat.queue?.length === 1,
+  );
   await panel.reload();
   await ready();
   await panel.getByText("Still running").waitFor();
@@ -411,12 +417,9 @@ try {
   await panel.getByText("Still running").waitFor();
   await send("Deferred queued");
   await pending.getByText("Deferred queued").waitFor();
-  await panel.waitForFunction(async () => {
-    const { chats } = await chrome.storage.local.get("chats");
-    return (
-      chats[0].queue?.[0]?.text === "Deferred queued" && chats[0].sessionId
-    );
-  });
+  await waitForChats(
+    ([chat]) => chat?.queue?.[0]?.text === "Deferred queued" && chat.sessionId,
+  );
   const control = await context.newCDPSession(panel);
   await control.send("ServiceWorker.enable");
   await control.send("ServiceWorker.stopAllWorkers");

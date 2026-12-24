@@ -27,12 +27,11 @@ test(
   "the script downloaded in onboarding installs a working connector",
   { skip: process.platform !== "darwin" },
   async (t) => {
-    const key = readFileSync("extension-key.txt", "utf8").trim();
+    const id = "abcdefghijklmnopabcdefghijklmnop";
     const chrome = {
       runtime: {
-        id: "tansy-id",
+        id,
         getURL: (p: string) => p,
-        getManifest: () => ({ key }),
       },
     };
     Object.assign(globalThis, { chrome });
@@ -46,7 +45,7 @@ test(
     assert.ok(prompt.includes(createHash("sha256").update(script).digest("hex")));
     assert.ok(prompt.includes(`~/Downloads/${name}`));
     // With the switch off, the agent also opens the page that has it.
-    assert.ok(prompt.includes('"chrome://extensions/?id=tansy-id"'));
+    assert.ok(prompt.includes(`"chrome://extensions/?id=${id}"`));
     Object.assign(chrome, { userScripts: { getScripts: async () => [] } });
     assert.ok(!(await buildInstaller()).prompt.includes("chrome://"));
     // Pasted in a shell, the whole prompt reaches the agent as one argument.
@@ -139,6 +138,7 @@ test(
       ),
     );
     // Chrome keeps the port open while it waits, so the input stays open here too.
+    assert.deepEqual(manifest.allowed_origins, [`chrome-extension://${id}/`]);
     const host = spawn(manifest.path, [manifest.allowed_origins[0]], { env });
     t.after(() => host.kill());
     host.stdin.write(encode({ type: "status", provider: "claude" }));

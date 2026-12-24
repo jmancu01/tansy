@@ -2,18 +2,15 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { defineConfig } from "wxt";
 import { site } from "../scripts/site.mjs";
-import { trim } from "./trim";
+import { trim } from "../extension/trim";
 
-// Tansy for the Chrome Web Store: it opens the apps of businesses from links on
-// one site, and has nothing else. scripts/store.mjs runs this.
+// Legacy fixture for testing upgrades from the links-only extension.
 if (!site) throw Error("Set TANSY_SITE to the site whose links open apps.");
 const { STORE_OUT: out } = process.env;
-if (!out) throw Error("Run node scripts/store.mjs [--out <folder>].");
+if (!out) throw Error("Run pnpm test:links.");
 const root = resolve(import.meta.dirname, "..");
 const extension = (name: string) => join(root, "extension", name);
-const { version } = JSON.parse(
-  readFileSync(join(root, "package.json"), "utf8"),
-);
+const version = "0.3.0";
 
 // Made from the sources of the other builds: the page an app runs in, and the
 // panel of a business's app, which has to be inside this folder.
@@ -29,7 +26,7 @@ writeFileSync(
 );
 const sdk = trim(readFileSync(extension("sdk.js"), "utf8"));
 const sandbox =
-  readFileSync(resolve(import.meta.dirname, "isolate.js"), "utf8") +
+  readFileSync(extension("isolate.js"), "utf8") +
   trim(readFileSync(extension("sandbox.js"), "utf8"));
 writeFileSync(join(made, "sdk.js"), sdk);
 writeFileSync(join(made, "sandbox.js"), sandbox);

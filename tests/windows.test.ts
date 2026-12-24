@@ -14,7 +14,7 @@ import { once } from "node:events";
 import { join } from "node:path";
 import test from "node:test";
 import { buildInstaller } from "../extension/installer.js";
-import { extensionId, findCLI } from "../scripts/install.mjs";
+import { findCLI } from "../scripts/install.mjs";
 import { decode, encode } from "../host/framing";
 
 test("Windows CLI discovery picks executables or npm entry points, never arbitrary cmd files", (t) => {
@@ -31,8 +31,8 @@ test("Windows CLI discovery picks executables or npm entry points, never arbitra
 test("Windows download installs and removes a per-user host and accepts only the extension origin", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "Tansy & José-"));
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 3 }));
-  const key = readFileSync("extension-key.txt", "utf8").trim();
-  const origin = "chrome-extension://" + extensionId(key) + "/";
+  const storeId = "abcdefghijklmnopabcdefghijklmnop";
+  const origin = "chrome-extension://" + storeId + "/";
   const files: Record<string, string> = {
     "host/main.mjs": "build/host/main.mjs",
     "host/mcp.mjs": "build/host/mcp.mjs",
@@ -42,7 +42,7 @@ test("Windows download installs and removes a per-user host and accepts only the
   const id = "com.tansy.test_" + randomUUID().replaceAll("-", "");
   Object.assign(globalThis, {
     chrome: {
-      runtime: { getManifest: () => ({ key }), getURL: (p: string) => p },
+      runtime: { id: storeId, getURL: (p: string) => p },
     },
   });
   const previous = globalThis.fetch;

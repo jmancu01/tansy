@@ -1,6 +1,6 @@
 // Opens the apps of fictional businesses from links in a real Chrome: a small
-// local site serves them, and nothing else is reached. The full Tansy and the
-// one for the Chrome Web Store are built for that site in their own folders and
+// local site serves them, and nothing else is reached. Unified Tansy and the
+// legacy fixture are built for that site in their own folders and
 // go through the same steps. There is no local connector, no Allow User Scripts
 // and no model.
 //   node tests/links.mjs [full | store]
@@ -15,6 +15,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -145,9 +146,7 @@ const run = (command, args, env) =>
   });
 await Promise.all([
   run("pnpm", ["exec", "wxt", "build"], { TANSY_OUT: "test-links/full" }),
-  run(process.execPath, ["scripts/store.mjs", "--out", out], {
-    TANSY_STORE_KEY: "",
-  }),
+  run("pnpm", ["exec", "wxt", "zip", "store"], { STORE_OUT: out }),
 ]);
 
 // ---------- what each build asks for and holds ----------
@@ -172,8 +171,7 @@ assert(description.length <= 132);
 assert.deepEqual(store, {
   manifest_version: 3,
   name: "Tansy",
-  version: usual.version,
-  key,
+  version: "0.3.0",
   minimum_chrome_version: "138",
   permissions: ["identity", "scripting", "sidePanel", "storage"],
   host_permissions: [origin + "/*"],
@@ -189,7 +187,7 @@ assert.deepEqual(store, {
       "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; form-action 'none'; base-uri 'none';",
   },
 });
-// The store sets the id, so the file to upload has no key. The rest is the same.
+// The legacy fixture models the original keyless upload.
 const upload = join(temporary, "upload");
 execFileSync("unzip", [
   "-q",
@@ -204,8 +202,13 @@ const list = (folder) =>
     .sort();
 const names = list(builds.store);
 assert.deepEqual(list(upload), names);
-const { key: _, ...unsigned } = read(join(builds.store, "manifest.json"));
+const unsigned = read(join(builds.store, "manifest.json"));
 assert.deepEqual(read(join(upload, "manifest.json")), unsigned);
+// Use the same local extension ID for both sides of the upgrade.
+writeFileSync(
+  join(builds.store, "manifest.json"),
+  JSON.stringify({ ...unsigned, key }),
+);
 // Nothing of the full Tansy is in it.
 assert.deepEqual(
   names.map((name) => name.replace(/-[\w-]{8}\.(js|css)$/, ".$1")),
@@ -375,7 +378,14 @@ async function journey(light) {
       ev: (expression) => panel.ev(inApp(expression)),
       until: (expression) => panel.until(inApp(expression)),
     };
-    const app = (ready) => find(chrome, "iframe", base + "sandbox.html", ready);
+    let legacy = light;
+    const app = (ready) =>
+      find(
+        chrome,
+        "iframe",
+        base + (legacy ? "sandbox.html" : "linked-sandbox.html"),
+        ready,
+      );
     async function shoot(name) {
       if (!shots) return;
       for (const width of [320, 420]) {
@@ -500,7 +510,7 @@ async function journey(light) {
         ),
         /^This app cannot use/,
       );
-    if (light) {
+    {
       assert.deepEqual(
         await notes.ev(`[
         typeof chrome, typeof RTCPeerConnection, origin,
@@ -637,7 +647,10 @@ async function journey(light) {
         "Read the business open in Google Maps. Read Harbor data and ask before each change.",
       );
       await press2("#approve [value=yes]");
-      const mine = await app(
+      const mine = await find(
+        chrome,
+        "iframe",
+        base + "sandbox.html",
         `${connected} && document.getElementById("text").value === ""`,
       );
       assert.equal(await mine.ev(text("connection")), "Pilots · 0 sent");
@@ -864,6 +877,7 @@ async function journey(light) {
       await toolbar();
       // The app is still in front, signed in and in the same account.
       await panel.until("!!document.getElementById('linked')");
+      legacy = false;
       const pilot = await app(connected);
       assert.equal(await pilot.ev(text("connection")), "Docks · 0 sent");
       assert((await linked.ev(items)).includes("Make your own version"));
@@ -912,7 +926,7 @@ try {
   if (only !== "full") {
     await journey(true);
     console.log(
-      "The Chrome Web Store build does the same with no access of its own, and the full Tansy takes over from it.",
+      "The links-only 0.3.0 fixture upgrades to unified Tansy and preserves the session.",
     );
   }
 } finally {

@@ -1,5 +1,5 @@
 // Runtime given to every tool, in the sandbox page, after ui/ui.js.
-// <full> The store build leaves out these parts: see store/trim.ts.
+// <full> The linked runtime leaves out these parts: see extension/trim.ts.
 // Also loaded into user-script worlds.
 // </full>
 globalThis.__tansySdk = (() => {

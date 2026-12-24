@@ -10,47 +10,20 @@ TANSY_SITE=https://apps.example pnpm build
 
 `TANSY_SITE` is one origin: `https://…`, or `http://localhost:<port>` to try it out. The manifest then has `externally_connectable` for that origin and the `identity` permission. Without it, links are off and the manifest has neither.
 
-## The build for the Chrome Web Store
+## The Chrome Web Store build
 
-```sh
-TANSY_SITE=https://apps.example pnpm build:store
-```
+Run `pnpm build:store` for the unified extension. The default site is `https://tansy-business.vercel.app`. Set `TANSY_SITE` to a different origin for a test build. See [release and review instructions](web-store.md) for permissions and packaging.
 
-This builds a smaller Tansy that only opens apps from links. It has no chat, agent, connector, library or templates. It writes `build/store/`, to load unpacked, and `build/store-<version>.zip`, to upload. With `node scripts/store.mjs --out <folder>` they go to that folder.
+The ZIP omits the development key. The unpacked folder uses `extension-key.txt` by default. Set `TANSY_STORE_KEY` to the public key from the original dashboard item to reproduce its ID and sign-in callback in a local profile. The connector installer reads the running extension's ID.
 
-The code is in `store/`: a manifest, a worker of a few lines and the screen for no apps or several. Everything else is shared with the full Tansy and with branded extensions.
+An update of the same item preserves linked apps, sign-ins and drafts. The unified version requests more permissions than the links-only 0.3.0 release. Users may need to accept the new permissions to resume using Tansy.
 
-The toolbar button opens the only app. With several it lists them, and with none it says how to add one. From Chrome 142 it does so each time the panel opens. In earlier versions a window goes back to the app it had open until Chrome restarts. The menu has **Your apps** when there are several, and no **Make your own version**.
+## What a linked app can do
 
-### Permissions
-
-| Permission | Why |
-|---|---|
-| `sidePanel` | The app opens in the side panel. |
-| `storage` | Keeps the installed apps, their sign-ins and their data. |
-| `identity` | Opens the sign-in page of the business's service. |
-| `scripting` | Runs the packaged page readers, such as the one for Google Maps, when the user asks an app for it. |
-| The site (`host_permissions`) | Reads `app.json`, and finds the open page of the link after an installation. |
-| `https://*/*` (`optional_host_permissions`) | Nothing until the user signs in to an app. Then Chrome asks for the exact sites of that app: its API, the addresses that register the client and exchange the sign-in, and the sites of its page readers. |
-
-Before the installation Chrome shows one warning: “Read and change your data on” the site.
-
-**Sign in to …** asks Chrome for the sites of that app in one prompt, before anything is sent. If the user denies it, the screen says so and the button asks again. An update that needs another site asks from its **Allow and continue** screen. If the user takes a site back in Chrome's settings, the app asks for it before it opens. **Remove** gives back the sites no other app uses. Chrome does not ask again for a site the user allowed before.
-
-### The extension id
-
-The store gives the extension its id, so the ZIP has no `key`. The unpacked folder has one, which keeps the id, and with it the address the sign-in returns to, the same on every computer. It is the key in `extension-key.txt`. Set `TANSY_STORE_KEY` to the public key from the store's dashboard to use the id of the published extension.
-
-### Moving to the full Tansy
-
-Both builds keep the same data under the same names, so a full Tansy with the same id and `TANSY_SITE` opens the installed apps with their sign-ins. Its manifest asks for more, so Chrome disables an extension updated from the store until the user accepts that.
-
-## For reviewers: what an app can do
-
-An app is HTML and JavaScript that the site publishes. Google allows code from outside the package in contexts [isolated from extension APIs](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements), as long as the full functionality of the extension can still be determined. This is the whole path in the store build, which is not minified:
+The site provides HTML and JavaScript. The following steps describe how the extension runs that code and handles its requests.
 
 1. **Download.** `download` in `shared/linked.ts` reads `<site>/a/<share>/app.json` from the one site in the manifest. `readPackage` in `branded/app.ts` refuses it unless it is a known format, with one service and a fixed list of its operations. Each operation has its method, its route and the shape of its input and output. It is stored as data.
-2. **Isolation.** The code runs only in `sandbox.html`, a sandboxed page with an opaque origin and no extension APIs. Its policy starts at `default-src 'none'`. It allows scripts of the package and `eval`, which is what runs the app, and no requests, frames, forms, pop-ups, or images from other sites. `store/isolate.js` first removes `chrome` and WebRTC, which that policy does not cover. The policy of the extension's own pages (`frame-src 'self'`) keeps the app from moving its frame to another site.
+2. **Isolation.** The panel embeds `linked-sandbox.html` with only scripts enabled on the iframe. The document has an opaque origin, a restricted SDK and a policy starting with `default-src 'none'`. It allows the packaged scripts and evaluation of app code. It blocks direct fetches, external images and form submissions. The panel restricts frames to its own origin. `extension/isolate.js` removes WebRTC and the residual Chrome object before the app runs.
 3. **Bridge.** The app can only send messages to its panel, which passes them to the worker. `appCalls` in `branded/calls.ts` lists all the methods and refuses any other:
 
 | Method | What it does | Checks |
@@ -62,7 +35,7 @@ An app is HTML and JavaScript that the site publishes. Google allows code from o
 
 The app never receives a token, a permission or a way to run code outside its page. A new version that adds an operation, a reader or a site waits for the user's approval.
 
-In the app, `tk` has `log`, `store`, `integration`, `page.read`, `toast`, `confirm`, `busy`, `copy` and `onCleanup`. The build leaves the rest out of `sdk.js` and `sandbox.js` (`store/trim.ts`). An app meant for this build should carry its images as data, and use buttons instead of form submission or links to other sites.
+In the app, `tk` has `log`, `store`, `integration`, `page.read`, `toast`, `confirm`, `busy`, `copy` and `onCleanup`. The build leaves the rest out of `linked-sdk.js` and `linked-sandbox.js` (`extension/trim.ts`). An app meant for this build should carry its images as data, and use buttons instead of form submission or links to other sites.
 
 ## What the site serves
 
@@ -106,11 +79,9 @@ Tansy asks the site for the app each time the panel opens it, and uses the copy 
 
 - `shared/linked-worker.ts` answers messages from the site's own top page only. It checks the origin again after Chrome does.
 - `shared/linked.ts` downloads only from that site, without cookies, redirects or referrer, and keeps each app under its own prefix in `chrome.storage.local`: the app, its sign-in, its account and its data.
-- A panel page can reach only the app named in its own address. It never receives a token. The app runs in the sandbox, where `fetch`, `XMLHttpRequest` and sockets are blocked. Images and links to other sites still work, as in a branded extension.
+- A panel page can reach only the app named in its own address. It never receives a token. The app runs in the sandbox, where `fetch`, `XMLHttpRequest` and sockets are blocked. The panel blocks pop-ups and the app must bundle its images.
 - `chrome.storage.local` is closed to content scripts and user scripts in every build of Tansy.
 
 ## Test
 
-`pnpm test:links` builds the full Tansy and the store build into `build/test-links`, for a local site with the fictional brand, and takes both through the same steps in a real Chrome. `node tests/links.mjs store` or `full` runs one. The service and its sign-in window are fakes. Set `SHOTS=<folder>` to save screenshots.
-
-The test cannot press Chrome's permission prompt. It checks that the prompt is asked for, stands in for a denial, and allows the sites through Chrome's settings page. From there on the permissions are Chrome's own.
+`pnpm test:links` builds unified Tansy and the legacy fixture under `build/test-links` for a local test site. Both run in Chrome against a fictional business and simulated service. The tests cover the limited SDK, storage boundaries, blocked external images and pop-ups, and preservation of the signed-in session after upgrading. The legacy flow simulates the optional host permission prompt. Set `SHOTS=<folder>` to save screenshots.

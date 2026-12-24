@@ -101,7 +101,8 @@ function run({ shell, app, update, hosts }: Opened) {
     frame = document.createElement("iframe");
     frame.title = name;
     frame.allow = "clipboard-write";
-    frame.src = "/sandbox.html";
+    if (own) frame.setAttribute("sandbox", "allow-scripts");
+    frame.src = own && !light ? "/linked-sandbox.html" : "/sandbox.html";
     get("app").append(frame);
   }
 

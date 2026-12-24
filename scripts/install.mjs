@@ -27,11 +27,13 @@ function quote(value) {
   return "'" + value.replaceAll("'", "'\\''") + "'";
 }
 const name = "com.tansy.bridge";
-const key = readFileSync(
-  new URL("../extension-key.txt", import.meta.url),
-  "utf8",
-);
-const origin = "chrome-extension://" + extensionId(key) + "/";
+// The downloaded installer carries Chrome's ID. Source builds use the local public key.
+const idFile = new URL("../extension-id.txt", import.meta.url);
+const id = existsSync(idFile)
+  ? readFileSync(idFile, "utf8").trim()
+  : extensionId(readFileSync(new URL("../extension-key.txt", import.meta.url), "utf8"));
+if (!/^[a-p]{32}$/.test(id)) throw new Error("Invalid Chrome extension ID.");
+const origin = "chrome-extension://" + id + "/";
 
 // Never run an npm .cmd shim with agent arguments via cmd.exe. Locate its
 // actual entry point so launch() can pass JSON and prompts as literal argv.
