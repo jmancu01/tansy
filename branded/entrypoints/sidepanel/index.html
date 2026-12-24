@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title></title>
+  </head>
+  <body class="ui" data-mode="auto">
+    <header id="bar" hidden>
+      <img class="logo" alt="" />
+      <b id="name"></b>
+      <div data-ui="menu" data-align="end">
+        <button
+          data-ui="button"
+          data-variant="ghost"
+          data-size="small"
+          data-icon="more"
+          aria-label="Menu"
+        ></button>
+        <div data-part="list">
+          <button id="change" hidden></button>
+          <button id="copy" hidden>Make your own version</button>
+          <button id="create" hidden>Create more with Tansy</button>
+          <button id="leave" hidden>Open Tansy</button>
+          <button id="sign-out">Sign out</button>
+          <button id="remove" hidden>Remove</button>
+        </div>
+      </div>
+    </header>
+    <main id="start" class="start" hidden>
+      <img class="logo" alt="" />
+      <h1 id="title"></h1>
+      <p id="subtitle"></p>
+      <button
+        id="sign-in"
+        data-ui="button"
+        data-variant="primary"
+        data-size="large"
+        data-wide
+      ></button>
+      <p id="message" role="status"></p>
+    </main>
+    <main id="choose" class="start" hidden>
+      <img class="logo" alt="" />
+      <h1 id="choose-title"></h1>
+      <p id="choose-subtitle"></p>
+      <div id="choices"></div>
+      <p id="choose-message" role="status"></p>
+    </main>
+    <main id="app" class="app" hidden></main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

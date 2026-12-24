@@ -1,4 +1,4 @@
-/* React also renders menu rows, switches and icon buttons. Only explicit
+/* React also renders menu rows and icon buttons. Only explicit
    design-system buttons should receive the default button shape here. */
 @layer ui.parts {
   /* Hover and press too, or the design system's grey lands on a button that has none of its shape. */
@@ -51,7 +51,7 @@ button:disabled{cursor:default}
 #stage{flex:1;display:flex}#stage iframe{flex:1;border:0;width:100%}
 dialog{width:calc(100vw - 32px);max-width:420px;border:0;border-radius:22px;padding:20px;background:var(--surface);color:var(--ink);box-shadow:var(--raised);opacity:0;transform:scale(.97);transition:opacity 180ms var(--out),transform 180ms var(--out),display 180ms allow-discrete,overlay 180ms allow-discrete}dialog[open]{opacity:1;transform:none}
 dialog::backdrop{background:rgb(0 0 0/.35);opacity:0;transition:opacity 180ms ease,display 180ms allow-discrete,overlay 180ms allow-discrete}dialog[open]::backdrop{opacity:1}@starting-style{dialog[open]{opacity:0;transform:scale(.97)}dialog[open]::backdrop{opacity:0}}
-dialog h2{font:600 18px/1.3 var(--display);letter-spacing:-.02em;overflow-wrap:anywhere}#approveList{margin:12px 0}#approveList li{padding:10px 0;border-top:1px solid var(--line)}.two-btn{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+dialog h2{font:600 18px/1.3 var(--display);letter-spacing:-.02em;overflow-wrap:anywhere}.two-btn{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
 #code pre{margin:0 0 16px;max-height:64vh;overflow:auto;font:12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin}
 #recents{position:fixed;inset:50px auto auto 8px;margin:0;width:min(280px,calc(100vw - 20px));max-height:min(560px,calc(100dvh - 58px));overflow:auto;border:0;border-radius:16px;padding:6px;background:#fff;color:var(--ink);box-shadow:var(--raised);transform-origin:top left}
 #recents nav button{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:0 10px}#recents p{padding:2px 10px 10px;font-size:13px;line-height:1.45;color:var(--ink-2)}#recents section+section{margin-top:6px}#recents nav{position:sticky;bottom:-6px;margin:6px -6px -6px;padding:6px;border-top:1px solid var(--line);background:#fff}#past .link{color:var(--ink-2);font-size:13px}
@@ -84,7 +84,7 @@ dialog h2{font:600 18px/1.3 var(--display);letter-spacing:-.02em;overflow-wrap:a
 .step{min-height:21px}
 /* The activity line, and the timeline it opens into. */
 .trail{margin-bottom:12px}.trail>.step{width:100%;margin:0;text-align:left;border-radius:6px;cursor:pointer}
-.trail>.step span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trail>.step svg{flex:none;transition:transform 180ms var(--out)}.trail[data-open]>.step svg{transform:rotate(90deg)}
+.trail>.step span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trail>.step svg{flex:none;}
 .trail ol{list-style:none;margin:0;padding:10px 0 2px;font-size:13px;color:#73726c}.trail li{display:flex;gap:10px;position:relative;padding-bottom:12px}.trail li:last-child{padding-bottom:0}
 .trail li:not(:last-child)::before{content:"";position:absolute;left:7px;top:20px;bottom:3px;width:1px;background:rgb(0 0 0/.12)}
 .trail i{display:grid;place-items:center;width:15px;height:20px;flex:none}.trail li>div{min-width:0;overflow-wrap:anywhere}
@@ -98,7 +98,7 @@ dialog h2{font:600 18px/1.3 var(--display);letter-spacing:-.02em;overflow-wrap:a
 @media(hover:hover) and (pointer:fine){.link:hover{color:var(--ink)}}
 @media(pointer:coarse){input,select{font-size:16px!important}}
 @media(hover:hover) and (pointer:fine){.trail>.step:hover{color:var(--ink)}}
-@media(prefers-reduced-motion:reduce){.trail .fold{transition:opacity 150ms ease}:is(#api,#cloud).in{transition:opacity 150ms ease;transform:none!important}.work .spark,.shine,#live [data-tool-block],#messages *{animation:none!important}.shine{color:#73726c!important;background:none}#viewer{transition:opacity 150ms ease;transform:none!important}dialog,#toasts .toast{transition:opacity 150ms ease;transform:none!important}}
+@media(prefers-reduced-motion:reduce){:is(#api,#cloud).in{transition:opacity 150ms ease;transform:none!important}.work .spark,.shine,#live [data-tool-block],#messages *{animation:none!important}.shine{color:#73726c!important;background:none}#viewer{transition:opacity 150ms ease;transform:none!important}dialog,#toasts .toast{transition:opacity 150ms ease;transform:none!important}}
 
 /* The + menu and the model menu */
 .more{display:flex;align-items:center;justify-content:center;gap:3px;width:auto;min-width:32px;padding:0 6px;anchor-name:--more}.more em{font:500 12px/1 system-ui;font-style:normal}

@@ -1,20 +1,12 @@
-import { sp, esc, ic, svg, claudeMark, gptMark } from './brand.js';
-import { liquidLogo } from './logo.js';
+import './welcome-shell.js';
+import { esc, ic, svg, claudeMark, gptMark } from './brand.js';
 import { getSettings, saveSettings, APP } from './connect.js';
 import { AGENTS, accountOf, nativeStatus, signIn } from './ai.js';
 import { WELCOME } from './sites.js';
 import { HOST_VERSION } from './host-version.js';
 import { buildInstaller, saveInstaller, setupCommand } from './installer.js';
 
-__ui.mount(document.body, { theme: { mode: 'dark' } });
 const $ = s => document.querySelector(s);
-const wide = () => innerWidth > 860;
-$('#word').innerHTML = sp.word(24);
-try {
-  if (liquidLogo($('canvas'), { at: () => wide() ? .25 : .5, y: () => .12, scale: () => wide() ? .6 : .45 })) {
-    $('#still').hidden = true;
-  }
-} catch { /* Keep the static mark if the shader cannot compile. */ }
 
 const button = (label, attr, variant = 'primary') => `<button type="button" data-ui="button" data-variant="${variant}" data-wide data-${attr}>${label}</button>`;
 const waiting = text => `<p data-ui="status" data-live role="status">${text}</p>`;
@@ -122,14 +114,17 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
       <button type="button" data-ui="button" data-variant="primary" data-icon="copy" data-wide data-setup data-copy="${esc(setupCommand(agent, installer))}">Copy agent setup</button>
       <p class="muted">The first click also downloads <code>${installer.name}</code>, the small installer ${app} will run.</p>
       ${waiting(`Waiting for ${app}…`)}
-      <details data-ui="accordion"><summary>Set up without an agent</summary><div class="manual">
+      <button type="button" data-ui="button" data-variant="ghost" data-open="#manual">Set up without an agent</button>
+      <dialog data-ui="dialog" id="manual" aria-labelledby="manual-title"><div class="manual">
+        <h2 id="manual-title">Manual setup</h2>
         <p>Copy this and run it in ${terminal}. It uses the same installer, downloaded on the first click.</p>
         <div data-ui="row">
           <pre data-ui="code" id="prompt" class="prompt" data-grow>${esc(installer.command)}</pre>
           <button type="button" data-ui="button" data-icon="copy" data-square aria-label="Copy install command" data-setup data-copy="#prompt"></button>
         </div>
         ${noAgent || windows ? '' : `<p>You need the ${tool} first.</p>`}
-      </div></details>`);
+        <button type="button" data-ui="button" data-close>Done</button>
+      </div></dialog>`);
     waitForConnector(signal);
   }
 }

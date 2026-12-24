@@ -56,7 +56,7 @@ You can close the panel after sending. Keep Chrome and any target tabs open. The
 
 Stopping or failing a reply pauses its queue. If Chrome exits or the background process restarts, Tansy marks unfinished replies as interrupted and leaves pending messages paused. Check any changes already made before retrying. Use **Resume queue** to continue or remove individual messages.
 
-Open **Menu → Apps** to find saved apps and templates. Select an app to see its code, version and chats. **Undo** and **Redo** swap the current and previous revision without a model call. Running state and permission grants stay separate from revision history.
+Open **Menu → Apps** to find saved apps and templates. Select a panel app to open it. Use **… → Edit in chat** to make changes, or **… → View code** to inspect it. For site and background apps, choose **Start** or **Pause**. Select the name to see settings and chats. **Undo** and **Redo** swap the current and previous revision without a model call. Running state and permission grants stay separate from revision history.
 
 - Site customizations save automatically for the current host. Tansy asks before expanding a change to other hosts or allowing access to the site’s own JavaScript. Ask for a temporary preview to try a change first. Use **Remove with AI** to remove one feature.
 - HTML apps have a preview and their own permissions. Review the code before choosing **Run** or **Open**. Synced files stay under folder control. Editing a synced app in chat creates a local copy with its own versions.
@@ -100,6 +100,22 @@ The extension keeps the original browser agent's ID. An older unpacked extension
 
 `pnpm build` works without installing the host for Tansy Cloud and for HTML app generation with your own Vercel AI Gateway, Anthropic or OpenAI-compatible API key. Keys are stored in the local Chrome profile. API calls may incur charges.
 
+## API integrations
+
+Open a business app from its link and sign in to its service. In the full extension you can make a personal copy and use its approved actions in other apps. Existing connections stay available in Settings. The public build does not discover or add providers from chat.
+
+See [how integrations work](docs/integrations.md) for permissions, credentials and write confirmations.
+
+## Branded extensions
+
+A business can have its own small Chrome extension, with its name, icon, colors, API and app. `pnpm build:brand <brand folder>` builds one into `build/brands/<id>`. The brand folder is the business's own and lives outside this repository. The extension needs no local connector or **Allow User Scripts**. See [branded extensions](docs/branded-extensions.md).
+
+## Apps from a link
+
+A site can also offer a business's app through a link that opens it inside Tansy, in the same panel and with the business's name and colors. Set `TANSY_SITE=<origin>` when you build Tansy to accept links from that site. See [apps from a link](docs/app-links.md).
+
+`TANSY_SITE=<origin> pnpm build:store` builds a small Tansy for the Chrome Web Store that only opens those apps. It has no access to other websites until the user signs in to an app.
+
 ## Tansy Cloud (private preview)
 
 Load the extension and enable **Allow User Scripts**. Choose **Menu → Settings → Add account → Tansy Cloud**. Enter the trusted server URL and its Tansy access code, then choose **Save and use**. The code is saved in the local Chrome profile. Only the server needs a Vercel AI Gateway key.
@@ -108,7 +124,7 @@ Try “Hide the promotional banner on this page and check that it stays hidden a
 
 The server and model provider receive recent chat text, current attachments, selected references and tool results. With the page chip on, that can include sensitive page content. Turn the chip off to omit the target tab for a new request. Earlier chat text and the linked app's metadata can still contain site details. The server keeps no chat database. Provider retention policies still apply.
 
-Cloud only runs from chat. It has no local shell, file access or native connectors. Automatic repairs require a local agent. Apps that call `tk.ai` require your own provider. Other saved changes keep working offline.
+Cloud supports chat and tool-free app inference through `tk.ai`. It has no local shell, file access or native connectors. Automatic repairs require a local agent. Other saved changes keep working offline.
 
 ### Run the preview server
 

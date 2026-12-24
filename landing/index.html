@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>Tansy for Chrome</title>
+    <meta name="description" content="Ask Claude Code or Codex to change websites and build tools right in Chrome. Download and install the Tansy extension.">
+    <link rel="icon" href="icons/32.png">
+    <link rel="stylesheet" href="ui/ui.css">
+    <link rel="stylesheet" href="welcome.css">
+    <link rel="stylesheet" href="landing.css">
+  </head>
+  <body class="ui" data-mode="dark">
+    <canvas aria-hidden="true"></canvas>
+    <header class="hero">
+      <span id="word">Tansy</span>
+      <img id="still" src="assets/tansy-mark.svg" alt="">
+      <h1><b>Make the browser yours.</b> Ask Claude Code or Codex to change websites and build tools right in Chrome.</h1>
+    </header>
+    <a class="source" href="https://github.com/jmancu01/cotools">
+      View on GitHub <i data-ui="icon" data-name="external" aria-hidden="true"></i>
+    </a>
+    <main class="side">
+      <div id="card" data-ui="card">
+        <div class="lead">
+          <svg width="38" height="38" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="12" fill="#fbbc04"/>
+            <path d="M1.608 6a12 12 0 0 1 20.784 0H12a6 6 0 0 0-5.196 9Z" fill="#ea4335"/>
+            <path d="M1.608 6l5.196 9a6 6 0 0 0 10.392 0L12 24A12 12 0 0 1 1.608 6Z" fill="#34a853"/>
+            <circle cx="12" cy="12" r="5.45" fill="#4285f4" stroke="white" stroke-width="1.1"/>
+          </svg>
+          <div>
+            <h2>Tansy for Chrome</h2>
+            <p>Chrome {{chromeVersion}} or later on desktop</p>
+          </div>
+        </div>
+        <a href="Tansy.zip" download data-ui="button" data-variant="primary" data-size="large">
+          <i data-ui="icon" data-name="download" aria-hidden="true"></i>
+          Download extension
+        </a>
+        <p class="label" id="install">How to install</p>
+        <ol data-ui="steps" aria-labelledby="install">
+          <li><p>Unzip <b>Tansy.zip</b> and keep the folder.</p></li>
+          <li>
+            <p>Paste <span class="address">
+              <code id="url">chrome://extensions</code>
+              <button data-ui="button" data-variant="ghost" data-size="small" data-icon="copy"
+                data-copy="#url" aria-label="Copy chrome://extensions" data-tip="Copy address"></button>
+            </span> into Chrome’s address bar. Turn on <b>Developer mode</b>.</p>
+          </li>
+          <li><p>Click <b>Load unpacked</b> and select the Tansy folder.</p></li>
+          <li><p>Open Tansy’s <b>Details</b> and turn on <b>Allow User Scripts</b>.</p></li>
+        </ol>
+      </div>
+    </main>
+    <script src="ui/ui.js"></script>
+    <script type="module" src="welcome-shell.js"></script>
+  </body>
+</html>

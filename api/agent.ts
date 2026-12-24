@@ -1,7 +1,7 @@
 import { createGateway } from "ai";
 import { agent } from "../cloud/agent";
 
-// Never accept a provider, model, upstream URL or system prompt from Chrome.
+// The server owns routing and chat instructions. Only tool-free inference accepts app instructions.
 export async function POST(request: Request) {
   const apiKey = process.env.AI_GATEWAY_API_KEY;
   const token = process.env.TANSY_CLOUD_TOKEN;

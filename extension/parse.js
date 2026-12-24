@@ -1,4 +1,4 @@
-import { CAPABILITIES } from './capabilities.js';
+import { isCapability } from './capabilities.js';
 
 // Tools saved before the rename start with <!-- toolsmith {...} -->, and still load.
 const META = /<!--\s*(?:tansy|toolsmith)\s*(\{[\s\S]*?\})\s*-->/;
@@ -23,8 +23,11 @@ export function parseTool(html) {
   const matches = strings(meta.matches === undefined ? ['<all_urls>'] : meta.matches, 'matches');
   if (!matches.length) throw new Error('Header "matches" needs at least one URL pattern.');
   const capabilities = strings(meta.capabilities === undefined ? [] : meta.capabilities, 'capabilities');
-  const unknown = capabilities.filter(c => !Object.hasOwn(CAPABILITIES, c));
+  const unknown = capabilities.filter(c => !isCapability(c));
   if (unknown.length) throw new Error('Unknown capabilities: ' + unknown.join(', '));
+  // Where a packaged template's integrations are documented, by integration id.
+  const connect = Object.fromEntries(Object.entries(meta.connect ?? {})
+    .filter(([, docs]) => typeof docs === 'string' && docs.startsWith('https://')));
   const code = [...html.matchAll(SCRIPT)].map(s => s[1]).join('\n;\n');
   const markup = html.replace(META, '').replace(SCRIPT, '')
     .replace(/<!doctype[^>]*>|<\/?(html|head|body)\b[^>]*>|<meta\b[^>]*>|<title>[\s\S]*?<\/title>/gi, '').trim();
@@ -33,13 +36,16 @@ export function parseTool(html) {
     description: String(meta.description || ''),
     icon: typeof meta.icon === 'string' ? meta.icon : '',
     art: typeof meta.art === 'string' && meta.art.length <= 800 && ART.test(meta.art) ? meta.art : '',
-    surface, capabilities, code, markup,
+    surface, capabilities, connect, code, markup,
     matches,
     runAt: ['document_start', 'document_end', 'document_idle'].includes(meta.runAt) ? meta.runAt : 'document_idle',
     ui: meta.ui !== false,
     theme: meta.theme // checked where it is used: __ui.cleanTheme
   };
 }
+
+// The same tool with some fields of its header changed.
+export const withHeader = (html, fields) => html.replace(META, (_, json) => `<!-- tansy ${JSON.stringify({ ...JSON.parse(json), ...fields })} -->`);
 
 // Is there anything to look at before it runs?
 export const previewable = html => { try { const t = parseTool(html); return t.ui && t.surface !== 'background' && /<[a-z]/i.test(t.markup.replace(/<style[\s\S]*?<\/style>/gi, '')); } catch { return false; } };

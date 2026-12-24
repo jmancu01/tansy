@@ -1,3 +1,4 @@
+import { ArrowRight, ShieldCheck } from "lucide-react";
 import {
   createContext,
   useCallback,
@@ -9,12 +10,16 @@ import {
   type ReactNode,
 } from "react";
 import { openFrame, closeFrame, hasFrame } from "../../extension/frames.js";
-import { CAPABILITIES } from "../../extension/capabilities.js";
+import { toolIcon } from "../../extension/tool-icons.js";
+import { describeAccess } from "../../shared/integrations/describe";
+import { integrations } from "../../shared/integrations/store";
+import type { Integration } from "../../shared/integrations/types";
 import { I } from "../../extension/kit.js";
 
 import { BackButton, Head, Icon } from "./Chat";
 import { loadToolUI } from "./tool-ui";
-import { previewable } from "../../extension/parse.js";
+import { ServiceIcon } from "./integrations/ServiceIcon";
+import { parseTool, previewable } from "../../extension/parse.js";
 
 import { command, type Tool } from "./tool-store";
 import { appKey, type CatalogApp } from "../../shared/catalog";
@@ -28,6 +33,9 @@ type Approval = {
   name: string;
   capabilities: string[];
   updatedAt: number;
+  // Worded from the integrations the user connected, never by the app.
+  about?: string[];
+  services?: Integration[];
 };
 type RunResult = Approval & {
   needsApproval?: string[];
@@ -46,11 +54,22 @@ type Actions = Inventory & {
 const Library = createContext<Actions | null>(null);
 export const useLibrary = () => useContext(Library)!;
 
+function appIcon(app?: CatalogApp) {
+  try {
+    const { icon, surface, art } = parseTool(app?.kind === "html" && app.html);
+    return toolIcon(icon, surface, 24, art);
+  } catch {
+    return "";
+  }
+}
+
 function PermissionDialog({
   approval,
+  app,
   answer,
 }: {
   approval: Approval;
+  app?: CatalogApp;
   answer: (allow: boolean) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -91,15 +110,26 @@ function PermissionDialog({
       id="approve"
       ref={ref}
       aria-labelledby="approveName"
+      aria-describedby="approveDescription"
       onCancel={() => done(false)}
     >
-      <h2 id="approveName">{approval.name} wants to</h2>
-      <ul id="approveList">
-        {approval.capabilities.map((c) => (
-          <li key={c}>{CAPABILITIES[c as keyof typeof CAPABILITIES]}</li>
-        ))}
-      </ul>
-      <p className="muted">Only allow this for apps you trust.</p>
+      <div className="access-art" aria-hidden="true">
+        {approval.services?.length ? (
+          <>
+            <Icon html={appIcon(app)} />
+            <ArrowRight size={18} />
+            {approval.services.map(({ id, origin }) => (
+              <ServiceIcon key={id} origin={origin} name={id} />
+            ))}
+          </>
+        ) : (
+          <span>
+            <ShieldCheck />
+          </span>
+        )}
+      </div>
+      <h2 id="approveName">Allow {approval.name} to run?</h2>
+      <p id="approveDescription">{approval.about?.join(". ")}.</p>
       {error && <p role="alert">{error}</p>}
       <div className="two-btn">
         <button
@@ -115,7 +145,7 @@ function PermissionDialog({
           className="btn press"
           onClick={() => void approve()}
         >
-          Allow and run
+          Allow access
         </button>
       </div>
     </dialog>
@@ -199,6 +229,11 @@ export function LibraryProvider({
       if (result.needsApproval) {
         // Another run can request a permission while this command is in flight.
         if (!show || pending.current) return false;
+        const all = await integrations();
+        if (pending.current) return false;
+        const used = new Set(
+          result.needsApproval.map((c) => /^api:([^:]+):/.exec(c)?.[1] ?? ""),
+        );
         const request = {
           id,
           name: apps[id]?.name || result.name || "This app",
@@ -206,8 +241,13 @@ export function LibraryProvider({
           updatedAt: result.updatedAt,
         };
         const allowed = await new Promise<boolean>((resolve) => {
-          pending.current = { request, resolve };
-          setApproval(request);
+          const review = {
+            ...request,
+            about: describeAccess(request.capabilities, all),
+            services: Object.values(all).filter((s) => used.has(s.id)),
+          };
+          pending.current = { request: review, resolve };
+          setApproval(review);
         });
         if (!allowed) return false;
         await command("approve", request);
@@ -321,6 +361,7 @@ export function LibraryProvider({
       {children}
       <section
         id="viewer"
+        aria-label={apps[lastViewer.current ?? ""]?.name}
         hidden={!viewer}
         inert={!viewer}
         aria-hidden={!viewer}
@@ -335,14 +376,16 @@ export function LibraryProvider({
           }
         >
           <button
-            className="ib"
+            data-ui="button"
+            data-variant="ghost"
+            data-size="small"
             title="Change this app in chat"
             onClick={() => {
               if (viewer) edit(viewer);
               setViewer(undefined);
             }}
           >
-            <Icon html={I.edit} />
+            <Icon html={I.edit} /> Edit
           </button>
         </Head>
         <div id="stage" ref={stage} />
@@ -350,6 +393,7 @@ export function LibraryProvider({
       {approval && (
         <PermissionDialog
           approval={approval}
+          app={apps[approval.id]}
           answer={(allow) => answer(approval, allow)}
         />
       )}

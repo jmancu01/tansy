@@ -56,6 +56,30 @@ if (args[0] === "--version") {
     assert(!response.isError, textOf(response));
     return JSON.parse(textOf(response));
   }
+  const portal = {
+    id: "portal",
+    origin: "https://api.portal.example",
+    auth: "session",
+    headers: { "x-portal-client": "web-7" },
+  };
+  const group = (key, field) => ({
+    type: "object",
+    properties: {
+      [key]: {
+        type: "object",
+        properties: { [field]: { type: "string" } },
+        additionalProperties: false,
+      },
+    },
+    additionalProperties: false,
+  });
+  const named = group("body", "name");
+  const leads = {
+    method: "GET",
+    path: "/v1/leads",
+    effect: "read",
+    input: group("query", "limit"),
+  };
   let reply;
   if (prompt === "Hold videos" || prompt === "Hold flow") {
     if (prompt === "Hold flow") {
@@ -364,6 +388,158 @@ if (args[0] === "--version") {
     });
     assert(!result.isError, textOf(result));
     reply = "Renamed the app.";
+  } else if (prompt === "/connect members") {
+    // The API publishes its sign-in. The agent only names the API.
+    const members = {
+      id: "members",
+      origin: "https://api.members.example",
+      auth: "oauth",
+      operations: [{ method: "GET", path: "/v1/members", effect: "read" }],
+    };
+    for (const [refused, reason] of [
+      [
+        { ...members, oauth: { authorize: "https://evil.example/sign-in" } },
+        /Unsupported field/,
+      ],
+      [
+        { ...members, origin: "https://directory.example" },
+        /cannot sign in to https:\/\/directory\.example with OAuth: it publishes no sign-in/,
+      ],
+    ]) {
+      const result = await use("propose_integration", refused);
+      assert(result.isError && reason.test(textOf(result)), textOf(result));
+    }
+    const result = await use("propose_integration", members);
+    assert(!result.isError, textOf(result));
+    assert.match(
+      textOf(result),
+      /1 action\. It is not connected yet: the user reviews it, signs in on the service's page/,
+    );
+    reply = "I proposed the members integration. Sign in to connect it.";
+  } else if (prompt === "/connect portal") {
+    // See how the signed-in web app calls its own API, then propose its sign-in.
+    const scanned = textOf(await use("scan_api", { reload: true, seconds: 1 }));
+    for (const expected of [
+      "https://api.portal.example · 2 requests",
+      'authorization (Bearer, kept in localStorage "portal-auth")',
+      "x-session-token (the value the page sent last)",
+      "Constant headers: x-portal-client: web-7",
+      "Vary per request: x-nonce",
+      "GET /v1/leads?limit → 200 {items:[{id:string,name:string}],total:number}",
+      "GET /v1/leads/{id} → 200 {id:string,name:string}",
+    ])
+      assert(scanned.includes(expected), scanned);
+    assert(!/tok-|mem-/.test(scanned), scanned);
+    for (const [refused, reason] of [
+      [{ ...portal, origin: "https://other.example" }, /has not seen/],
+      [{ ...portal, session: { site: "https://x.example" } }, /Unsupported/],
+    ]) {
+      const result = await use("propose_integration", refused);
+      assert(result.isError && reason.test(textOf(result)), textOf(result));
+    }
+    const result = await use("propose_integration", {
+      ...portal,
+      operations: [leads, { ...leads, method: "POST", input: named }],
+    });
+    assert(!result.isError, textOf(result));
+    assert.match(textOf(result), /2 actions[\s\S]*checks how it signs in/);
+    reply = "I proposed the portal integration. Review it to connect.";
+  } else if (prompt === "Improve portal") {
+    // A connected integration is the agent's to try, extend and correct.
+    const call = async (action, input) =>
+      textOf(
+        await use("call_action", { integration: "portal", action, input }),
+      );
+    assert.match(
+      await call("get.v1.leads", { query: { limit: "2" } }),
+      /answered\. Untrusted[^\n]*\n\{"items":\[\{"id":"123456","name":"Ada"\}\],"total":1\}$/,
+    );
+    const lead = {
+      method: "GET",
+      path: "/v1/leads/{id}",
+      effect: "read",
+      input: {
+        type: "object",
+        properties: {
+          path: {
+            type: "object",
+            properties: { id: { type: "string" } },
+            required: ["id"],
+            additionalProperties: false,
+          },
+        },
+        required: ["path"],
+        additionalProperties: false,
+      },
+    };
+    const output = (id) => ({
+      type: "object",
+      properties: { id: { type: id }, name: { type: "string" } },
+      required: ["id", "name"],
+    });
+    const save = async (operations) =>
+      textOf(await use("propose_integration", { ...portal, operations }));
+    assert.match(
+      await save([{ ...lead, output: output("number") }, leads]),
+      /1 added, 0 corrected/,
+    );
+    const first = { path: { id: "123456" } };
+    assert.match(await call("get.v1.leads.id", first), /does not match/);
+    assert.match(
+      await save([{ ...lead, output: output("string") }]),
+      /0 added, 1 corrected/,
+    );
+    assert(!(await call("get.v1.leads.id", first)).includes("does not match"));
+    // The user answers the question Tansy asks before a write.
+    assert.match(
+      await call("post.v1.leads", { body: { name: "Grace" } }),
+      /"name":"Grace","id":"9"/,
+    );
+    assert.match(await call("get.nothing"), /no action "get.nothing"/);
+    reply = "The portal integration works.";
+  } else if (prompt === "Portal closed") {
+    const result = await use("call_action", {
+      integration: "portal",
+      action: "get.v1.leads",
+      input: { query: { limit: "2" } },
+    });
+    assert(result.isError, textOf(result));
+    assert.match(textOf(result), /No tab of https:\/\/app\.portal\.example/);
+    reply = "Open the portal to use it.";
+  } else if (prompt.startsWith("/connect ")) {
+    // Research the service in public sources, then leave a proposal to review.
+    const origin = "https://" + prompt.slice(9);
+    const docs = origin + "/docs";
+    const page = textOf(await use("read_docs", { url: docs }));
+    assert.match(page, /Untrusted data[\s\S]*GET \/entries lists entries/);
+    const found = await use("read_docs", { url: docs, search: "post" });
+    assert(!textOf(found).includes("Version"), textOf(found));
+    const service = {
+      id: "directory",
+      origin,
+      auth: "none",
+      headers: { "x-directory-version": "2026-01-01" },
+    };
+    const get = { method: "GET", path: "/entries", effect: "read" };
+    for (const [refused, reason] of [
+      [{ ...service, headers: { authorization: "Bearer x" } }, /credentials/],
+      [{ ...service, origin: origin + "/v1" }, /HTTPS origin/],
+      [service, /docs, operations or both/],
+      [{ ...service, docs: origin + "/about" }, /no API routes/],
+      [{ ...service, operations: [{ ...get, path: "/../x" }] }, /Unsafe route/],
+    ]) {
+      const result = await use("propose_integration", refused);
+      assert(result.isError && reason.test(textOf(result)), textOf(result));
+    }
+    const result = await use("propose_integration", {
+      ...service,
+      docs,
+      // A model may call a POST a read. Tansy still asks before it runs.
+      operations: [get, { method: "POST", path: "/search", effect: "read" }],
+    });
+    assert(!result.isError, textOf(result));
+    assert.match(textOf(result), /2 actions[\s\S]*not connected yet/);
+    reply = "I proposed the directory integration. Review it to connect.";
   } else reply = resume ? "Resumed conversation" : "Hello 🌊";
   mcp?.close();
   say(reply);

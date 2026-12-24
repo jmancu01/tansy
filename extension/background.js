@@ -1,6 +1,9 @@
-import { CAPABILITIES, EVENTS } from './capabilities.js';
+import { checkActions } from '../shared/integrations/store.ts';
+import { CAPABILITIES, EVENTS, actionCapability, readerCapability } from './capabilities.js';
+import { readPage } from './readers.js';
 import { parseTool } from './parse.js';
-import { complete, getSettings } from './ai.js';
+import { callIntegration } from '../shared/integrations/dispatch.ts';
+import { infer, getSettings } from './ai.js';
 import { nextHtmlApp, readHtmlApps, writeHtmlApps } from '../shared/catalog.ts';
 
 let local, session;
@@ -210,15 +213,15 @@ async function activate(t, changes) {
   }
 }
 
-async function run(id, updatedAt, documentId) {
+async function run(id, updatedAt, owner) {
   const t = await getTool(id);
   if (updatedAt != null && updatedAt !== t.updatedAt) throw new Error('Tool changed. Review its permissions again.');
   const missing = await missingCaps(t);
   if (missing.length) return { needsApproval: missing, name: t.name, updatedAt: t.updatedAt };
   await checkCode(t);
   const result = await activate(t);
-  if (t.surface === 'panel' && documentId) {
-    await update(session, 'panelOwners', owners => { owners[id] = documentId; });
+  if (t.surface === 'panel' && owner) {
+    await update(session, 'panelOwners', owners => { owners[id] = owner; });
   }
   // Keep every open library in sync, including runs started in other windows.
   notify({ type: 'changed' });
@@ -261,6 +264,7 @@ async function save({ id, html, source, updatedAt: expected }, operation = 'edit
   }
   if (!restoring && before && before.html === html) return { id, updatedAt: before.updatedAt };
   const parsed = parseTool(html);
+  await checkActions(parsed.capabilities);
   await checkCode({ id, code: parsed.code });
   const { name, description, surface, capabilities } = parsed;
   const app = nextHtmlApp(before, {
@@ -467,10 +471,15 @@ async function authenticatedCall(token, method, params = {}) {
       const { provider } = await local.get('provider');
       const settings = await getSettings();
       if (!settings.provider && provider) settings.provider = provider === 'claude' ? 'claude-code' : provider;
-      if (settings.provider === 'cloud') throw new Error('Tansy Cloud only supports chat. Choose your own provider to use AI inside apps.');
-      const messages = [{ role: 'user', content: String(params.prompt) }];
-      const system = params.system || 'Answer concisely.';
-      return complete(settings, system, messages);
+      return infer({ settings }, { prompt: String(params.prompt), system: params.system });
+    }
+    case 'integration': {
+      need(actionCapability(params.integrationId, params.operationId));
+      const live = async () => {
+        const now = await local.get(['tokens', 'running']);
+        return now.tokens?.[id] === token && !!now.running?.[id];
+      };
+      return callIntegration(t, live, params);
     }
     case 'page.run': {
       need('pages');
@@ -479,6 +488,10 @@ async function authenticatedCall(token, method, params = {}) {
       const [r] = await chrome.userScripts.execute({ target: { tabId }, js: [{ code: params.code }], ...world });
       if (r.error) throw new Error(r.error);
       return r.result;
+    }
+    case 'page.read': {
+      need(readerCapability(params.name));
+      return readPage(params.name, params.tabId);
     }
     default: throw new Error('Unknown method ' + method);
   }
@@ -639,12 +652,13 @@ const answer = (promise, reply) => promise.then(result => reply({ ok: true, resu
 
 // Chrome may discard a panel document before its final pagehide message
 // reaches the worker. Match document IDs so another window keeps its tools.
+// Chrome gives none for a side panel: its address then stands for all of them.
 async function status() {
   const tools = await readHtmlApps();
   const { running = {}, tokens = {} } = await local.get(['running', 'tokens']);
   const { panelOwners = {} } = await session.get('panelOwners');
   const owners = Object.keys(panelOwners);
-  const live = new Set(owners.length ? (await chrome.runtime.getContexts({})).map(c => c.documentId) : []);
+  const live = new Set(owners.length ? (await chrome.runtime.getContexts({})).flatMap(c => [c.documentId, c.documentUrl]) : []);
   for (const id of Object.keys(running)) {
     const missingOwner = tools[id]?.surface === 'panel' && (!panelOwners[id] || !live.has(panelOwners[id]));
     if (!tools[id] || !tokens[id] || missingOwner) {
@@ -701,7 +715,7 @@ function onMessage(m, sender, reply) {
     checkApp: () => chatToolCommand(m.type, m),
     save: () => chatToolCommand(m.type, m),
     restoreApp: () => lifecycle(() => save({ id: m.id, updatedAt: m.updatedAt }, 'restore')),
-    run: () => lifecycle(() => run(m.id, m.updatedAt, sender.documentId)),
+    run: () => lifecycle(() => run(m.id, m.updatedAt, sender.documentId ?? sender.url)),
     stop: () => lifecycle(() => stop(m.id)),
     remove: () => chatToolCommand(m.type, m),
     approve: () => lifecycle(() => approve(m)),

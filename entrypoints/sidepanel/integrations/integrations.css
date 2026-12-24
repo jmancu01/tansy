@@ -1,0 +1,326 @@
+#approve {
+  padding: 26px 20px 20px;
+  max-width: 360px;
+  text-align: center;
+}
+.access-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  color: var(--ink-2);
+}
+.access-art > span {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  background: var(--inset);
+  color: var(--ink);
+}
+.access-art > span:first-child {
+  color: var(--ok);
+  background: color-mix(in srgb, currentColor 10%, var(--surface));
+}
+.access-art img {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+#approve h2, .api-consent h2 {
+  font-size: 20px;
+  text-wrap: balance;
+}
+#approveDescription {
+  color: var(--ink-2);
+  margin: 8px auto 0;
+  font-size: 14px;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+#approve .two-btn {
+  margin-top: 22px;
+}
+:is(.api-consent, #approve) .btn {
+  min-height: 42px;
+}
+.api-consent p {
+  margin-block: 12px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.api-consent ul {
+  overflow: auto;
+  max-height: 30vh;
+}
+.api-consent li {
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.api-consent li > * {
+  display: block;
+}
+.api-consent li strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+.api-consent .view {
+  display: block;
+  margin: 10px auto 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.api-consent .view:hover {
+  color: var(--ink);
+  background: var(--fill);
+}
+.api-consent,
+#approve {
+  overflow-wrap: anywhere;
+}
+.api-consent pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow: auto;
+  font: 12px/1.6 var(--mono);
+  user-select: text;
+}
+
+.service-letter {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--bg);
+  font: 600 13px var(--display);
+}
+.integration-confirm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.integration-confirm span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.integration-confirm button:last-child,
+.settings [role="alert"] {
+  color: var(--danger);
+}
+
+.api-settings {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.api-settings label {
+  display: block;
+  margin: 0 0 6px;
+  font-weight: 500;
+}
+.api-settings p {
+  color: var(--ink-2);
+  margin: 10px 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.api-settings dialog h2 {
+  margin-bottom: 16px;
+}
+.api-settings :is(input:not([type="file"]), select, textarea) {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 0;
+  color: var(--ink);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  margin: 4px 0 10px;
+}
+.api-settings select {
+  height: 40px;
+  padding-block: 0;
+}
+.api-settings textarea {
+  resize: vertical;
+  font: 12px/1.5 var(--mono);
+}
+.api-settings :focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -1px;
+}
+.api-settings form > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 40px;
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 500;
+  font-size: 14px;
+  border-radius: 10px;
+  margin: 10px 0;
+}
+.api-settings form > button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.api-settings form > .alternate {
+  background: none;
+  color: var(--ink-2);
+  font-size: 13px;
+  margin: 0;
+}
+.api-settings form > .alternate:hover,
+.api-settings .service button:hover {
+  color: var(--ink);
+  background: var(--fill);
+}
+.api-settings .website-input {
+  position: relative;
+}
+.api-settings .website-input svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  color: var(--ink-2);
+}
+.api-settings .website-input input {
+  padding-left: 38px;
+  height: 42px;
+  font-size: 14px;
+}
+.api-settings .service {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0 16px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+.api-settings .service .ico {
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  box-shadow: 0 0 0 1px var(--edge);
+  flex: none;
+}
+.api-settings .service strong {
+  font: 600 15px var(--display);
+}
+.api-settings .service small {
+  display: block;
+  font-size: 12px;
+  margin-top: 2px;
+  color: var(--ink-2);
+}
+.api-settings .service > div {
+  flex: 1;
+  min-width: 0;
+}
+.api-settings .service button {
+  flex: none;
+  color: var(--ink-2);
+  padding: 6px;
+  border-radius: 8px;
+}
+.api-settings .action-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  max-height: 220px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.api-settings .action-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 0;
+}
+.api-settings .action-list code {
+  flex: 1;
+  min-width: 0;
+  font: 12px/1.5 var(--mono);
+}
+.api-settings .action-list small {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+.api-settings [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+}
+.api-settings [role="status"]:before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--edge);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  flex: none;
+  animation: integration-spin 0.8s linear infinite;
+}
+@keyframes integration-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .api-settings [role="status"]:before {
+    animation: none;
+  }
+}
+
+.proposal {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  font-size: 13px;
+}
+.proposal .ico {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.proposal > div {
+  flex: 1;
+  min-width: 0;
+}
+.proposal b {
+  display: block;
+  font-weight: 500;
+}
+.proposal small {
+  color: var(--ink-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.proposal > :last-child {
+  flex: none;
+}

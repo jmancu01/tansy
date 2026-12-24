@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { surfaceText } from "../../extension/library.js";
 import { I } from "../../extension/kit.js";
 import { appKey, type CatalogApp, type SiteApp } from "../../shared/catalog";
@@ -31,11 +31,13 @@ export function AppPanel({
   newChat: () => void;
   removed: () => void;
 }) {
-  const { running, run, stop, remove } = useLibrary();
+  const { running, stop, remove } = useLibrary();
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
+  const code = useRef<HTMLDialogElement>(null);
   const key = appKey(app);
   const on = !!running[key];
+  const panel = app.surface === "panel";
   const synced = app.kind === "html" && app.source === "cli";
   return (
     <div className="app-panel" role="group" aria-label={app.name + " settings"}>
@@ -44,24 +46,22 @@ export function AppPanel({
           <p>{error}</p>
         </div>
       )}
-      <div className="app-line">
-        <span className="grow" title={app.kind === "site" ? app.matches.join(", ") : undefined}>
-          {app.kind === "site" ? sites(app) : surfaceText(app)}
-        </span>
-        <CheckNow key={app.updatedAt + ":" + on} app={app} />
-        {app.surface === "panel" && (
-          <>
-            {on && (
-              <button type="button" data-ui="button" data-variant="ghost" data-size="small" onClick={() => void stop(key)}>
-                Stop
-              </button>
-            )}
-            <button type="button" data-ui="button" data-size="small" onClick={() => void run(key)}>
-              Open
-            </button>
-          </>
-        )}
-      </div>
+      {!panel && (
+        <div className="app-line">
+          <span className="grow" title={app.kind === "site" ? app.matches.join(", ") : undefined}>
+            {app.kind === "site" ? sites(app) : surfaceText(app)}
+          </span>
+          <CheckNow key={app.updatedAt + ":" + on} app={app} />
+        </div>
+      )}
+      {panel && on && (
+        <div className="app-line">
+          <span className="grow">Running in this panel</span>
+          <button type="button" data-ui="button" data-variant="ghost" data-size="small" onClick={() => void stop(key)}>
+            Stop
+          </button>
+        </div>
+      )}
       {app.kind === "html" && app.description && <p className="note">{app.description}</p>}
       {synced && <p className="note">Synced from your folder. Chat edits save a copy.</p>}
       {app.kind === "site" && (
@@ -96,37 +96,42 @@ export function AppPanel({
           <RepairSettings app={app} />
         </>
       )}
-      <details data-ui="accordion" name={"app-" + key}>
-        <summary>
-          <span>Chats</span>
-          <small>{chats.length}</small>
-        </summary>
-        <div>
-        {chats.length > 0 && (
+      <div className="app-line">
+        <button type="button" data-ui="button" data-size="small" onClick={() => code.current?.showModal()}>
+          <Icon html={I.code} /> View code
+        </button>
+        {(!panel || chats.length > 0) && (
+          <button
+            type="button"
+            data-ui="button"
+            data-size="small"
+            data-variant="ghost"
+            aria-label="New chat about this app"
+            disabled={busy}
+            onClick={newChat}
+          >
+            <Icon html={I.plus} /> New chat
+          </button>
+        )}
+      </div>
+      {chats.length > 0 && (
+        <section>
+          <h2>Chats</h2>
           <div data-ui="list" data-variant="flat">
             {chats.map((c) => (
               <ChatRow key={c.id} chat={c} open={openChat} />
             ))}
           </div>
-        )}
-        <button
-          type="button"
-          data-ui="button"
-          data-size="small"
-          data-variant="ghost"
-          aria-label="New chat about this app"
-          disabled={busy}
-          onClick={newChat}
-        >
-          <Icon html={I.plus} /> New chat
-        </button>
+        </section>
+      )}
+      <dialog ref={code} aria-label="App code" onKeyDown={(e) => e.stopPropagation()}>
+        <div className="app-line">
+          <h2 className="grow">{app.name}</h2>
+          <button type="button" className="ib" aria-label="Close code" onClick={() => code.current?.close()}>
+            <Icon html={I.x} />
+          </button>
         </div>
-      </details>
-      <details data-ui="accordion" name={"app-" + key}>
-        <summary>
-          <span>Code</span>
-        </summary>
-        <div>
+        {panel && <CheckNow key={app.updatedAt + ":" + on} app={app} />}
         {app.kind === "html" ? (
           <pre>{app.html}</pre>
         ) : (
@@ -137,9 +142,8 @@ export function AppPanel({
             {app.js.trim() && <pre aria-label="JavaScript">{app.js}</pre>}
           </>
         )}
-        </div>
-      </details>
-      {!synced &&
+      </dialog>
+      {!synced && !panel &&
         (confirm ? (
           <div className="confirm">
             <p className="note">Delete this app? Its chats stay in your history.</p>

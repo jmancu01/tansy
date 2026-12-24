@@ -8,6 +8,7 @@ import {
   type ToolSet,
 } from "ai";
 import { z } from "zod";
+import { infer as inferApp, inferenceSchema } from "./inference";
 import { cloudPrompt } from "../shared/agent-prompt";
 import { browserTools } from "../shared/browser-tools";
 import { imageTypes, maxImages } from "../shared/protocol";
@@ -235,7 +236,7 @@ export async function agent(
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
-  let input: CloudRequest;
+  let input: CloudRequest | z.infer<typeof inferenceSchema>;
   try {
     while (true) {
       const { value, done } = await reader.read();
@@ -247,9 +248,9 @@ export async function agent(
       }
       chunks.push(value);
     }
-    input = requestSchema.parse(
-      JSON.parse(Buffer.concat(chunks).toString("utf8")),
-    );
+    input = z
+      .union([inferenceSchema, requestSchema])
+      .parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
   } catch {
     return new Response(null, { status: 400 });
   }
@@ -259,6 +260,17 @@ export async function agent(
     cancel.signal,
     AbortSignal.timeout(120_000),
   ]);
+  if ("kind" in input) {
+    try {
+      const text = await inferApp({ model, signal }, input);
+      return Response.json(
+        { text },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    } catch {
+      return new Response(null, { status: signal.aborted ? 504 : 502 });
+    }
+  }
   const events = infer(input, model, signal);
   const encoder = new TextEncoder();
   const body = new ReadableStream({

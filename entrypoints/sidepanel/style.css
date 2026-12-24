@@ -31,7 +31,7 @@
   flex-shrink: 0;
 }
 /* Reserve the preview viewport, its 20px padding and the action bar before
-   the sandbox and its styles load. Code and Customize can still expand. */
+   the sandbox and its styles load. */
 .tool-preview {
   --preview-height: clamp(192px, 34vh, 320px);
   min-height: 60px;
@@ -111,7 +111,7 @@
 }
 
 /* App screens */
-/* The app a chat edits: the header title opens its controls below. */
+/* App settings and the editor share a header. */
 .scope {
   display: inline-flex;
   align-items: center;
@@ -151,9 +151,6 @@
   align-items: center;
   transition: opacity 140ms ease;
 }
-.app-actions .sw {
-  margin-inline: 4px 6px;
-}
 .app-actions .err {
   position: fixed;
   z-index: 2;
@@ -168,21 +165,25 @@
     opacity: 0;
   }
 }
+#view[hidden] {
+  display: none;
+}
 .app-bar {
-  flex: none;
-  padding: 0 10px 6px 14px;
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px;
 }
 .app-panel {
   display: grid;
-  gap: 2px;
-  max-height: min(52vh, 420px);
-  overflow-y: auto;
-  padding-inline-end: 4px;
+  gap: var(--s3);
   font-size: 13px;
   text-align: start;
   overflow-wrap: anywhere;
+}
+.app-panel section h2 {
+  margin-block: 12px 6px;
+  font-size: 15px;
 }
 .app-line {
   display: flex;
@@ -206,37 +207,9 @@
   display: inline;
   margin-inline-start: var(--s2);
 }
-.app-panel details {
-  margin: 0;
-  border-top: 1px solid rgb(127 127 127 / 0.14);
-  border-bottom: 0;
-}
-.app-panel details + details {
-  margin-top: -2px;
-}
-.ui .app-panel details[data-ui="accordion"] > summary {
-  min-height: 34px;
-  justify-content: flex-start;
-  gap: 6px;
-  border-radius: 6px;
-}
-.app-panel summary small {
-  color: var(--ink-2);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-.ui .app-panel details[data-ui="accordion"] > summary::after {
-  margin-inline-start: auto;
-}
-.ui .app-panel details[data-ui="accordion"] > summary:focus-visible {
-  outline-offset: -2px;
-}
-.ui .app-panel details[data-ui="accordion"] > :not(summary) {
-  padding-bottom: 8px;
-}
 .app-panel pre {
-  max-height: 180px;
-  margin: 0 0 4px;
+  max-height: 55vh;
+  margin: 12px 0 0;
   padding: 8px 10px;
   overflow: auto;
   border-radius: 8px;
@@ -244,12 +217,7 @@
   font: 12px/1.6 var(--mono);
   white-space: pre-wrap;
 }
-@media (prefers-reduced-motion: reduce) {
-  .ui .app-panel details[data-ui="accordion"]::details-content {
-    transition: none;
-  }
-}
-.app-panel :is(button[data-ui="button"], summary) {
+.app-panel button[data-ui="button"] {
   font-size: 13px;
 }
 .ui .app-panel select {
@@ -283,13 +251,6 @@
 .ui .app-delete[data-ui="button"] {
   justify-self: start;
   color: var(--danger);
-}
-details {
-  margin-top: 20px;
-}
-summary {
-  cursor: pointer;
-  font-size: 13px;
 }
 .plain pre {
   overflow: auto;
@@ -352,6 +313,36 @@ summary {
 }
 #library .templates h2 {
   margin: 20px 8px 6px;
+}
+#library .t {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+#library .copy {
+  flex: 1;
+  min-width: 0;
+}
+#library .open-label {
+  display: none;
+}
+#library [data-kind="panel"] .open-label {
+  display: block;
+  padding: 6px 14px;
+  border-radius: var(--r-control);
+  background: var(--solid);
+  color: var(--on-solid);
+  font-size: var(--t-m);
+  font-weight: 500;
+}
+#library [data-kind="panel"] .row {
+  gap: var(--s2);
+}
+#library [data-kind="panel"] b {
+  font-weight: 600;
+}
+#library [data-kind="panel"] small {
+  margin-top: 2px;
 }
 #tools {
   /* Templates arrive after the empty state. Keep its center fixed. */
@@ -623,13 +614,11 @@ summary {
 .settings .item.danger { min-height: 40px; padding-left: 46px; font-weight: 500; color: var(--danger); }
 .settings .item + .item { border-top: 0; }
 .settings .item:focus-visible, .settings .choices .choice:focus-visible { outline-offset: -2px; }
-.settings .choices { display: flex; flex-direction: column; padding-left: 36px; }
+.settings .choices { display: flex; flex-direction: column; }
 .settings .choices .choice { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border-radius: 10px; font-size: 13px; text-align: left; }
 .settings .choices .ico { display: grid; place-items: center; width: 20px; flex: none; }
 .settings .choices small { margin-left: auto; color: var(--ink-2); }
 .settings .choices .choice:disabled { opacity: 0.45; }
-.settings .choices .option[data-open] { border-radius: 12px; background: var(--fill); }
-.settings .choices .option[data-open] > .choice { background: none; }
 .settings #api { margin: 0; padding: 2px 10px 10px; }
 .settings .fields { display: flex; flex-direction: column; gap: 10px; }
 .settings #api label.item { flex-direction: column; align-items: stretch; gap: 4px; min-height: 0; padding: 0; }
@@ -662,7 +651,7 @@ summary {
 .settings button.item:not(:disabled):active, .settings .choices .choice:not(:disabled):active { background: var(--fill-press); }
 
 /* Every control says it can be clicked, and answers the pointer. */
-button:not(:disabled), label:has(input:not(:disabled)), summary { cursor: pointer; }
+button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
 .foot { padding-bottom: 12px; }
 @media (hover: hover) and (pointer: fine) {
   .latest:hover { background: #f2f2f2; }
@@ -800,3 +789,32 @@ button:not(:disabled), label:has(input:not(:disabled)), summary { cursor: pointe
 }
 .context-search input:focus-visible { outline: none; box-shadow: none; }
 .context-search:focus-within { border-bottom-color: var(--ink-2); }
+
+.composer .command-match {
+  display:flex;align-items:center;gap:10px;width:100%;min-height:52px;text-align:left;
+  background:var(--fill);color:var(--ink);padding:9px 10px;border-radius:14px;
+  margin:3px 0 6px;cursor:pointer;
+}
+.composer .command-match:hover {background:color-mix(in srgb,var(--ink) 9%, transparent)}
+.command-match b,.command-match small {display:block;line-height:1.4}
+.command-match b {font-weight:600;font-size:14px}
+.command-match small {font-size:12px;color:var(--ink-2)}
+.command-match kbd,.command-icon {display:grid;place-items:center;background:var(--surface);box-shadow:var(--ring)}
+.command-match kbd {margin-left:auto;width:24px;height:20px;border-radius:6px;color:var(--ink-2)}
+.command-icon {width:32px;height:32px;border-radius:10px}
+
+/* A business's app covers the panel. A question Tansy asks still shows on top. */
+#linked {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--surface);
+}
+body:has(#linked) #root {
+  visibility: hidden;
+}
+body:has(#linked) dialog {
+  visibility: visible;
+}

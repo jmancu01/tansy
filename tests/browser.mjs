@@ -43,8 +43,11 @@ $("open2").addEventListener("click", () => {
 });
 </script></body></html>`;
 // A video site with two Shorts shelves and a value only the page's own
-// JavaScript can see.
+// JavaScript can see. With lateFrame it also starts a slow iframe after its
+// load event, as LinkedIn does, so Chrome reports the tab as loading again
+// while the top document is already complete.
 let changedSite = false;
+let lateFrame = false;
 const server = createServer((req, res) => {
   if (req.url === "/items") {
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -53,9 +56,16 @@ const server = createServer((req, res) => {
   }
   res.writeHead(200, { "Content-Type": "text/html" });
   if (req.url === "/flow") return res.end(flow);
+  if (req.url === "/late") {
+    setTimeout(() => res.end("<!doctype html><p>Late</p>"), 1500);
+    return;
+  }
+  const late = lateFrame
+    ? `<script>addEventListener("load", () => setTimeout(() => document.body.append(Object.assign(document.createElement("iframe"), { src: "/late", hidden: true })), 100))</script>`
+    : "";
   res.end(`<!doctype html><html><head><title>Videos</title>
 <style>body{font:16px system-ui;margin:0}.short{background:#fdd;height:120px;margin:8px}.video{background:#ddf;height:80px;margin:8px}</style>
-<script>window.pageValue = 42</script></head>
+<script>window.pageValue = 42</script>${late}</head>
 <body><h1>Home</h1><section class="video">Video one</section><section data-short class="${changedSite ? "new-short" : "short"}">Short one</section>
 <section class="video">Video two</section><section data-short class="${changedSite ? "new-short" : "short"}">Short two</section></body></html>`);
 });
@@ -463,6 +473,8 @@ try {
       hidden,
     );
   await shortsHidden(false);
+  lateFrame = true;
+  await site.reload();
   await panel.getByTitle("New chat").click();
   await send("Hide shorts");
   try {
@@ -484,6 +496,7 @@ try {
     .getByText(/shorts: Passed · 2 checked/)
     .first()
     .waitFor();
+  await button("Close activity").click();
   await panel.locator(".scope").getByText("No Shorts").waitFor();
   await shortsHidden(true);
   await site.reload();
@@ -491,8 +504,9 @@ try {
   assert.equal(await site.evaluate(() => document.body.dataset.tansy), "on");
   if (process.env.TANSY_SCREENSHOT)
     await panel.screenshot({ path: process.env.TANSY_SCREENSHOT });
+  lateFrame = false;
   console.log(
-    "The agent saw the page, ran JavaScript, saved an app and verified it.",
+    "The agent saw the page, ran JavaScript, saved an app and verified it, although an iframe kept loading after the page load.",
   );
 
   await site.goto(siteUrl + "flow");
@@ -561,26 +575,36 @@ try {
   await panel.locator(".scope").getByText("Panel clock").waitFor();
   await button("Redo to v2").click();
   await panel.locator(".scope").getByText("Updated clock").waitFor();
-  await button("Check now").click();
+  assert.equal(await panel.locator('.app-panel details, [role="switch"]').count(), 0);
+  await button("View code").click();
+  await button("Check code").click();
   await panel.locator(".app-panel").getByText("Syntax valid · Stopped").waitFor();
-  await panel.getByText("Opens in this panel").waitFor();
-  await panel.locator(".app-panel summary", { hasText: "Chats" }).click();
+  await button("Close code").click();
   await panel.locator(".app-panel").getByText("Inspect details", { exact: true }).waitFor();
   await fromMenu(panel, "Apps");
-  assert.equal(await panel.locator("#library [data-detail]").count(), 2);
+  assert.equal(await panel.locator("#library .t:not([data-template])").count(), 2);
   assert.equal(await panel.locator("#library li.on").count(), 1);
-  await button("Updated clock").click();
-  // The chat preview and the inline app settings both offer Open.
+  // The name launches a panel app. Opening the editor is a separate choice.
+  await button("Open Updated clock").locator("b").click();
+  await panel.locator("#viewer").waitFor();
+  assert.equal(await panel.locator(".app-panel, #msg").count(), 0);
+  await panel.getByTitle("Close viewer").click();
+  await button("More for Updated clock").click();
+  await button("Edit in chat").click();
+  await panel.locator(".scope").click();
   const clockSettings = panel.getByRole("group", { name: "Updated clock settings" });
-  await clockSettings.getByRole("button", { name: "Open", exact: true }).click();
+  await button("Open app").click();
   await panel.getByTitle("Close viewer").click();
   await button("Undo to v1").click();
   await panel.locator("#stage iframe").waitFor({ state: "attached" });
   await panel.locator(".scope").getByText("Panel clock").waitFor();
   await button("Redo to v2").click();
   await clockSettings.getByRole("button", { name: "Stop", exact: true }).click();
-  await clockSettings.getByRole("button", { name: "Delete app" }).click();
-  await clockSettings.getByRole("button", { name: "Delete app" }).click();
+  await fromMenu(panel, "Apps");
+  await button("More for Updated clock").click();
+  await panel.locator("#toolMenu [data-delete]").click();
+  await button("Delete it?").click();
+  await button("More for Updated clock").waitFor({ state: "detached" });
   await panel.getByTitle("Back to chat").click();
   await site.bringToFront();
   console.log(
@@ -712,43 +736,41 @@ try {
       ),
   );
   await button("Mark videos").click();
-  await panel.locator(".app-panel summary", { hasText: /Chats\s*0/ }).waitFor();
+  await button("New chat about this app").waitFor();
   await fromMenu(panel, "Apps");
   await panel.getByRole("heading", { name: "Templates" }).waitFor();
-  await panel.locator('[data-run="mark-videos"][aria-checked=true]').waitFor();
+  await button("Pause Mark videos").waitFor();
+  assert.equal(await panel.locator('#library [role="switch"]').count(), 0);
   if (process.env.TANSY_LIBRARY)
     await panel.screenshot({
       path: process.env.TANSY_LIBRARY,
       animations: "disabled",
     });
-  const toggle = panel.getByRole("switch", { name: "No Shorts" });
-  await toggle.click();
+  await button("Pause No Shorts").click();
   await shortsHidden(false);
   await site.reload();
   await shortsHidden(false);
   await marked(site);
-  await toggle.click();
+  await button("Start No Shorts").click();
   await shortsHidden(true);
   await button("No Shorts").click();
-  await panel.locator(".app-panel summary", { hasText: "Chats" }).click();
   await button("New chat about this app").click();
   await panel.locator(".scope").getByText("No Shorts").waitFor();
   await send("Rename the app");
   await panel.getByText("Renamed the app.").waitFor();
   await panel.locator(".scope").getByText("No Shorts v2").waitFor();
   await panel.locator(".scope").click();
-  await panel.locator(".app-panel summary", { hasText: "Chats" }).click();
   await panel.locator(".app-panel").getByRole("button", { name: /Hide shorts/ }).waitFor();
   await panel.locator(".app-panel").getByRole("button", { name: /Rename the app/ }).waitFor();
   if (process.env.TANSY_APPS)
     await panel.screenshot({ path: process.env.TANSY_APPS });
-  console.log("Apps, switches, app chats and app edits passed.");
+  console.log("Starting, pausing, chatting about and editing apps passed.");
 
-  // The header's switch and Undo show while the pointer is over it.
+  // The header's app actions show while the pointer is over it.
   await panel.keyboard.press("Escape");
   await panel.locator(".app-panel").waitFor({ state: "detached" });
   const header = panel.getByRole("banner");
-  const power = header.getByRole("switch", { name: "No Shorts" });
+  const power = header.getByRole("button", { name: /^(Pause|Start) No Shorts/ });
   const shown = (value) =>
     panel.waitForFunction(
       (value) =>
@@ -1107,25 +1129,20 @@ try {
   ];
   assert.deepEqual(await migrated(), expected);
   await restarted
-    .getByRole("button", { name: "Legacy panel", exact: true })
+    .getByRole("button", { name: "More for Legacy panel", exact: true })
     .click();
-  await restarted.locator(".app-panel summary", { hasText: "Chats" }).click();
+  await restarted.getByRole("button", { name: "Edit in chat", exact: true }).click();
+  await restarted.locator(".scope").click();
   await restarted.locator(".app-panel").getByText("Panel chat", { exact: true }).waitFor();
   assert.equal(
     await restarted.locator(".app-panel").getByText("Site chat", { exact: true }).count(),
     0,
   );
   await fromMenu(restarted, "Apps");
-  assert.equal(
-    await restarted
-      .getByRole("switch", { name: "Legacy site" })
-      .getAttribute("aria-checked"),
-    "false",
-  );
+  await restarted.getByRole("button", { name: "Start Legacy site" }).waitFor();
   await restarted
     .getByRole("button", { name: "Legacy site", exact: true })
     .click();
-  await restarted.locator(".app-panel summary", { hasText: "Chats" }).click();
   await restarted.locator(".app-panel").getByText("Site chat", { exact: true }).waitFor();
   await restarted.getByRole("button", { name: "Undo to v2" }).waitFor();
   await restarted.reload();

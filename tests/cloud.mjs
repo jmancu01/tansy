@@ -48,6 +48,32 @@ const server = createServer(async (req, res) => {
   for await (const chunk of req) chunks.push(chunk);
   const body = JSON.parse(Buffer.concat(chunks).toString());
   requests.push(body);
+  const run = (model) =>
+    agent(
+      new Request("http://127.0.0.1/api/agent", {
+        method: req.method,
+        headers: {
+          authorization: req.headers.authorization,
+          "content-type": req.headers["content-type"],
+        },
+        body: Buffer.concat(chunks),
+      }),
+      token,
+      model,
+    );
+  if (body.kind === "inference") {
+    const response = await run(
+      new MockLanguageModelV4({
+        doGenerate: {
+          content: [{ type: "text", text: "A short answer." }],
+          finishReason: { unified: "stop" },
+          usage: { inputTokens: { total: 8 }, outputTokens: { total: 4 } },
+        },
+      }),
+    );
+    res.writeHead(response.status, Object.fromEntries(response.headers));
+    return res.end(await response.text());
+  }
   res.writeHead(200, { "content-type": "application/x-ndjson" });
   const write = (event) => res.write(JSON.stringify(event) + "\n");
   if (body.messages.at(-1).text.includes("Ask before running")) {
@@ -107,18 +133,7 @@ const server = createServer(async (req, res) => {
       }),
     },
   });
-  const response = await agent(
-    new Request("http://127.0.0.1/api/agent", {
-      method: req.method,
-      headers: {
-        authorization: req.headers.authorization,
-        "content-type": req.headers["content-type"],
-      },
-      body: Buffer.concat(chunks),
-    }),
-    token,
-    model,
-  );
+  const response = await run(model);
   assert.equal(response.status, 200);
   for await (const chunk of response.body) res.write(chunk);
   res.end();
@@ -272,8 +287,7 @@ try {
   await offline.goto(url);
   await hidden(offline);
 
-  // Grant a saved app its AI capability. Its normal RPC must not be able
-  // to spend the private preview's Gateway credits in the background.
+  // An approved app can request text without attaching to the restored chat.
   const ai = await restored.evaluate(async () => {
     const id = "cloud-app";
     async function command(type, options = {}) {
@@ -299,12 +313,16 @@ try {
       type: "rpc",
       token: tokens[id],
       method: "ai",
-      params: { prompt: "This must stay local." },
+      params: { prompt: "Answer briefly." },
     });
   });
-  assert.equal(ai.ok, false);
-  assert.match(ai.error, /Cloud only supports chat/);
-  assert.equal(requests.length, 7);
+  assert.deepEqual(ai, { ok: true, result: "A short answer." });
+  assert.equal(requests.length, 8);
+  assert.deepEqual(requests.at(-1), {
+    kind: "inference",
+    prompt: "Answer briefly.",
+    system: "Answer concisely.",
+  });
   console.log(
     "Cloud setup, tools, consent, streaming, stop and offline restart passed.",
   );

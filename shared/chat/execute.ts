@@ -1,4 +1,5 @@
-import { getSettings } from "../../extension/ai.js";
+import { findActions } from "../integrations/actions";
+import { infer, getSettings } from "../../extension/ai.js";
 import type { Settings } from "../../entrypoints/sidepanel/settings";
 import { nativeTurn } from "../../entrypoints/sidepanel/native-turn";
 import { contextBlock, systemPrompt } from "../../entrypoints/sidepanel/prompt";
@@ -100,6 +101,25 @@ export async function execute({
     const link = (key: string) => emit({ type: "link", id, key });
     const cloud = chat.api === "cloud";
     const context: ToolContext = {
+      findActions: async (only, goal) => {
+        const settings = applied((await getSettings()) as Settings, chat);
+        const actions = await findActions(
+          goal,
+          (prompt, system) => infer({ settings, signal }, { prompt, system }),
+          {
+            only,
+            signal,
+            progress: (name) => emit({ type: "activity", name }),
+          },
+        );
+        return actions!;
+      },
+      onProposal: (integration, actions) =>
+        emit({
+          type: "activity",
+          name: "integration_proposed",
+          detail: JSON.stringify({ ...integration, actions }),
+        }),
       tabId: target?.tabId,
       removal,
       signal,

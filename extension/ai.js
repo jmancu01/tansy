@@ -82,3 +82,38 @@ export async function complete(settings, system, messages, live = {}) {
     controller.abort();
   }
 }
+
+/**
+ * One tool-free answer for an app with the ai capability.
+ * @param {import('../shared/inference').InferenceContext} context
+ * @param {import('../shared/inference').InferenceInput} input
+ * @returns {Promise<string>}
+ */
+export async function infer({ settings, signal }, { prompt, system }) {
+  signal?.throwIfAborted();
+  if (typeof prompt !== 'string' || !prompt || (system != null && typeof system !== 'string'))
+    throw new Error('Provide a text prompt and optional system text.');
+  const instructions = system || 'Answer concisely.';
+  try {
+    if (settings.provider !== 'cloud')
+      return await complete(settings, instructions, [{ role: 'user', content: prompt }], { signal });
+
+    const { url, token } = settings.cloud || {};
+    if (!url || !token) throw new Error();
+    const timeout = AbortSignal.timeout(135000);
+    const response = await fetch(url, {
+      method: 'POST', credentials: 'omit', redirect: 'error',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      body: JSON.stringify({ kind: 'inference', prompt, system: instructions })
+    });
+    if (!response.ok) throw new Error();
+    const { text } = await response.json();
+    if (typeof text !== 'string' || !text.trim()) throw new Error();
+    return text;
+  } catch {
+    signal?.throwIfAborted();
+    // Provider errors can contain credentials or private request data.
+    throw new Error('App AI could not answer. Check your selected account in Settings.');
+  }
+}

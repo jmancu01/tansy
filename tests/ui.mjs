@@ -279,7 +279,10 @@ await check('chat: a tool shows as a block, and restyling it saves into the tool
   await host.until(`!!document.querySelector('[data-tool-block]')`);
   const b = `document.querySelector('[data-tool-block]').shadowRoot`; const id = (await chrome.cdp('Target.attachToTarget', { targetId: host.targetId, flatten: true })).sessionId; await chrome.cdp('Emulation.setDeviceMetricsOverride', { width: 400, height: 860, deviceScaleFactor: 2, mobile: false }, id); await chrome.cdp('Page.bringToFront', {}, id); await host.until(`${b}.querySelector('iframe').offsetHeight > 150`, 6000);
   await host.ev(`${b}.querySelector('[data-act=customize]').click(); ${b}.querySelector('[data-color="#c2410c"]').click(); true`);
-  await host.until(`chrome.storage.local.get('appCatalog').then(s => s.appCatalog.apps.find(a => a.kind === 'html' && a.id === 'u-chat')?.html.includes('"theme":{"accent":"#c2410c"}'))`, 3000); await sleep(500); expect(await host.ev(`${b}.querySelector('[data-part=tune]').hasAttribute('data-open')`), 'Customize closed when it saved'); await host.ev(`document.querySelector('.log').scrollTop = 1e9`); await sleep(300); await host.shot(path.join(shots, 'chat.png'));
+  await host.until(`chrome.storage.local.get('appCatalog').then(s => s.appCatalog.apps.find(a => a.kind === 'html' && a.id === 'u-chat')?.html.includes('"theme":{"accent":"#c2410c"}'))`, 3000); await sleep(500); expect(await host.ev(`${b}.querySelector('[data-part=tune]').open`), 'Customize closed when it saved'); await host.ev(`document.querySelector('.log').scrollTop = 1e9`); await sleep(300); await host.shot(path.join(shots, 'chat.png'));
+  await host.ev(`${b}.querySelector('[data-part=tune] [data-close]').click(); ${b}.querySelector('[data-act=code]').click(); true`);
+  expect(await host.ev(`${b}.querySelector('dialog[open] pre').textContent.includes('#c2410c')`), 'code did not reflect the chosen theme');
+  await host.ev(`${b}.querySelector('dialog[open] [data-close]').click(); ${b}.querySelector('[data-act=customize]').click(); true`);
   // A debounced color change cannot resurrect a tool deleted in another view.
   await host.ev(`${b}.querySelector('[data-color="#b4235a"]').click()`);
   await send({ type: 'remove', id: 'u-chat' });

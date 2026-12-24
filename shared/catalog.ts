@@ -91,7 +91,7 @@ export function nextHtmlApp(
   };
 }
 
-const localStorageArea = () =>
+export const localStorageArea = () =>
   (
     (globalThis as typeof globalThis & { chrome?: typeof browser }).chrome ??
     browser

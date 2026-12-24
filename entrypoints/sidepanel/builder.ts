@@ -1,3 +1,5 @@
+import { findActions } from "../../shared/integrations/actions";
+import { actionsGuide } from "../../shared/integrations/store";
 import { referenceContext, type Reference } from "../../shared/chat/references";
 import { pageControls } from "./tools";
 import { complete, decide } from "../../extension/ai.js";
@@ -107,8 +109,19 @@ export async function buildTool(options: Options) {
   });
   const connectors =
     settings.provider === "claude-code" ? attachment.connectors : [];
+  // Look up API actions only when a connected integration fits the request.
+  const actions = await findActions(
+    text,
+    (prompt, instructions) =>
+      generate(settings, instructions, [{ role: "user", content: prompt }], {
+        signal,
+        onEvent: () => {},
+      }),
+    { signal, progress: (name) => dispatch({ type: "activity", name }) },
+  );
   const system =
     systemPrompt((await loadToolUI()).icons) +
+    (actions ? actionsGuide(actions) : "") +
     siteNotes(page?.host) +
     (connectors.length ? connectorPrompt(connectors.map(shortName)) : "");
   let streamed = "",

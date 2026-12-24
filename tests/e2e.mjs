@@ -122,7 +122,12 @@ console.log('Connecting');
 const clickIn = selector => panel.ev(`document.querySelector(${JSON.stringify(selector)}).click()`);
 const button = text => panel.ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.replace('★','').trim()===${JSON.stringify(text)}).click()`);
 // A row of the model menu: the composer's own button can carry the same name.
-const model = name => panel.ev(`[...document.querySelectorAll('#models li button')].find(b=>b.textContent.replace('★','').trim()===${JSON.stringify(name)}).click()`);
+const model = async name => {
+  // Local accounts arrive asynchronously after reopening the panel.
+  const row = `[...document.querySelectorAll('#models li button')].find(b=>b.textContent.replace('★','').trim()===${JSON.stringify(name)})`;
+  await panel.until(`!!${row}`);
+  await panel.ev(`${row}.click()`);
+};
 // A restricted draft, the way setup opens one.
 const limitAccess = async () => {
   await panel.ev(`chrome.storage.session.set({ firstPrompt: 'restricted draft', firstMode: 'tool' })`);
@@ -237,9 +242,10 @@ if(!process.env.REAL){
     await clickIn('[title="New chat"]');
     await limitAccess();
     await clickIn('.more');
-    await panel.until(`document.querySelector('#more h2 ~ ul input')&&document.querySelector('#more').textContent.includes('Needs sign-in')`);
-    expect(await panel.ev(`!document.querySelector('#more h2 ~ ul input:checked')`),'enabled by default');
-    await clickIn('#more h2 ~ ul input');
+    await panel.until(`document.querySelector('#more h2 ~ ul button')&&document.querySelector('#more').textContent.includes('Needs sign-in')`);
+    expect(await panel.ev(`document.querySelector('#more h2 ~ ul button').textContent === 'Add'`),'enabled by default');
+    await clickIn('#more h2 ~ ul button');
+    await panel.until(`document.querySelector('#more h2 ~ ul button')?.textContent === 'Remove'`);
     await panel.ev(`document.querySelector('#more').hidePopover()`);
     for(const [answer,reply] of [['Don’t allow','I did not look.'],['Allow','Your note says milk.']]){
       await type('Check my notes');
@@ -255,8 +261,9 @@ if(!process.env.REAL){
     await clickIn('[title="New chat"]');
     await limitAccess();
     await clickIn('.more');
-    await panel.until('!!document.querySelector("#more h2 ~ ul input")');
-    await clickIn('#more h2 ~ ul input');
+    await panel.until('!!document.querySelector("#more h2 ~ ul button")');
+    await clickIn('#more h2 ~ ul button');
+    await panel.until(`document.querySelector('#more h2 ~ ul button')?.textContent === 'Remove'`);
     await panel.ev('document.querySelector("#more").hidePopover()');
     await type('Separate notes chat');
     await panel.until('!!document.querySelector(".ask pre")');
@@ -297,7 +304,7 @@ if(!process.env.REAL){
     await panel.until('!!document.querySelector("#view .plain")');
     await panel.ev(`[...document.querySelectorAll('.item b')].find(b=>b.textContent==='Add account').click()`);
     await panel.until(`!!document.querySelector('.choices')`);
-    await panel.ev(`[...document.querySelectorAll('.choices button')].find(b=>b.querySelector('span:not(.ico):not(.i)').textContent==='OpenAI API').click()`);
+    await panel.ev(`[...document.querySelectorAll('.choices button')].find(b=>b.textContent.includes('OpenAI API')).click()`);
     await panel.until('!!document.querySelector("#api")');
     await panel.ev(`(() => {
       const form=document.querySelector('#api');

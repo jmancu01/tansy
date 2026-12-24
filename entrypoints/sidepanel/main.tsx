@@ -1,3 +1,5 @@
+import { IntegrationSetup } from "./integrations/Integrations";
+import type { Integration } from "../../shared/integrations/types";
 import { HOST_VERSION } from "../../extension/host-version.js";
 import type { Image } from "../../shared/protocol";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
@@ -50,6 +52,7 @@ import {
   useAccounts,
   type Settings,
 } from "./settings";
+import { showPanel } from "./linked";
 import { HealthProvider } from "./AppHealth";
 import { LibraryProvider } from "./library";
 import {
@@ -81,7 +84,15 @@ addEventListener(
   true,
 );
 
-type View = { screen: "chat" } | { screen: "settings" } | { screen: "apps" };
+type View =
+  | { screen: "chat" }
+  | { screen: "settings" }
+  | {
+      screen: "integration";
+      start: string | Integration;
+      from: "chat" | "settings";
+    }
+  | { screen: "apps" };
 
 function locationFor(tab?: Parameters<typeof pageFromTab>[0]) {
   const page = pageFromTab(tab);
@@ -144,7 +155,9 @@ function Root({
       })
       .catch(() => setStorageError(true));
   }
-  const [view, setView] = useState<View>({ screen: "chat" });
+  const [view, setView] = useState<View>(() =>
+    history.state?.install ? { screen: "apps" } : { screen: "chat" },
+  );
   const [details, setDetails] = useState(false);
   const [records, setRecords] = useState(initialApps);
   const apps = useMemo(
@@ -203,19 +216,27 @@ function Root({
   useEffect(() => {
     let live = true;
     const handoff = async () => {
-      const { openApps, openSettings, firstPrompt, firstMode, handoffWindow } =
-        await browser.storage.session.get([
-          "openApps",
-          "openSettings",
-          "firstPrompt",
-          "firstMode",
-          "handoffWindow",
-        ]);
+      const {
+        openApps,
+        openSettings,
+        editApp,
+        firstPrompt,
+        firstMode,
+        handoffWindow,
+      } = await browser.storage.session.get([
+        "editApp",
+        "openApps",
+        "openSettings",
+        "firstPrompt",
+        "firstMode",
+        "handoffWindow",
+      ]);
       if (handoffWindow !== undefined && handoffWindow !== windowId) return;
       if (!live || current.current.running.has(current.current.active ?? ""))
         return;
       if (openApps) setView({ screen: "apps" });
       else if (openSettings) setView({ screen: "settings" });
+      else if (typeof editApp === "string") openChat(undefined, editApp);
       else if (typeof firstPrompt === "string") {
         const prefs = await getSettings();
         if (!live || current.current.running.has(current.current.active ?? ""))
@@ -230,6 +251,7 @@ function Root({
         setPrefill(firstPrompt);
       } else return;
       await browser.storage.session.remove([
+        "editApp",
         "openApps",
         "firstPrompt",
         "firstMode",
@@ -244,6 +266,7 @@ function Root({
       if (
         area === "session" &&
         (changes.firstPrompt?.newValue !== undefined ||
+          changes.editApp?.newValue ||
           changes.openSettings?.newValue ||
           changes.openApps?.newValue)
       )
@@ -705,7 +728,9 @@ function Root({
           (c) => state.running.has(c.id) && c.appKeys.includes(key),
         )}
         canEdit={
-          !builderOnly(state) && state.status === "ready" && chatConnection === "ready"
+          !builderOnly(state) &&
+          state.status === "ready" &&
+          chatConnection === "ready"
         }
         removeFeature={async (featureId) => {
           if (app.kind !== "site") return;
@@ -736,12 +761,30 @@ function Root({
       case "settings":
         return (
           <SettingsView
+            openIntegration={(start) =>
+              setView({ screen: "integration", start, from: "settings" })
+            }
             settings={settings}
             sources={sources}
             choose={choose}
             back={back}
           />
         );
+      case "integration": {
+        const leave = () =>
+          setView({ screen: view.from === "chat" ? "chat" : "settings" });
+        return (
+          <IntegrationSetup
+            start={view.start}
+            proposed={view.from === "chat" && typeof view.start !== "string"}
+            backTitle={
+              view.from === "chat" ? "Back to chat" : "Back to settings"
+            }
+            back={leave}
+            done={leave}
+          />
+        );
+      }
       case "apps":
         return (
           <AppsView
@@ -778,6 +821,8 @@ function Root({
               setAttachment,
               page,
               settingsView: () => setView({ screen: "settings" }),
+              connect: (start) =>
+                setView({ screen: "integration", start, from: "chat" }),
             }}
             windowId={windowId}
             state={state}
@@ -822,7 +867,17 @@ function Root({
 }
 
 async function mount() {
-  const [{ chats, provider }, settings, window, apps, [tab]] =
+  // The chat worker accepts only the canonical panel URL. Consume the setup
+  // link before opening its port and keep setup state across a tab reload.
+  if (window.location.hash.startsWith("#install=")) {
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    history.replaceState(
+      { install: params.get("install") },
+      "",
+      window.location.pathname,
+    );
+  }
+  const [{ chats, provider }, settings, currentWindow, apps, [tab]] =
     await Promise.all([
       browser.storage.local.get(["chats", "provider"]),
       getSettings(),
@@ -848,7 +903,7 @@ async function mount() {
     <Root
       initialApps={apps}
       preferences={prefs}
-      windowId={window.id!}
+      windowId={currentWindow.id!}
       initialLocation={location}
       saved={{
         ...initial,
@@ -870,8 +925,11 @@ async function mount() {
     />,
   );
 }
-void mount().catch((error) => {
-  const root = document.getElementById("root")!;
-  root.setAttribute("role", "alert");
-  root.textContent = "Could not open your app library. " + error.message;
-});
+void showPanel(
+  () =>
+    void mount().catch((error) => {
+      const root = document.getElementById("root")!;
+      root.setAttribute("role", "alert");
+      root.textContent = "Could not open your app library. " + error.message;
+    }),
+);

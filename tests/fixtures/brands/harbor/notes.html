@@ -1,0 +1,44 @@
+<!-- tansy {"name":"Notes","surface":"panel","capabilities":["read:maps","api:harbor:teams.list","api:harbor:notes.list","api:harbor:notes.create"]} -->
+<div data-ui="stack">
+  <div data-ui="row">
+    <p id="connection" data-ui="status" data-grow role="status">Checking Harbor…</p>
+    <button id="check" data-ui="button" data-size="small" data-variant="ghost">Refresh</button>
+  </div>
+  <h2>New note</h2>
+  <div data-ui="field">
+    <label for="text">Note</label>
+    <textarea id="text" rows="4"></textarea>
+  </div>
+  <button id="add" data-ui="button" data-wide>Add place from Maps</button>
+  <button id="send" data-ui="button" data-variant="primary" data-wide>Send note</button>
+  <p id="result" role="status"></p>
+</div>
+<script>
+const $ = id => root.querySelector('#' + id);
+const harbor = tk.integration('harbor');
+const act = async task => {
+  $('result').textContent = '';
+  try { await task(); } catch (e) { $('result').textContent = e.message; }
+};
+const save = () => tk.store.set('draft', $('text').value);
+async function refresh() {
+  const { team, notes } = await harbor.call('notes.list');
+  const { teams } = await harbor.call('teams.list');
+  $('text').value = await tk.store.get('draft', '');
+  $('connection').textContent = teams.find(({ id }) => id === team).title + ' · ' + notes.length + ' sent';
+  $('connection').dataset.tone = 'ok';
+}
+$('check').onclick = () => act(refresh);
+$('text').onchange = () => act(save);
+$('add').onclick = () => act(async () => {
+  const place = await tk.page.read('maps');
+  if (!place) throw Error('Open a place in Google Maps first.');
+  $('text').value = [place.name, place.website, place.phone].join('\n');
+  await save();
+});
+$('send').onclick = () => act(async () => {
+  await harbor.call('notes.create', { body: { text: $('text').value } });
+  $('result').textContent = 'Sent.';
+});
+await act(refresh);
+</script>

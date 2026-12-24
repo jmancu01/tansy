@@ -9,3 +9,4 @@ build/
 extension/local.json
 extension/vendor/
 .vercel
+dist/

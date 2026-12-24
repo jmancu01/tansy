@@ -1,0 +1,38 @@
+{
+  "id": "harbor",
+  "name": "Harbor Notes",
+  "description": "Send a note to your Harbor team from any page.",
+  "version": "2.3.1",
+  "site": "https://harbor.example",
+  "createMore": "https://harbor.example/more",
+  "theme": {
+    "accent": "#9b2d5e",
+    "mode": "light"
+  },
+  "app": "notes.html",
+  "actions": ["teams.list", "notes.list", "notes.create"],
+  "account": {
+    "label": "team",
+    "action": "teams.list",
+    "list": "teams",
+    "value": "id",
+    "name": "title",
+    "detail": "id",
+    "header": "x-harbor-team"
+  },
+  "service": {
+    "id": "harbor",
+    "origin": "https://api.harbor.example",
+    "auth": "oauth",
+    "oauth": {
+      "authorize": "https://login.harbor.example/authorize",
+      "token": "https://login.harbor.example/token",
+      "register": "https://login.harbor.example/register",
+      "scopes": ["notes"],
+      "resource": "https://api.harbor.example/notes"
+    },
+    "headers": {
+      "x-harbor-version": "3"
+    }
+  }
+}

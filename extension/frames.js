@@ -1,4 +1,5 @@
 // Host side of sandboxed tool frames (used by the side panel and the offscreen page).
+
 const frames = new Map(); // toolId -> {el, token}
 
 export function openFrame(container, id, token, tool, onReady = undefined) {
@@ -44,4 +45,60 @@ chrome.runtime.onMessage.addListener(m => {
 if (location.pathname !== '/offscreen.html') addEventListener('pagehide', () => {
   for (const { token } of frames.values())
     chrome.runtime.sendMessage({ type: 'rpc', token, method: 'stop' }).catch(() => {});
+});
+
+// A panel asks the user before an app writes through an integration. An app
+// cannot answer for itself: its frame has no access to extension messages.
+// The worker words the question from the integration and the request.
+const asking = new Map();
+if (location.pathname !== '/offscreen.html') chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.to !== 'integrationApproval' || sender.id !== chrome.runtime.id) return;
+  if (m.close) return void asking.get(m.close)?.(false);
+  const el = (tag, text = '', className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
+  const dialog = el('dialog', '', 'api-consent');
+  const cancel = el('button', 'Cancel', 'btn quiet');
+  cancel.autofocus = true;
+  const allow = el('button', m.allow, 'btn');
+  cancel.onclick = () => finish(false);
+  allow.onclick = () => finish(true);
+  const buttons = el('div', '', 'two-btn');
+  buttons.append(cancel, allow);
+  const request = el('pre', m.raw);
+  dialog.append(el('h2', m.title), el('p', m.count
+    ? `${m.name} sends ${m.count} ${m.count === 1 ? 'record' : 'records'} to ${m.host}.`
+    : `${m.name} wants to change data on ${m.host}.`));
+  if (m.count) {
+    const rows = el('ul');
+    for (const [name, ...rest] of m.rows) {
+      const row = el('li');
+      row.append(el('strong', name), ...rest.map(text => el('span', text)));
+      rows.append(row);
+    }
+    if (m.count > m.rows.length) rows.append(el('li', `and ${m.count - m.rows.length} more`));
+    // The full request opens in place of the rows, with a way back.
+    const view = el('button', 'View request', 'view');
+    request.hidden = true;
+    view.onclick = () => {
+      request.hidden = rows.hidden;
+      rows.hidden = !rows.hidden;
+      view.textContent = rows.hidden ? 'Back' : 'View request';
+    };
+    dialog.append(rows, request, view);
+  } else dialog.append(request);
+  dialog.append(buttons);
+  const timer = setTimeout(() => finish(false), 60000);
+  // The close event may wait for a rendering frame in a background panel.
+  function finish(allowed) {
+    if (!asking.delete(m.request)) return;
+    clearTimeout(timer);
+    dialog.onclose = null;
+    dialog.close();
+    dialog.remove();
+    reply(allowed);
+  }
+  asking.set(m.request, finish);
+  dialog.onclose = () => finish(false);
+  document.body.append(dialog);
+  dialog.showModal();
+  return true;
 });
