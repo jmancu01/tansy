@@ -7,12 +7,18 @@ import {
   chatToolCommand,
 } from "../extension/background.js";
 import { syncScripts } from "../shared/apps";
+import { registerLinked, returnToLink } from "../shared/linked-worker";
 
 export default defineBackground(() => {
   const restoreTools = registerToolRuntime();
   useLocalCommands(chatToolCommand);
   registerChats();
   monitorApps();
+  registerLinked();
+  // Sign-ins and API keys are kept here. Nothing Tansy runs in a page reads it.
+  void browser.storage.local.setAccessLevel({
+    accessLevel: "TRUSTED_CONTEXTS",
+  });
   void browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
   function prepare() {
@@ -27,7 +33,10 @@ export default defineBackground(() => {
   }
 
   browser.runtime.onInstalled.addListener(({ reason }) => {
-    if (reason === "install") void browser.tabs.create({ url: "welcome.html" });
+    if (reason === "install")
+      void returnToLink().then((returned) => {
+        if (!returned) void browser.tabs.create({ url: "welcome.html" });
+      });
     prepare();
   });
   browser.runtime.onStartup.addListener(prepare);

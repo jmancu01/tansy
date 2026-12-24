@@ -8,6 +8,15 @@ import { useLibrary } from "./library";
 import { command } from "./tool-store";
 import { I } from "../../extension/kit.js";
 import { type SiteApp } from "../../shared/catalog";
+import {
+  copyLinked,
+  iconOf,
+  isLinkedKey,
+  linkedApps,
+  removeLinked,
+  show,
+  type Linked,
+} from "../../shared/linked";
 import type { Chat } from "./state";
 import { BackButton, Head, Icon, ScriptsBanner } from "./Chat";
 
@@ -86,6 +95,21 @@ export function AppsView(props: {
   return <LibraryList {...props} install={install} />;
 }
 
+const linkedKey = (share: string) => "linked:" + share;
+function useLinked(report: (error: unknown) => void) {
+  const [linked, setLinked] = useState<Linked[]>([]);
+  useEffect(() => {
+    const refresh = () => void linkedApps().then(setLinked).catch(report);
+    const changed = (changes: object) => {
+      if (Object.keys(changes).some(isLinkedKey)) refresh();
+    };
+    refresh();
+    browser.storage.local.onChanged.addListener(changed);
+    return () => browser.storage.local.onChanged.removeListener(changed);
+  }, []);
+  return linked;
+}
+
 function LibraryList(
   props: Parameters<typeof AppsView>[0] & {
     install: (file: string) => Promise<void>;
@@ -105,6 +129,14 @@ function LibraryList(
         try {
           if (action === "new") return props.newChat();
           if (action === "template") return await props.install(key);
+          if (isLinkedKey(key)) {
+            const share = key.slice(linkedKey("").length);
+            const windowId = (await browser.windows.getCurrent()).id!;
+            if (action === "edit") await copyLinked(share, windowId);
+            else if (action === "delete") await removeLinked(share);
+            else await show(windowId, share);
+            return;
+          }
           const app = apps[key];
           if (!app) return;
           switch (action) {
@@ -136,13 +168,14 @@ function LibraryList(
   const { chats } = props;
   const health = useHealth().items;
   const { apps, running } = library;
+  const linked = useLinked(library.report);
   useEffect(() => {
     const counts = new Map<string, number>();
     for (const chat of chats) {
       for (const key of chat.appKeys)
         counts.set(key, (counts.get(key) ?? 0) + 1);
     }
-    const rows = Object.entries(apps).map(([key, app]) => [
+    const rows: [string, object][] = Object.entries(apps).map(([key, app]) => [
       key,
       {
         ...app,
@@ -155,8 +188,24 @@ function LibraryList(
           ),
       },
     ]);
+    // Businesses' apps, added from a link, open over the whole panel.
+    for (const { share, app, addedAt } of linked)
+      rows.push([
+        linkedKey(share),
+        {
+          id: linkedKey(share),
+          kind: "html",
+          surface: "panel",
+          linked: true,
+          name: app.name,
+          description: app.description,
+          html: app.html,
+          image: iconOf(app),
+          updatedAt: addedAt,
+        },
+      ]);
     update.current?.render(Object.fromEntries(rows), running);
-  }, [apps, chats, running, health]);
+  }, [apps, chats, running, health, linked]);
   return (
     <>
       <Head

@@ -43,12 +43,30 @@ const icons = Object.fromEntries(
   [16, 32, 48, 128].map((size) => [size, `icons/${size}.png`]),
 );
 
+// The site whose links open a business's app in Tansy. Unset turns links off.
+const site = process.env.TANSY_SITE ?? "";
+if (
+  site &&
+  (!/^(https:\/\/|http:\/\/localhost:)/.test(site) ||
+    new URL(site).origin !== site)
+)
+  throw Error("TANSY_SITE must be an origin, such as https://example.com.");
+
 export default defineConfig({
   // The extension to load in Chrome: build/chrome. The connector bundles sit next to it in build/host.
   outDir: "build",
-  outDirTemplate: "chrome",
+  outDirTemplate: process.env.TANSY_OUT ?? "chrome",
+  vite: () => ({ define: { __SITE__: JSON.stringify(site) } }),
   modules: ["@wxt-dev/module-react"],
   hooks: {
+    // The panel of a business's app is the one its own extension has.
+    "entrypoints:found"(_wxt, found) {
+      found.push({
+        name: "linked",
+        type: "unlisted-page",
+        inputPath: resolve("branded/entrypoints/sidepanel/index.html"),
+      });
+    },
     "build:publicAssets"(_wxt, files) {
       // The connector that onboarding hands to the user. See extension/installer.js.
       for (const [relativeDest, source] of Object.entries({
@@ -87,7 +105,9 @@ export default defineConfig({
       "contextMenus",
       "notifications",
       "declarativeNetRequest",
+      ...(site ? ["identity"] : []),
     ],
+    ...(site ? { externally_connectable: { matches: [site + "/*"] } } : {}),
     optional_permissions: [
       "tabGroups",
       "bookmarks",

@@ -7,6 +7,7 @@ Run `pnpm test:all` after installing Playwright Chromium. The default suite uses
 - `pnpm test:tools` exercises the builder, connectors, a local API fixture, the SDK and folder synchronization. Its disposable manifest pregrants Chrome permissions so headless Chrome can exercise all APIs. Tansy still asks for each tool's capabilities.
 - `TANSY_TEST_IDLE=1 node tests/e2e.mjs` after a build closes the panel for 35 seconds while two chats wait for connector approval, then verifies that each decision and the queued reply reach the right chat.
 - `node tests/sidepanel.mjs` opens Chrome’s side panel with an outdated service worker, reloads the extension and checks that the first message succeeds exactly once. Set `TANSY_PREVIOUS_EXTENSION` to an older unpacked build to exercise an upgrade from that version.
+- `pnpm test:links` opens a fictional business’s app from a local site: installation, the click, sign-in, updates that ask for more access, an own version and removal.
 - `pnpm test:ui` checks the UI components, templates and layout stability under delayed loading.
 
 To run installed CLIs against local API fixtures with isolated settings, use the following command.

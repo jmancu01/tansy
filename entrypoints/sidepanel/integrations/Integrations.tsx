@@ -9,6 +9,7 @@ import { readPage, type Page } from "../../../shared/integrations/discover";
 import { discoverOAuth } from "../../../shared/integrations/oauth";
 import { openApi, type Imported } from "../../../shared/integrations/openapi";
 import { describeHeader } from "../../../shared/integrations/session";
+import { show } from "../../../shared/linked";
 import {
   addOperations,
   connect,
@@ -39,6 +40,10 @@ export const integrationError = (error: unknown) =>
   error instanceof Error
     ? (codes[error.message] ?? error.message)
     : "Something went wrong.";
+
+// Its sign-in belongs to an app opened from a link, which is where to change it.
+const openApp = async (share: string) =>
+  show((await browser.windows.getCurrent()).id!, share);
 
 export function IntegrationsList({
   open,
@@ -76,7 +81,11 @@ export function IntegrationsList({
                   className="item"
                   disabled={busy}
                   title="Update the connection"
-                  onClick={() => open(integration)}
+                  onClick={() =>
+                    integration.app
+                      ? void openApp(integration.app)
+                      : open(integration)
+                  }
                 >
                   <ServiceIcon origin={origin} name={id} />
                   <span className="t">

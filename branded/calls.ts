@@ -1,6 +1,7 @@
 import type { browserRuntime } from "../shared/integrations/browser";
+import type { Operation } from "../shared/integrations/types";
 import { record } from "../shared/integrations/validate";
-import type { Access } from "./load";
+import type { Access } from "./app";
 
 type Deps = {
   access: Access;
@@ -35,7 +36,17 @@ export function appCalls({
       throw Error("Name a stored value.");
     return own + value;
   };
+  // One action of the service, for the account the person chose.
+  async function send(operation: Operation | undefined, input: unknown) {
+    // The list of accounts is the same for all of them.
+    if (operation && operation.id === access.account?.action)
+      return runtime.execute(operation, input);
+    const chosen = await headers();
+    if (!chosen) throw Error("CHOOSE_ACCOUNT");
+    return runtime.execute(operation, input, chosen);
+  }
   return {
+    send,
     async call(method: unknown, params: unknown): Promise<unknown> {
       const args = record(params) ? params : {};
       switch (method) {
@@ -56,13 +67,7 @@ export function appCalls({
         case "integration": {
           const { integrationId, operationId, input } = args;
           need(`api:${integrationId}:${operationId}`);
-          const operation = access.operations[String(operationId)];
-          // The list of accounts is the same for all of them.
-          if (operationId === access.account?.action)
-            return runtime.execute(operation, input);
-          const chosen = await headers();
-          if (!chosen) throw Error("CHOOSE_ACCOUNT");
-          return runtime.execute(operation, input, chosen);
+          return send(access.operations[String(operationId)], input);
         }
         case "page.read": {
           const { name, tabId } = args;

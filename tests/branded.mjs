@@ -51,7 +51,9 @@ export function build(brandFolder, out = join(root, "build/test-brands")) {
 }
 
 // Stands in for the service and for Chrome's sign-in window, inside the worker.
-function fake(answers) {
+// Only a site on this computer is reached for real.
+export function fake(answers) {
+  const real = globalThis.fetch;
   const calls = (globalThis.calls = []);
   globalThis.answers = answers;
   globalThis.signIns = [];
@@ -68,6 +70,7 @@ function fake(answers) {
   };
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(input);
+    if (url.hostname === "localhost") return real(input, init);
     const { method = "GET", body, headers } = init;
     calls.push({
       method,
@@ -82,31 +85,33 @@ function fake(answers) {
   };
 }
 
+// Attaches to the target of that address once `ready` holds in it.
+export async function find(chrome, type, url, ready = "true") {
+  for (let i = 0; i < 60; i++) {
+    const { targetInfos } = await chrome.cdp("Target.getTargets", {
+      filter: [{}],
+    });
+    for (const info of targetInfos)
+      if (info.type === type && info.url === url) {
+        const target = await chrome.attach(info.targetId);
+        if (await target.ev(ready).catch(() => false)) return target;
+      }
+    await sleep(150);
+  }
+  throw Error(`Found no ${type} ${url}`);
+}
+
 // Loads a built brand, checks its welcome page and opens the panel. `answers`
 // holds what the service returns: { "GET /path": data } or [status, data].
 // Set `signInWindow = 'approved'` in the worker to let the sign-in succeed.
 export async function start({ folder, manifest }, answers) {
   const chrome = await launch(folder);
   const base = `chrome-extension://${chrome.extensionId}/`;
-  async function find(type, url, ready = "true") {
-    for (let i = 0; i < 60; i++) {
-      const { targetInfos } = await chrome.cdp("Target.getTargets", {
-        filter: [{}],
-      });
-      for (const info of targetInfos)
-        if (info.type === type && info.url === url) {
-          const target = await chrome.attach(info.targetId);
-          if (await target.ev(ready).catch(() => false)) return target;
-        }
-      await sleep(150);
-    }
-    throw Error(`Found no ${type} ${url}`);
-  }
-  const worker = await find("service_worker", base + "background.js");
+  const worker = await find(chrome, "service_worker", base + "background.js");
   await worker.ev(`(${fake})(${JSON.stringify(answers)})`);
 
   // Adding the extension shows one page, and its button opens the panel.
-  const welcome = await find("page", base + "welcome.html");
+  const welcome = await find(chrome, "page", base + "welcome.html");
   await welcome.until("!!document.getElementById('open').onclick");
   assert.equal(
     await welcome.ev("document.querySelector('h1').textContent"),
@@ -115,7 +120,7 @@ export async function start({ folder, manifest }, answers) {
   const label = manifest.name.split(" ")[0].toLowerCase();
   if (shots) await welcome.shot(join(shots, `${label}-welcome.png`));
   await welcome.ev("document.getElementById('open').click()");
-  const panel = await find("page", base + "sidepanel.html");
+  const panel = await find(chrome, "page", base + "sidepanel.html");
   assert(
     await worker.ev(
       "chrome.sidePanel.getPanelBehavior().then(b=>b.openPanelOnActionClick)",
@@ -151,7 +156,7 @@ export async function start({ folder, manifest }, answers) {
     welcome,
     panel,
     shoot,
-    app: (ready) => find("iframe", base + "sandbox.html", ready),
+    app: (ready) => find(chrome, "iframe", base + "sandbox.html", ready),
     writes: () =>
       worker.ev(
         "calls.filter(c=>c.method==='POST' && !/register|token/.test(c.url))",

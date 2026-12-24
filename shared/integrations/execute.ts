@@ -15,7 +15,7 @@ export const code = (error: unknown, fallback: string) =>
     ? error.message
     : fallback;
 
-async function json(response: Response) {
+export async function json(response: Response, limit = 800000) {
   const decoder = new TextDecoder();
   let text = "";
   let size = 0;
@@ -24,7 +24,7 @@ async function json(response: Response) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > 800000) {
+    if (size > limit) {
       await reader.cancel();
       throw new Error();
     }

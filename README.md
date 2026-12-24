@@ -119,6 +119,10 @@ See [how integrations work](docs/integrations.md) for the model and the checks.
 
 A business can have its own small Chrome extension, with its name, icon, colors, API and app. `pnpm build:brand <brand folder>` builds one into `build/brands/<id>`. The brand folder is the business's own and lives outside this repository. The extension needs no local connector or **Allow User Scripts**. See [branded extensions](docs/branded-extensions.md).
 
+## Apps from a link
+
+A site can also offer a business's app through a link that opens it inside Tansy, in the same panel and with the business's name and colors. Set `TANSY_SITE=<origin>` when you build Tansy to accept links from that site. See [apps from a link](docs/app-links.md).
+
 ## Tansy Cloud (private preview)
 
 Load the extension and enable **Allow User Scripts**. Choose **Menu → Settings → Add account → Tansy Cloud**. Enter the trusted server URL and its Tansy access code, then choose **Save and use**. The code is saved in the local Chrome profile. Only the server needs a Vercel AI Gateway key.

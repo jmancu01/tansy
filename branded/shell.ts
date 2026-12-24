@@ -1,27 +1,34 @@
 import "../extension/ui/ui.css";
 import "../extension/ui/ui.js";
 import "./shell.css";
-import type { Shell } from "./load";
+import type { Shell } from "./app";
 
-declare const __SHELL__: Shell;
-export const shell = __SHELL__;
-
+type Ui = {
+  busy(button: HTMLElement, work: Promise<unknown>): Promise<unknown>;
+  toast(text: string, options?: { tone?: string }): void;
+  confirm(options: {
+    title: string;
+    body: string;
+    action: string;
+    tone?: string;
+  }): Promise<boolean>;
+};
 const { __ui } = globalThis as unknown as {
   __ui: {
-    mount(
-      root: HTMLElement,
-      options: { theme: Shell["theme"] },
-    ): { busy(button: HTMLElement, work: Promise<unknown>): Promise<unknown> };
+    mount(root: HTMLElement, options: { theme: Partial<Shell["theme"]> }): Ui;
   };
 };
 
 export const get = <T extends HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 
-// Both pages carry the brand's name, icon and colors.
-export function dress() {
-  document.title = shell.name;
-  for (const logo of document.querySelectorAll<HTMLImageElement>(".logo"))
-    logo.src = "/icon.svg";
-  return __ui.mount(document.body, { theme: shell.theme });
+// Each page carries the brand's name, icon and colors. The icon is only ever
+// an image, where Chrome runs no script of it.
+export function dress(shell?: Shell) {
+  if (shell) document.title = shell.name;
+  for (const logo of document.querySelectorAll<HTMLImageElement>(".logo")) {
+    logo.hidden = !shell;
+    if (shell) logo.src = shell.icon ?? "/icon.svg";
+  }
+  return __ui.mount(document.body, { theme: shell?.theme ?? {} });
 }

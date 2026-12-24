@@ -213,15 +213,15 @@ async function activate(t, changes) {
   }
 }
 
-async function run(id, updatedAt, documentId) {
+async function run(id, updatedAt, owner) {
   const t = await getTool(id);
   if (updatedAt != null && updatedAt !== t.updatedAt) throw new Error('Tool changed. Review its permissions again.');
   const missing = await missingCaps(t);
   if (missing.length) return { needsApproval: missing, name: t.name, updatedAt: t.updatedAt };
   await checkCode(t);
   const result = await activate(t);
-  if (t.surface === 'panel' && documentId) {
-    await update(session, 'panelOwners', owners => { owners[id] = documentId; });
+  if (t.surface === 'panel' && owner) {
+    await update(session, 'panelOwners', owners => { owners[id] = owner; });
   }
   // Keep every open library in sync, including runs started in other windows.
   notify({ type: 'changed' });
@@ -652,12 +652,13 @@ const answer = (promise, reply) => promise.then(result => reply({ ok: true, resu
 
 // Chrome may discard a panel document before its final pagehide message
 // reaches the worker. Match document IDs so another window keeps its tools.
+// Chrome gives none for a side panel: its address then stands for all of them.
 async function status() {
   const tools = await readHtmlApps();
   const { running = {}, tokens = {} } = await local.get(['running', 'tokens']);
   const { panelOwners = {} } = await session.get('panelOwners');
   const owners = Object.keys(panelOwners);
-  const live = new Set(owners.length ? (await chrome.runtime.getContexts({})).map(c => c.documentId) : []);
+  const live = new Set(owners.length ? (await chrome.runtime.getContexts({})).flatMap(c => [c.documentId, c.documentUrl]) : []);
   for (const id of Object.keys(running)) {
     const missingOwner = tools[id]?.surface === 'panel' && (!panelOwners[id] || !live.has(panelOwners[id]));
     if (!tools[id] || !tokens[id] || missingOwner) {
@@ -714,7 +715,7 @@ function onMessage(m, sender, reply) {
     checkApp: () => chatToolCommand(m.type, m),
     save: () => chatToolCommand(m.type, m),
     restoreApp: () => lifecycle(() => save({ id: m.id, updatedAt: m.updatedAt }, 'restore')),
-    run: () => lifecycle(() => run(m.id, m.updatedAt, sender.documentId)),
+    run: () => lifecycle(() => run(m.id, m.updatedAt, sender.documentId ?? sender.url)),
     stop: () => lifecycle(() => stop(m.id)),
     remove: () => chatToolCommand(m.type, m),
     approve: () => lifecycle(() => approve(m)),

@@ -1,7 +1,10 @@
-import { dress, get, shell } from "../../shell";
+import type { Shell } from "../../app";
+import { dress, get } from "../../shell";
 
-const { name } = shell;
-dress();
+declare const __SHELL__: Shell;
+
+const { name } = __SHELL__;
+dress(__SHELL__);
 get("title").textContent = `${name} is ready`;
 get("subtitle").textContent =
   `It opens next to the page you are on. Later, open it from the ${name} icon in Chrome's toolbar.`;

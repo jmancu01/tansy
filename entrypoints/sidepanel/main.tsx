@@ -52,6 +52,7 @@ import {
   useAccounts,
   type Settings,
 } from "./settings";
+import { showPanel } from "./linked";
 import { HealthProvider } from "./AppHealth";
 import { LibraryProvider } from "./library";
 import {
@@ -215,19 +216,27 @@ function Root({
   useEffect(() => {
     let live = true;
     const handoff = async () => {
-      const { openApps, openSettings, firstPrompt, firstMode, handoffWindow } =
-        await browser.storage.session.get([
-          "openApps",
-          "openSettings",
-          "firstPrompt",
-          "firstMode",
-          "handoffWindow",
-        ]);
+      const {
+        openApps,
+        openSettings,
+        editApp,
+        firstPrompt,
+        firstMode,
+        handoffWindow,
+      } = await browser.storage.session.get([
+        "editApp",
+        "openApps",
+        "openSettings",
+        "firstPrompt",
+        "firstMode",
+        "handoffWindow",
+      ]);
       if (handoffWindow !== undefined && handoffWindow !== windowId) return;
       if (!live || current.current.running.has(current.current.active ?? ""))
         return;
       if (openApps) setView({ screen: "apps" });
       else if (openSettings) setView({ screen: "settings" });
+      else if (typeof editApp === "string") openChat(undefined, editApp);
       else if (typeof firstPrompt === "string") {
         const prefs = await getSettings();
         if (!live || current.current.running.has(current.current.active ?? ""))
@@ -242,6 +251,7 @@ function Root({
         setPrefill(firstPrompt);
       } else return;
       await browser.storage.session.remove([
+        "editApp",
         "openApps",
         "firstPrompt",
         "firstMode",
@@ -256,6 +266,7 @@ function Root({
       if (
         area === "session" &&
         (changes.firstPrompt?.newValue !== undefined ||
+          changes.editApp?.newValue ||
           changes.openSettings?.newValue ||
           changes.openApps?.newValue)
       )
@@ -914,8 +925,11 @@ async function mount() {
     />,
   );
 }
-void mount().catch((error) => {
-  const root = document.getElementById("root")!;
-  root.setAttribute("role", "alert");
-  root.textContent = "Could not open your app library. " + error.message;
-});
+void showPanel(
+  () =>
+    void mount().catch((error) => {
+      const root = document.getElementById("root")!;
+      root.setAttribute("role", "alert");
+      root.textContent = "Could not open your app library. " + error.message;
+    }),
+);
