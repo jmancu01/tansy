@@ -12,6 +12,11 @@ export type Request =
   | { type: "rpc"; method: unknown; params: unknown }
   | TansyRequest;
 
+// The light build of Tansy (store/) only opens apps from links. It asks Chrome
+// for the sites of each one, and has no library to copy an app to.
+declare const __LIGHT__: boolean;
+export const light = typeof __LIGHT__ !== "undefined" && __LIGHT__;
+
 // What the menu offers when the app runs inside Tansy.
 export type TansyRequest =
   | { type: "approve"; at: number }
@@ -28,7 +33,11 @@ export type Reply =
 export type Opened = {
   shell: Shell;
   app: App;
-  update?: { at: number; adds: string };
+  update?: { at: number; adds: string; hosts?: string[] };
+  // Only from the light build: the sites Chrome has to allow, and whether there
+  // are more apps to go to.
+  hosts?: string[];
+  others?: boolean;
 };
 
 // Sent to every open panel when the sign-in or the chosen account changes.

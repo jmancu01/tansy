@@ -1,5 +1,6 @@
 import type { Choices } from "../../accounts";
 import {
+  light,
   to,
   type Opened,
   type Reply,
@@ -39,12 +40,23 @@ function start(
   get("sign-in").onclick = go;
 }
 const again = () => location.reload();
+
+// Chrome asks the person about these sites, once and only from a click, so
+// nothing may wait before this.
+const allow = (hosts?: string[]) =>
+  hosts
+    ? browser.permissions.request({ origins: hosts }).catch(() => false)
+    : Promise.resolve(true);
+const allowed = async (hosts?: string[]) =>
+  !hosts || browser.permissions.contains({ origins: hosts });
 const inWindow = async (type: "copy" | "leave") =>
   send({ type, windowId: (await browser.windows.getCurrent()).id! });
 
 const opened = await send({ type: "open" });
 get("bar").hidden = !own;
-get("leave").hidden = !own;
+get("leave").hidden =
+  !own || (light && opened.ok && !(opened.result as Opened).others);
+if (light) get("leave").textContent = "Your apps";
 get("leave").onclick = () => void inWindow("leave");
 if (opened.ok) run(opened.result as Opened);
 else {
@@ -59,7 +71,7 @@ else {
   get("start").hidden = false;
 }
 
-function run({ shell, app, update }: Opened) {
+function run({ shell, app, update, hosts }: Opened) {
   const { name, account = "" } = shell;
   const ui = dress(shell);
   get("name").textContent = name;
@@ -77,7 +89,7 @@ function run({ shell, app, update }: Opened) {
     get("app").hidden = !signedIn;
     get("bar").hidden = !own && !signedIn;
     get("sign-out").hidden = !signedIn;
-    get("copy").hidden = !own || !signedIn;
+    get("copy").hidden = !own || !signedIn || light;
     if (!signedIn) get("change").hidden = true;
     get("message").textContent = message;
     get("message").dataset.tone = tone;
@@ -97,6 +109,13 @@ function run({ shell, app, update }: Opened) {
     show(
       false,
       reasons[code] ?? `${name} could not sign you in. Try again.`,
+      "warn",
+    );
+
+  const refused = () =>
+    show(
+      false,
+      `${name} cannot work without those sites. Try again and choose Allow.`,
       "warn",
     );
 
@@ -207,7 +226,11 @@ function run({ shell, app, update }: Opened) {
       `${name} has an update`,
       `It now also wants to ${adds}.`,
       "Allow and continue",
-      () => void send({ type: "approve", at }).then(again),
+      async () => {
+        if (!(await allow(update.hosts))) return refused();
+        await send({ type: "approve", at });
+        again();
+      },
     );
     return show(false);
   }
@@ -216,17 +239,27 @@ function run({ shell, app, update }: Opened) {
     [shell.description, shell.can].filter(Boolean).join(" "),
     `Sign in to ${name}`,
     () => {
-      get("message").textContent = "Continue in the window that opened.";
-      get("message").dataset.tone = "";
-      void ui.busy(
-        get("sign-in"),
-        send({ type: "signIn" }).then((reply) =>
-          reply.ok ? undefined : failed(reply.error),
-        ),
-      );
+      get("message").textContent = "";
+      const signIn = async () => {
+        if (!(await allow(hosts))) return refused();
+        get("message").textContent = "Continue in the window that opened.";
+        get("message").dataset.tone = "";
+        const reply = await send({ type: "signIn" });
+        if (!reply.ok) failed(reply.error);
+      };
+      void ui.busy(get("sign-in"), signIn());
     },
   );
-  void send({ type: "signedIn" }).then((reply) =>
-    reply.ok && reply.result === true ? enter() : show(false),
-  );
+  void send({ type: "signedIn" }).then(async (reply) => {
+    if (!reply.ok || reply.result !== true) return show(false);
+    if (await allowed(hosts)) return enter();
+    // Taken back in Chrome's settings, or needed since an update of Tansy.
+    start(
+      `${name} needs access`,
+      "Chrome has to allow the sites it works with. You are still signed in.",
+      "Allow and continue",
+      async () => ((await allow(hosts)) ? again() : refused()),
+    );
+    show(false);
+  });
 }

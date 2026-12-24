@@ -7,6 +7,7 @@ import {
   chatToolCommand,
 } from "../extension/background.js";
 import { syncScripts } from "../shared/apps";
+import { copyLinked, removeWithConnection } from "../shared/linked-copy";
 import { registerLinked, returnToLink } from "../shared/linked-worker";
 
 export default defineBackground(() => {
@@ -14,7 +15,7 @@ export default defineBackground(() => {
   useLocalCommands(chatToolCommand);
   registerChats();
   monitorApps();
-  registerLinked();
+  registerLinked({ copy: copyLinked, remove: removeWithConnection });
   // Sign-ins and API keys are kept here. Nothing Tansy runs in a page reads it.
   void browser.storage.local.setAccessLevel({
     accessLevel: "TRUSTED_CONTEXTS",

@@ -24,7 +24,9 @@ export const get = <T extends HTMLElement>(id: string) =>
 
 // Each page carries the brand's name, icon and colors. The icon is only ever
 // an image, where Chrome runs no script of it.
-export function dress(shell?: Shell) {
+export function dress(
+  shell?: Pick<Shell, "name" | "icon"> & Partial<Pick<Shell, "theme">>,
+) {
   if (shell) document.title = shell.name;
   for (const logo of document.querySelectorAll<HTMLImageElement>(".logo")) {
     logo.hidden = !shell;

@@ -1,6 +1,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "wxt";
+// Unset turns links off.
+import { site } from "./scripts/site.mjs";
 
 // The sandbox, onboarding page and SDK run in separate documents or script
 // worlds. Preserve their relative URLs and keep build-only sources private.
@@ -42,15 +44,6 @@ const runtimeFiles = [
 const icons = Object.fromEntries(
   [16, 32, 48, 128].map((size) => [size, `icons/${size}.png`]),
 );
-
-// The site whose links open a business's app in Tansy. Unset turns links off.
-const site = process.env.TANSY_SITE ?? "";
-if (
-  site &&
-  (!/^(https:\/\/|http:\/\/localhost:)/.test(site) ||
-    new URL(site).origin !== site)
-)
-  throw Error("TANSY_SITE must be an origin, such as https://example.com.");
 
 export default defineConfig({
   // The extension to load in Chrome: build/chrome. The connector bundles sit next to it in build/host.

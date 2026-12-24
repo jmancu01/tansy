@@ -11,6 +11,7 @@
     "postinstall": "wxt prepare",
     "build:host": "esbuild host/main.ts host/mcp.ts --bundle --platform=node --format=esm --target=node22 --outdir=build/host --out-extension:.js=.mjs",
     "build": "pnpm build:sdk && pnpm build:host && wxt build",
+    "build:store": "node scripts/store.mjs",
     "build:brand": "node scripts/brand.mjs",
     "brand:actions": "tsx scripts/brand-actions.ts",
     "build:landing": "pnpm build:sdk && pnpm build:host && node scripts/landing.mjs",

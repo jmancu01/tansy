@@ -1,15 +1,20 @@
-// Runtime given to every tool. Loaded into user-script worlds and the sandbox page, after ui/ui.js.
+// Runtime given to every tool, in the sandbox page, after ui/ui.js.
+// <full> The store build leaves out these parts: see store/trim.ts.
+// Also loaded into user-script worlds.
+// </full>
 globalThis.__tansySdk = (() => {
   // `ui` gives back the mounted design system, or makes one the first time a tool without a card needs it.
   function api(call, listen, ui, extra) {
-    const listeners = Object.create(null);
     const cleanups = [];
+    let emit;
+    // <full>
+    const listeners = Object.create(null);
     const subscribe = (path, fn) => {
       (listeners[path] ||= []).push(fn);
       listen();
       call('subscribe', { path }).catch(e => tk.log('error', e.message));
     };
-    const emit = (path, args) => (listeners[path] || []).forEach(fn => {
+    emit = (path, args) => (listeners[path] || []).forEach(fn => {
       try { fn(...args); } catch (e) { tk.log('error', e.message); }
     });
     const proxy = path => new Proxy(function () {}, {
@@ -28,9 +33,12 @@ globalThis.__tansySdk = (() => {
         return result;
       }
     });
+    // </full>
     const show = a => a instanceof Error ? a.message : typeof a === 'string' ? a : JSON.stringify(a);
     const tk = {
+      // <full>
       chrome: proxy(''),
+      // </full>
       log: (...a) => {
         const level = a.length > 1 && ['info', 'warn', 'error'].includes(a[0]) ? a.shift() : 'info';
         return call('log', { level, message: a.map(show).join(' ').slice(0, 2000) }).catch(() => {});
@@ -40,34 +48,45 @@ globalThis.__tansySdk = (() => {
         set: (key, value) => call('store.set', { key, value }),
         remove: key => call('store.remove', { key })
       },
+      // <full>
       fetch: async (url, options) => {
         const r = await call('fetch', { url: String(url), options });
         return { ...r, text: async () => r.body, json: async () => JSON.parse(r.body) };
       },
+      // </full>
       integration: integrationId => ({
         call: (operationId, input = {}) => call('integration', { integrationId, operationId, input })
       }),
+      // <full>
       ai: (prompt, system) => call('ai', { prompt, system }),
+      // </full>
       page: {
+        // <full>
         run: (code, opts = {}) => call('page.run', { code: String(code), ...opts }),
+        // </full>
         read: (name, opts = {}) => call('page.read', { ...opts, name })
       },
+      // <full>
       stop: () => call('stop', {}),
+      // </full>
       onCleanup: fn => cleanups.push(fn),
       toast: (text, options) => ui().toast(text, options),
       confirm: options => ui().confirm(options),
       busy: (button, work) => ui().busy(button, work),
       async copy(text) { await __ui.copyText(text) ? tk.toast('Copied') : tk.toast('Couldn’t copy', { tone: 'danger' }); },
+      // <full>
       async pickColor() {
         if (!window.EyeDropper) throw new Error('EyeDropper is not available here.');
         return (await new EyeDropper().open()).sRGBHex;
       },
+      // </full>
       ...extra
     };
     const cleanup = () => cleanups.splice(0).forEach(fn => { try { fn(); } catch {} });
     return { tk, emit, cleanup };
   }
 
+  // <full>
   // ---- page surface (user script world) ----
   function startPage(meta, run) {
     const send = async (method, params) => {
@@ -158,7 +177,9 @@ globalThis.__tansySdk = (() => {
     });
   }
 
-  // Shown in the tool itself, in words; the details are in the log and the chat offers to fix it.
+  // The details are in the log and the chat offers to fix it.
+  // </full>
+  // Shown in the tool itself, in words.
   function failed(e) {
     const note = document.createElement('div');
     note.dataset.ui = 'note'; note.dataset.tone = 'danger';
@@ -166,5 +187,11 @@ globalThis.__tansySdk = (() => {
     return note;
   }
 
-  return { api, startPage, failed };
+  return {
+    api,
+    failed,
+    // <full>
+    startPage,
+    // </full>
+  };
 })();

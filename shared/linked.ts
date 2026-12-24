@@ -4,15 +4,11 @@ import {
   type Access,
   type Package,
 } from "../branded/app";
-import type { Opened } from "../branded/messages";
+import { light, type Opened } from "../branded/messages";
 import { brandSession, type Area } from "../branded/session";
 import { describeCapability } from "../extension/capabilities.js";
-import { command } from "../entrypoints/sidepanel/tool-store";
-import { withHeader } from "../extension/parse.js";
-import { readHtmlApps } from "./catalog";
 import { actionTitle, serviceName } from "./integrations/describe";
 import { json } from "./integrations/execute";
-import { adopt, disconnect, integrations } from "./integrations/store";
 import type { Operation } from "./integrations/types";
 import { canonical } from "./integrations/validate";
 
@@ -36,7 +32,7 @@ export type Linked = {
 const recordKey = (share: string) => "linked:" + share;
 export const isLinkedKey = (key: string) => /^linked:[\w-]+$/.test(key);
 
-async function find(share: string) {
+export async function find(share: string) {
   const key = recordKey(share);
   return (await browser.storage.local.get(key))[key] as Linked | undefined;
 }
@@ -185,13 +181,31 @@ function refresh(share: string, install: boolean) {
       const waits =
         added(now.app.access, app.access).length > 0 &&
         (await sessionOf(now).signedIn());
-      if (!waits) return save({ share, addedAt: now.addedAt, app });
+      if (!waits) {
+        await save({ share, addedAt: now.addedAt, app });
+        return release(now.app);
+      }
       const same = canonical(now.update?.app) === canonical(app);
       if (!same) await save({ ...now, update: { at: Date.now(), app } });
     });
   })().finally(() => downloads.delete(share));
   downloads.set(share, work);
   return work;
+}
+
+// The light build asks Chrome for an app's sites when the person signs in, and
+// gives back the ones no other app uses. Its own site is not among them.
+async function release(before: Package) {
+  if (!light) return;
+  const used = (await linkedApps()).flatMap(({ app, update }) =>
+    [app, ...(update ? [update.app] : [])].flatMap(
+      (app) => readPackage(app).hosts,
+    ),
+  );
+  const origins = readPackage(before).hosts.filter(
+    (host) => host !== site + "/*" && !used.includes(host),
+  );
+  if (origins.length) await browser.permissions.remove({ origins });
 }
 
 // Adds the app when it is new.
@@ -221,15 +235,17 @@ export async function openLinked(share: string): Promise<Opened> {
     linked = (await find(share))!;
   }
   const { app, update } = linked;
-  const { shell, app: tool } = readPackage(app);
+  const { shell, app: tool, hosts } = readPackage(app);
   return {
     shell: { ...shell, icon: iconOf(app), can: describe(app.access) },
     app: tool,
+    ...(light ? { hosts, others: (await linkedApps()).length > 1 } : {}),
     ...(update
       ? {
           update: {
             at: update.at,
             adds: list(added(app.access, update.app.access)),
+            ...(light ? { hosts: readPackage(update.app).hosts } : {}),
           },
         }
       : {}),
@@ -244,16 +260,26 @@ export const approve = (share: string, at: number) =>
     const linked = await find(share);
     if (linked?.update?.at !== at) return;
     await save({ share, addedAt: linked.addedAt, app: linked.update.app });
+    await release(linked.app);
   });
 
 // Which app a window's panel shows. Each window keeps its own choice, and a new
-// one starts with the last choice made. Empty is Tansy itself.
+// one starts with the last choice made. Empty is Tansy itself. The light build
+// has little else to show: it opens the only app, or lists them when there are
+// several, each time the panel opens.
 const choice = "linkedPanel";
 const choiceOf = (windowId: number) => choice + ":" + windowId;
 export async function shown(windowId: number) {
   const key = choiceOf(windowId);
   const { local, session } = browser.storage;
   const own = (await session.get(key))[key] as string | undefined;
+  if (light) {
+    const apps = await linkedApps();
+    const share = own || (apps.length === 1 ? apps[0]!.share : "");
+    // The full Tansy starts with this one if it takes over.
+    if (share) await local.set({ [choice]: share });
+    return share;
+  }
   if (own !== undefined) return own;
   const last = (await local.get(choice))[choice] as string | undefined;
   const share = last && (await find(last)) ? last : "";
@@ -264,25 +290,12 @@ export async function show(windowId: number, share = "") {
   await browser.storage.session.set({ [choiceOf(windowId)]: share });
   await browser.storage.local.set({ [choice]: share });
 }
+export const forget = (windowId: number) =>
+  browser.storage.session.remove(choiceOf(windowId));
 export function onShown(windowId: number, changed: () => void) {
   browser.storage.session.onChanged.addListener((changes) => {
     if (choiceOf(windowId) in changes) changed();
   });
-}
-
-// The person's own version is an ordinary app of the library, with Tansy's
-// rules. It calls the service through the sign-in of the app it comes from.
-export async function copyLinked(share: string, windowId: number) {
-  const linked = await find(share);
-  if (!linked) throw Error("This app was removed.");
-  const { name, theme, html, access } = linked.app;
-  await adopt(share, access.service, access.operations);
-  const { id } = await command<{ id: string }>("save", {
-    html: withHeader(html, { name: "My " + name, theme }),
-  });
-  // The panel opens a chat about it: see the handoff in main.tsx.
-  await browser.storage.session.set({ editApp: id, handoffWindow: windowId });
-  await show(windowId);
 }
 
 // Its sign-in, its data and the app itself go. As after any sign-out, only the
@@ -298,14 +311,5 @@ export async function removeLinked(share: string) {
   );
   await session.set(Object.fromEntries(choices.map(([key]) => [key, ""])));
   if ((await local.get(choice))[choice] === share) await local.remove(choice);
-  // An own version still names the service, and works again after a new sign-in.
-  const apps = Object.values(await readHtmlApps());
-  for (const [id, { app }] of Object.entries(await integrations()))
-    if (
-      app === share &&
-      !apps.some(({ capabilities }) =>
-        capabilities.some((capability) => capability.startsWith(`api:${id}:`)),
-      )
-    )
-      await disconnect(id);
+  if (linked) await release(linked.app);
 }

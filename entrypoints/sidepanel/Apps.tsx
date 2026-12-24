@@ -8,12 +8,11 @@ import { useLibrary } from "./library";
 import { command } from "./tool-store";
 import { I } from "../../extension/kit.js";
 import { type SiteApp } from "../../shared/catalog";
+import { copyLinked, removeWithConnection } from "../../shared/linked-copy";
 import {
-  copyLinked,
   iconOf,
   isLinkedKey,
   linkedApps,
-  removeLinked,
   show,
   type Linked,
 } from "../../shared/linked";
@@ -133,7 +132,7 @@ function LibraryList(
             const share = key.slice(linkedKey("").length);
             const windowId = (await browser.windows.getCurrent()).id!;
             if (action === "edit") await copyLinked(share, windowId);
-            else if (action === "delete") await removeLinked(share);
+            else if (action === "delete") await removeWithConnection(share);
             else await show(windowId, share);
             return;
           }

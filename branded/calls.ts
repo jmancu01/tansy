@@ -53,7 +53,7 @@ export function appCalls({
         case "log":
           console[args.level === "error" ? "error" : "info"](
             `[${access.name}]`,
-            args.message,
+            String(args.message).slice(0, 2000),
           );
           return;
         case "store.get": {

@@ -13,12 +13,14 @@ addEventListener('message', async ({ source, data }) => {
     const p = pending.get(data.seq);
     pending.delete(data.seq);
     data.ok ? p?.resolve(data.result) : p?.reject(new Error(data.error));
+  // <full> The store build leaves this out: see store/trim.ts.
   } else if (data.type === 'event') {
     emit?.(data.path, data.args);
   } else if (data.type === 'check') {
     let error = null;
     try { new (async () => {}).constructor('tk', 'root', 'chrome', data.code); } catch (e) { error = e.message; }
     parent.postMessage({ type: 'checked', seq: data.seq, error }, '*');
+  // </full>
   } else if (data.type === 'run') {
     // Applies to everything the tool does from here on.
     if (data.policy) document.head.append(Object.assign(document.createElement('meta'), { httpEquiv: 'Content-Security-Policy', content: data.policy }));

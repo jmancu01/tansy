@@ -2,6 +2,7 @@ import { READERS } from './readers.js';
 
 // What a tool can ask for. Each key is a chrome.* namespace or a special power.
 export const CAPABILITIES = {
+  // <full> The store build leaves these out: see store/trim.ts.
   tabs: 'See, open, close and screenshot tabs',
   windows: 'Manage browser windows',
   tabGroups: 'Manage tab groups',
@@ -28,6 +29,7 @@ export const CAPABILITIES = {
   network: 'Send and receive data from any website',
   ai: 'Call your AI provider (may cost money)',
   pages: 'Run code inside any open page'
+  // </full>
 };
 
 // An approved integration action is a capability too: "api:<integration>:<operation>".
@@ -45,8 +47,10 @@ export const isCapability = name => Object.hasOwn(CAPABILITIES, name) || Object.
 export const describeCapability = name => CAPABILITIES[name] ?? READ[name];
 
 export const EVENTS = [
+  // <full>
   'tabs.onCreated', 'tabs.onUpdated', 'tabs.onActivated', 'tabs.onRemoved', 'windows.onFocusChanged',
   'tabGroups.onUpdated', 'bookmarks.onCreated', 'bookmarks.onRemoved', 'history.onVisited',
   'downloads.onCreated', 'downloads.onChanged', 'cookies.onChanged', 'idle.onStateChanged',
   'webNavigation.onCompleted', 'webRequest.onCompleted', 'readingList.onEntryAdded'
+  // </full>
 ];

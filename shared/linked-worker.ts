@@ -1,7 +1,6 @@
 import { to, type Reply, type Request } from "../branded/messages";
 import {
   approve,
-  copyLinked,
   install,
   isShare,
   linkedSession,
@@ -17,18 +16,28 @@ const linkOf = (url = "") => {
   return isShare(share) ? share : undefined;
 };
 
-async function answer(share: string, message: Request): Promise<unknown> {
+// The full Tansy adds what its library needs: see shared/linked-copy.ts.
+type Library = {
+  copy?: (share: string, windowId: number) => Promise<void>;
+  remove?: (share: string) => Promise<void>;
+};
+async function answer(
+  share: string,
+  message: Request,
+  { copy, remove = removeLinked }: Library,
+): Promise<unknown> {
   switch (message.type) {
     case "open":
       return openLinked(share);
     case "approve":
       return approve(share, message.at);
     case "copy":
-      return copyLinked(share, message.windowId);
+      if (!copy) throw Error("This build keeps no copies.");
+      return copy(share, message.windowId);
     case "leave":
       return show(message.windowId);
     case "remove":
-      return removeLinked(share);
+      return remove(share);
   }
 }
 const settle = (work: Promise<unknown>): Promise<Reply> =>
@@ -37,7 +46,7 @@ const settle = (work: Promise<unknown>): Promise<Reply> =>
     (error: Error) => ({ ok: false, error: error.message }),
   );
 
-export function registerLinked() {
+export function registerLinked(library: Library = {}) {
   if (!site) return;
   // Only the page of an installed app is answered, and only for that app.
   const page = browser.runtime.getURL("/linked.html") + "?app=";
@@ -54,7 +63,7 @@ export function registerLinked() {
       const own = ["open", "approve", "copy", "leave", "remove"];
       void (
         own.includes(message.type)
-          ? settle(answer(share, message))
+          ? settle(answer(share, message, library))
           : linkedSession(share).then(
               (session) =>
                 session.answer(message as Parameters<typeof session.answer>[0]),
