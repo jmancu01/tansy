@@ -204,6 +204,21 @@ test("the app reaches only its own data and its declared actions", async () => {
   assert.deepEqual(Object.keys(saved), ["integration:harbor"]);
 });
 
+test("an app reads only the tab the person is looking at", async () => {
+  const { access } = loadBrand(harbor);
+  const asked: unknown[][] = [];
+  const app = appCalls({
+    access,
+    runtime: { execute: async () => ({}) },
+    storage: {} as typeof browser.storage.local,
+    readPage: async (...args: unknown[]) => void asked.push(args),
+    headers: async () => ({}),
+  });
+  await app.call("page.read", { name: "maps", tabId: 7 });
+  assert.deepEqual(asked, [["maps"]]);
+  await assert.rejects(app.call("page.read", { name: "mail" }), /cannot use/);
+});
+
 test("a person with several teams chooses one, and one is never asked", async () => {
   const { access } = loadBrand(harbor);
   const saved: Record<string, unknown> = {};

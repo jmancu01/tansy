@@ -10,7 +10,7 @@ type Deps = {
     typeof browser.storage.local,
     "get" | "set" | "remove" | "getKeys"
   >;
-  readPage: (name: string, tabId?: number) => Promise<unknown>;
+  readPage: (name: string) => Promise<unknown>;
   // The chosen account, or undefined when the person has to choose one first.
   headers: () => Promise<Record<string, string> | undefined>;
 };
@@ -70,12 +70,10 @@ export function appCalls({
           return send(access.operations[String(operationId)], input);
         }
         case "page.read": {
-          const { name, tabId } = args;
+          // Always the tab the person is looking at: the app cannot pick another.
+          const { name } = args;
           need("read:" + name);
-          return readPage(
-            String(name),
-            Number.isInteger(tabId) ? (tabId as number) : undefined,
-          );
+          return readPage(String(name));
         }
         default:
           throw Error(`This app cannot use "${method}".`);
