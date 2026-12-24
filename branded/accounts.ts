@@ -1,21 +1,24 @@
 import type { browserRuntime } from "../shared/integrations/browser";
 import { record } from "../shared/integrations/validate";
-import type { Access } from "./app";
+import type { Access, Connection } from "./app";
 
 type Deps = {
-  access: Access;
+  connection: Pick<Connection, "account" | "operations">;
+  key: string; // where the choice is saved
   runtime: Pick<ReturnType<typeof browserRuntime>, "execute">;
   storage: Pick<typeof browser.storage.local, "get" | "set" | "remove">;
 };
 export type Choice = { value: string; name: string };
 export type Choices = { choices: Choice[]; chosen?: string };
 
-const key = "account";
+// The first packages had one service and saved its account under this name.
+export const accountKey = (access: Access, service: string) =>
+  "services" in access ? "account:" + service : "account";
 
 // A sign-in may reach several workspaces, teams or accounts, and the service
 // wants each call to name one. With a single one there is nothing to ask.
-export function accounts({ access, runtime, storage }: Deps) {
-  const { account, operations } = access;
+export function accounts({ connection, key, runtime, storage }: Deps) {
+  const { account, operations } = connection;
   const saved = async () => (await storage.get(key))[key] as string | undefined;
 
   async function list(): Promise<Choices> {

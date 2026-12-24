@@ -19,7 +19,6 @@
           aria-label="Menu"
         ></button>
         <div data-part="list">
-          <button id="change" hidden></button>
           <button id="copy" hidden>Make your own version</button>
           <button id="create" hidden>Create more with Tansy</button>
           <button id="leave" hidden>Open Tansy</button>
@@ -28,6 +27,14 @@
         </div>
       </div>
     </header>
+    <div id="limited" data-ui="note" data-tone="warn" role="status" hidden>
+      <p></p>
+      <button data-ui="button" data-size="small">Open extension details</button>
+    </div>
+    <div id="off" data-ui="note" data-tone="warn" role="status" hidden>
+      <p></p>
+    </div>
+    <div id="missing"></div>
     <main id="start" class="start" hidden>
       <img class="logo" alt="" />
       <h1 id="title"></h1>
@@ -39,6 +46,7 @@
         data-size="large"
         data-wide
       ></button>
+      <div id="more"></div>
       <p id="message" role="status"></p>
     </main>
     <main id="choose" class="start" hidden>

@@ -51,7 +51,7 @@ export function build(brandFolder, out = join(root, "build/test-brands")) {
 }
 
 // Stands in for the service and for Chrome's sign-in window, inside the worker.
-// Only a site on this computer is reached for real.
+// Only the extension itself and a site on this computer are reached for real.
 export function fake(answers) {
   const real = globalThis.fetch;
   const calls = (globalThis.calls = []);
@@ -70,7 +70,8 @@ export function fake(answers) {
   };
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(input);
-    if (url.hostname === "localhost") return real(input, init);
+    if (url.hostname === "localhost" || url.protocol === "chrome-extension:")
+      return real(input, init);
     const { method = "GET", body, headers } = init;
     calls.push({
       method,
@@ -78,7 +79,10 @@ export function fake(answers) {
       body: body && String(body),
       headers: Object.fromEntries(new Headers(headers)),
     });
-    const answer = globalThis.answers[method + " " + url.pathname];
+    // An answer may be for one host, when an app has several services.
+    const answer =
+      globalThis.answers[`${method} ${url.origin}${url.pathname}`] ??
+      globalThis.answers[method + " " + url.pathname];
     if (!answer) throw Error("Unexpected request " + method + " " + url.href);
     const [status, data] = Array.isArray(answer) ? answer : [200, answer];
     return Response.json(data, { status });
@@ -86,7 +90,13 @@ export function fake(answers) {
 }
 
 // Attaches to the target of that address once `ready` holds in it.
-export async function find(chrome, type, url, ready = "true") {
+export async function find(
+  chrome,
+  type,
+  url,
+  // Chrome lists a worker a moment before it has the APIs.
+  ready = type === "service_worker" ? "!!globalThis.chrome?.identity" : "true",
+) {
   for (let i = 0; i < 60; i++) {
     const { targetInfos } = await chrome.cdp("Target.getTargets", {
       filter: [{}],

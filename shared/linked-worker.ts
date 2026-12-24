@@ -1,13 +1,16 @@
 import { to, type Reply, type Request } from "../branded/messages";
 import {
+  agree,
   approve,
+  check,
   install,
   isShare,
-  linkedSession,
   openLinked,
+  panelSession,
   removeLinked,
   show,
   site,
+  working,
 } from "./linked";
 
 const linkOf = (url = "") => {
@@ -31,6 +34,8 @@ async function answer(
       return openLinked(share);
     case "approve":
       return approve(share, message.at);
+    case "agree":
+      return agree(share, message.rev);
     case "copy":
       if (!copy) throw Error("This build keeps no copies.");
       return copy(share, message.windowId);
@@ -38,6 +43,10 @@ async function answer(
       return show(message.windowId);
     case "remove":
       return remove(share);
+    case "check":
+      return check(share);
+    case "working":
+      return working(share);
   }
 }
 const settle = (work: Promise<unknown>): Promise<Reply> =>
@@ -60,11 +69,12 @@ export function registerLinked(library: Library = {}) {
         return;
       const share = sender.url.slice(page.length);
       if (!isShare(share)) return;
-      const own = ["open", "approve", "copy", "leave", "remove"];
+      // prettier-ignore
+      const own = ["open", "approve", "agree", "copy", "leave", "remove", "check", "working"];
       void (
         own.includes(message.type)
           ? settle(answer(share, message, library))
-          : linkedSession(share).then(
+          : panelSession(share, message.type).then(
               (session) =>
                 session.answer(message as Parameters<typeof session.answer>[0]),
               (error: Error): Reply => ({ ok: false, error: error.message }),

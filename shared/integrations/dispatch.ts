@@ -52,7 +52,9 @@ export async function callIntegration(
   const sent = anyOutput ? { ...call, output: {} } : call;
   try {
     if (integration.app)
-      return await (await linkedSession(integration.app)).send(sent, input);
+      return await (
+        await linkedSession(integration.app)
+      ).send(integrationId, sent, input);
     // A token is added by the local connector, a browser session by the site's tab.
     return integration.auth === "session"
       ? await callSite(integration, sent, input)

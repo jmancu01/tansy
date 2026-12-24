@@ -15,6 +15,10 @@ const { BRAND_FOLDER: folder, BRAND_OUT: out } = process.env;
 if (!folder || !out)
   throw Error("Run node scripts/brand.mjs <brand folder> [--out <folder>].");
 const brand = loadBrand(folder);
+if (brand.access.sites || brand.access.visits)
+  throw Error(
+    "Only Tansy lets an app work with pages. Package it for a link with --package.",
+  );
 // The build empties its own folder first, so it must not hold the brand.
 const built = join(out, brand.id);
 if (

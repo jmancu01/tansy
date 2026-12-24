@@ -8,6 +8,7 @@ import {
 } from "../extension/background.js";
 import { syncScripts } from "../shared/apps";
 import { copyLinked, removeWithConnection } from "../shared/linked-copy";
+import { registerVisits, syncVisits } from "../shared/linked-visits";
 import { registerLinked, returnToLink } from "../shared/linked-worker";
 
 export default defineBackground(() => {
@@ -16,6 +17,7 @@ export default defineBackground(() => {
   registerChats();
   monitorApps();
   registerLinked({ copy: copyLinked, remove: removeWithConnection });
+  registerVisits();
   // Sign-ins and API keys are kept here. Nothing Tansy runs in a page reads it.
   void browser.storage.local.setAccessLevel({
     accessLevel: "TRUSTED_CONTEXTS",
@@ -31,6 +33,7 @@ export default defineBackground(() => {
     void restoreTools().catch((error: unknown) =>
       console.warn("Tansy could not restore tools.", error),
     );
+    void syncVisits();
   }
 
   browser.runtime.onInstalled.addListener(({ reason }) => {

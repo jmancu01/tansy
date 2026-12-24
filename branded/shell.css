@@ -45,13 +45,19 @@ body {
   margin-top: var(--s3);
 }
 /* Long lists scroll with the page. */
-#choices {
+#choices,
+#more {
   display: grid;
   gap: var(--s2);
   width: 100%;
+}
+#choices {
   margin-top: var(--s3);
 }
-#choices button {
+#more:empty {
+  display: none;
+}
+:is(#choices, #more) button {
   margin: 0;
 }
 /* The line under the button keeps its place, so the button never moves. */
@@ -84,6 +90,20 @@ body {
 }
 #bar:has(~ #app[hidden]) :is(.logo, b) {
   visibility: hidden;
+}
+#limited,
+#off,
+#missing > * {
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: var(--s2) var(--s4) 0;
+}
+#limited p {
+  flex: 1 1 180px;
+}
+#missing p {
+  flex: 1 1 120px;
 }
 .app {
   display: flex;

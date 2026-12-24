@@ -77,7 +77,8 @@ export default defineConfig({
           readFileSync(resolve("extension", name), "utf8");
         for (const [relativeDest, source] of Object.entries({
           "linked-sdk.js": trim(read("sdk.js")),
-          "linked-sandbox.js": read("isolate.js") + trim(read("sandbox.js")),
+          "linked-sandbox.js":
+            read("isolate.js") + read("quiet.js") + trim(read("sandbox.js")),
         })) {
           const absoluteSrc = resolve(dir, relativeDest);
           writeFileSync(absoluteSrc, source);

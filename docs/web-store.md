@@ -14,7 +14,7 @@ Open Tansy in the side panel and start with a template. Pick a color, do a quick
 
 To create something of your own, connect Claude Code or Codex and describe what you want while looking at the page. For example, ask Tansy to highlight unread rows in a table or build a checklist for the site. Inspect the code, review access requests and refine the result in chat. Your saved tools are available in Apps, where you can pause, edit or remove them.
 
-You can also open an app shared by a business from its link. Sign in to that service to use the app beside the page. You can make a personal copy and review its access separately.
+You can also open an app shared by a business from its link. Review what it can do, and sign in to its services if it has any, to use it beside the page. With your approval, it can also open and change pages of the sites it names. You can make a personal copy and review its access separately.
 
 Website changes require Allow User Scripts in Chrome's extension settings. Local agent setup requires a separate connector on macOS or Windows and a signed-in agent. You can also use a supported API key to generate HTML tools. Provider fees may apply.
 
@@ -35,13 +35,15 @@ Tansy lets people run and customize browser tools in Chrome, including personal 
 ## Data disclosures
 
 - Account and authentication information includes API keys, access codes, OAuth grants and service or workspace identifiers. The extension stores local credentials and authenticates with the selected services.
+- Linked apps that declare page access can read and change pages on the sites named before the user agrees, after the user enables Allow User Scripts. When the same screen says so, they can also open those pages and go through them on their own, or run on every visit to them, including while the panel is closed. They can send what they read to their services.
+- While a linked app is open, Tansy asks its site for a newer version every five minutes. The request carries the app's identifier, without cookies or user data.
 - Website content and user activity can include page text, forms, selections, screenshots, tab URLs, actions, chats, attachments and tool outputs. These can include personal identifiers and private communications. A configured agent, cloud server or model provider can process this context.
 - Optional tools can request browsing history, cookies, downloads and other browser data. Linked services can receive user-selected information, such as a business listing or a note. The link site receives app identifiers and standard connection information such as IP addresses.
 - Use and transfers are limited to user-facing features. No sale, advertising or credit decisions. Removing the extension clears local extension storage. Native files, agent history and remote records have separate controls.
 
 ## Code running in Chrome
 
-The extension packages its worker, user interface, API bridge, templates and SDK. Its purpose includes running user scripts. Users can author tools in chat with a model or import them. Page tools use chrome.userScripts after the user enables that feature. Panel and background tools run in sandboxed frames with an API bridge. The configured site can supply [linked apps](app-links.md) containing HTML and JavaScript. They run in a separate sandbox with a limited SDK. The extension checks the declared operations and mediates service requests. The optional native connector runs outside Chrome and connects to a local agent.
+The extension packages its worker, user interface, API bridge, templates and SDK. Its purpose includes running user scripts. Users can author tools in chat with a model or import them. Page tools use chrome.userScripts after the user enables that feature. Panel and background tools run in sandboxed frames with an API bridge. The configured site can supply [linked apps](app-links.md) containing HTML and JavaScript. They run in a separate sandbox with a limited SDK. Their code reaches a web page only through chrome.userScripts, after the user enables that feature, and only on the sites the app declares. The code in the sandbox has no access to extension APIs. It can ask the extension for five tab actions (query, get, create, update and remove), which packaged code checks and carries out on the declared sites. The site can also turn an app off. The extension checks the declared operations and mediates service requests. The optional native connector runs outside Chrome and connects to a local agent.
 
 ## Permission justifications
 
@@ -52,16 +54,16 @@ The extension packages its worker, user interface, API bridge, templates and SDK
 - sidePanel — Display the builder, chat, permission prompts, library and panel tools beside the active website.
 - storage — Keep settings, chats, apps, revisions and permission decisions in the local Chrome profile.
 - unlimitedStorage — Keep user-created tools, their revisions, conversations and image attachments locally as the library grows.
-- tabs — Identify a chat's target, track its URL and title, and let tools such as Tab manager switch or close selected tabs.
+- tabs — Identify a chat's target, track its URL and title, let tools such as Tab manager switch or close selected tabs, and let linked apps open and go through pages of the sites they declare.
 - scripting — Run packaged page inspection and interaction helpers on the page selected by the user.
-- userScripts — Run user-created page customizations and tools on matching pages after the user enables Allow User Scripts.
+- userScripts — Run user-created page customizations and tools, and linked apps on the sites they declare, when asked or on every visit, after the user enables Allow User Scripts.
 - offscreen — Host sandboxed background apps and provider requests when the side panel is closed.
 - tts — Speak text for tools that declare the speech capability.
 - alarms — Schedule user-selected background tools such as Break reminder.
 - contextMenus — Register right-click actions for tools that declare this capability.
 - notifications — Deliver alerts requested by tools such as Break reminder.
 - declarativeNetRequest — Apply rules from approved tools, including the bundled ad blocker, and remove those rules when the tool stops.
-- identity — Use Chrome's web authentication flow when a user signs into a service for a linked app.
+- identity — Use Chrome's web authentication flow when a user signs into the services of a linked app.
 - Host access — Users choose the sites to inspect and customize. Tansy needs to reach those sites, run saved changes on subsequent visits and contact configured model and service endpoints. Linked apps can be opened only by the configured app site.
 
 ### Optional permissions

@@ -1,9 +1,9 @@
 // Opens the apps of fictional businesses from links in a real Chrome: a small
 // local site serves them, and nothing else is reached. Unified Tansy and the
 // legacy fixture are built for that site in their own folders and
-// go through the same steps. There is no local connector, no Allow User Scripts
-// and no model.
-//   node tests/links.mjs [full | store]
+// go through the same steps. There is no local connector and no model, and Allow
+// User Scripts is on only where an app works with pages.
+//   node tests/links.mjs [full | store | pages | tabs | updates | services]
 //   SHOTS=dir  also saves screenshots at 320 and 420 px, in a folder per build
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
@@ -74,6 +74,21 @@ const more = changed((app) => {
     '"api:harbor:notes.create","api:harbor:notes.delete"',
   );
 });
+// One that works with pages of its own sites, through code it brings.
+const reads = (version, sites, code) =>
+  changed((app) => {
+    app.id = "scout";
+    app.name = app.access.name = "Scout";
+    app.version = version;
+    app.access.capabilities[0] = "pages";
+    app.access.sites = sites;
+    app.html = app.html
+      .replace(
+        '"capabilities":["read:maps"',
+        `"matches":${JSON.stringify(sites)},"capabilities":["pages"`,
+      )
+      .replace("tk.page.read('maps')", `tk.page.run(${JSON.stringify(code)})`);
+  });
 const bad = changed((app) => {
   app.access.capabilities.push("tabs");
   app.html = app.html.replace('"read:maps"', '"read:maps","tabs"');
@@ -102,8 +117,9 @@ const requests = [];
 const site = createServer((request, response) => {
   const [, a, share, name] = request.url.split("/");
   if (name === "app.json") {
-    requests.push(request.headers);
+    if (share === "harbor-1") requests.push(request.headers);
     const app = served[share];
+    if (typeof app === "function") return app(response);
     response.writeHead(app ? 200 : 500, { "content-type": "application/json" });
     return response.end(JSON.stringify(app ?? {}));
   }
@@ -116,10 +132,20 @@ const stranger = createServer((request, response) => {
   response.writeHead(200, { "content-type": "text/html" });
   response.end(page);
 });
+// Pages an app works with, at any name under people.localhost.
+const people = createServer((request, response) => {
+  if (request.url === "/away")
+    return response.writeHead(302, { location: strange + "/elsewhere" }).end();
+  response.writeHead(200, { "content-type": "text/html" });
+  response.end(`<!doctype html><body><h1>Person ${request.url}</h1>`);
+});
 const listen = (server) =>
   new Promise((ready) => server.listen(0, () => ready(server.address().port)));
 const origin = "http://localhost:" + (await listen(site));
 const strange = "http://localhost:" + (await listen(stranger));
+const peoplePort = await listen(people);
+const person = (path) => `http://www.people.localhost:${peoplePort}/${path}`;
+const peopleSites = ["http://*.people.localhost/*"];
 
 const answers = {
   "POST /register": registered,
@@ -213,11 +239,11 @@ writeFileSync(
 assert.deepEqual(
   names.map((name) => name.replace(/-[\w-]{8}\.(js|css)$/, ".$1")),
   [
-    "assets/messages.css",
+    "assets/pages.css",
     "assets/sidepanel.css",
     "background.js",
     "chunks/linked.js",
-    "chunks/messages.js",
+    "chunks/pages.js",
     "chunks/sidepanel.js",
     ...[128, 16, 32, 48].map((size) => `icons/${size}.png`),
     "linked.html",
@@ -244,7 +270,7 @@ for (const name of names.filter((name) => /\.(js|html)$/.test(name))) {
 }
 assert.doesNotMatch(
   readFileSync(join(builds.store, "sdk.js"), "utf8"),
-  /chrome|fetch|page\.run|'(ai|stop|subscribe)'/,
+  /fetch|'(ai|stop|subscribe)'/,
 );
 
 const base = `chrome-extension://${extension}/`;
@@ -524,8 +550,8 @@ async function journey(light) {
           "null",
           "null",
           // prettier-ignore
-          ["log", "store", "integration", "page", "onCleanup", "toast", "confirm", "busy", "copy"],
-          ["read"],
+          ["chrome", "log", "store", "integration", "page", "onCleanup", "toast", "confirm", "busy", "copy"],
+          ["run", "read"],
         ],
       );
       assert.equal(
@@ -894,7 +920,9 @@ async function journey(light) {
       ),
     );
     assert.deepEqual(
-      strayed.filter((url) => !/^\/(a\/harbor-1|favicon\.ico)$/.test(url)),
+      strayed.filter(
+        (url) => !/^\/(a\/harbor-1|elsewhere|favicon\.ico)$/.test(url),
+      ),
       [],
     );
     await chrome.close();
@@ -915,22 +943,1045 @@ async function journey(light) {
   }
 }
 
+const inApp = (expression) =>
+  `(({document, location}) => (${expression}))(document.getElementById("linked").contentWindow)`;
+// A Chrome of its own with unified Tansy, and the app of one link open in it.
+async function stage(share, { userScripts = false, answer = answers } = {}) {
+  const chrome = await launch(builds.full, { userScripts });
+  try {
+    const worker = await find(chrome, "service_worker", base + "background.js");
+    await worker.ev(`(${fake})(${JSON.stringify(answer)})`);
+    await worker.ev("signInWindow = 'approved'");
+    const tab = await chrome.open(`${origin}/a/${share}`);
+    await tab.until(`${text("open")}.startsWith("Open")`);
+    const press = async () => {
+      await chrome.cdp("Page.bringToFront", {}, tab.sessionId);
+      for (const type of ["mousePressed", "mouseReleased"])
+        await chrome.cdp(
+          "Input.dispatchMouseEvent",
+          { type, x: 100, y: 40, button: "left", clickCount: 1 },
+          tab.sessionId,
+        );
+      return find(chrome, "page", base + "sidepanel.html");
+    };
+    const self = {
+      chrome,
+      worker,
+      tab,
+      press,
+      panel: await press(),
+      linked: {
+        ev: (expression) => self.panel.ev(inApp(expression)),
+        until: (expression, ms) => self.panel.until(inApp(expression), ms),
+      },
+      app: (ready) =>
+        find(chrome, "iframe", base + "linked-sandbox.html", ready),
+      stored: () => worker.ev("chrome.storage.local.get()"),
+      reload: async () => {
+        await self.linked.ev("document.title = 'before'");
+        await self.linked.ev("location.reload()");
+        await self.linked.until(
+          "document.title !== 'before' && document.readyState === 'complete' && !!document.title",
+        );
+      },
+      shoot: async (name) => {
+        if (!shots) return;
+        for (const width of [320, 420]) {
+          await chrome.cdp(
+            "Emulation.setDeviceMetricsOverride",
+            { width, height: 720, deviceScaleFactor: 1, mobile: false },
+            self.panel.sessionId,
+          );
+          await sleep(500);
+          mkdirSync(join(shots, share), { recursive: true });
+          await self.panel.shot(join(shots, share, `${name}-${width}.png`));
+        }
+      },
+    };
+    return self;
+  } catch (error) {
+    await chrome.close();
+    throw error;
+  }
+}
+// Signs in to an app of the fictional service, in its second team.
+async function enterTeam({ linked, app }) {
+  await linked.until(signedOut);
+  await linked.ev(click("sign-in"));
+  await linked.until("!document.getElementById('choose').hidden");
+  await linked.ev("document.querySelectorAll('#choices button')[1].click()");
+  return app(connected);
+}
+// What the app's own code gets from Tansy, or the error.
+const asks = (app, method, params) =>
+  app.ev(
+    `call(${JSON.stringify(method)}, ${JSON.stringify(params)}).then(r=>r??null, e=>e.message)`,
+  );
+const fill = (app, value) =>
+  app.ev(
+    `(e=>{e.value=${JSON.stringify(value)};for(const type of ["input","change"])e.dispatchEvent(new Event(type,{bubbles:true}))})(document.getElementById("text"))`,
+  );
+const items =
+  "[...document.querySelectorAll('#bar [data-part=list] button')].filter(b=>!b.hidden).map(b=>b.textContent.trim())";
+
+// While the panel stays open, a newer version and the end of an app arrive alone.
+async function updatesJourney() {
+  const share = "moor-1";
+  const versioned = (version, change = () => {}) =>
+    changed((app) => {
+      app.version = version;
+      app.html = app.html.replace("New note", "Version " + version);
+      change(app);
+    });
+  const shows = (version) =>
+    `${connected} && document.body.textContent.includes("Version ${version}")`;
+  served[share] = versioned("3.0.1");
+  const self = await stage(share);
+  const { chrome, worker, linked, stored } = self;
+  try {
+    const record = async () => (await stored())["linked:" + share];
+    const kept = async (version) => {
+      for (let i = 0; i < 60; i++) {
+        const { app, update } = await record();
+        if ((update?.app ?? app).version === version) return;
+        await sleep(100);
+      }
+      throw Error("Tansy did not take " + version);
+    };
+    await linked.until(signedOut);
+    // The panel asks every five minutes. Here, twice a second.
+    await chrome.cdp("Page.enable", {}, self.panel.sessionId);
+    await chrome.cdp(
+      "Page.addScriptToEvaluateOnNewDocument",
+      {
+        source: `{const every = setInterval; setInterval = (run, ms, ...rest) => every(run, ms === 300000 ? 500 : ms, ...rest)}`,
+      },
+      self.panel.sessionId,
+    );
+    await self.reload();
+    let app = await enterTeam(self);
+    await app.until(shows("3.0.1"));
+    await fill(app, "Saved draft");
+    await self.reload();
+    app = await self.app(shows("3.0.1"));
+
+    // ---------- a site slower than the panel, and nothing to press ----------
+    const next = versioned("3.0.2");
+    served[share] = (response) =>
+      setTimeout(() => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify(next));
+      }, 3500);
+    app = await self.app(shows("3.0.2"));
+    await app.until("document.getElementById('text').value === 'Saved draft'");
+
+    // ---------- text that is not saved, and then a call, make it wait ----------
+    // As if a while had passed since the person or the app last did anything.
+    const later = async () => {
+      await sleep(300); // what was just typed is saved first
+      const shift = (at) =>
+        `{const {Date} = ${at}, now = Date.now; Date.now = () => now() + 120000}`;
+      await app.ev(shift("window"));
+      await self.panel.ev(
+        shift("document.getElementById('linked').contentWindow"),
+      );
+    };
+    await fill(app, "Half a sentence");
+    await later();
+    served[share] = versioned("3.0.3");
+    await kept("3.0.3");
+    await sleep(3000);
+    assert.equal(
+      await app.ev("document.getElementById('text').value"),
+      "Half a sentence",
+    );
+    assert(await app.ev(shows("3.0.2")));
+    await fill(app, "");
+    await later();
+    app = await self.app(shows("3.0.3"));
+
+    await worker.ev(`{
+      const send = fetch;
+      globalThis.held = new Promise(done => { globalThis.release = done });
+      fetch = async (url, init) => {
+        if (init?.method === "POST" && String(url).endsWith("/notes")) await held;
+        return send(url, init);
+      };
+    }`);
+    await app.ev(click("send"));
+    await later();
+    served[share] = versioned("3.0.4");
+    await kept("3.0.4");
+    await sleep(3000);
+    assert(await app.ev(shows("3.0.3")));
+    await worker.ev("release()");
+    await app.until(`${text("result")} === "Sent."`);
+    await later();
+    app = await self.app(shows("3.0.4"));
+
+    // ---------- more access waits for the person ----------
+    served[share] = versioned("3.0.5", ({ access }) => {
+      access.operations["notes.wipe"] = {
+        ...access.operations["notes.create"],
+        id: "notes.wipe",
+        path: "/wipe",
+      };
+    });
+    await kept("3.0.5");
+    await sleep(3000);
+    assert(await app.ev(shows("3.0.4")));
+    assert.equal((await record()).app.version, "3.0.4");
+    served[share] = versioned("3.0.4");
+    await kept("3.0.4");
+
+    // ---------- a site that fails is not a site that turns the app off ----------
+    const fails = {
+      missing: (response) => response.writeHead(404).end("Not found"),
+      down: (response) => response.writeHead(503).end(),
+      gone: (response) => response.destroy(),
+      odd: (response) => {
+        response.writeHead(404, { "content-type": "application/json" });
+        response.end('{"format":1,"disabled":true}');
+      },
+      vague: (response) => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end('{"disabled":true}');
+      },
+    };
+    for (const fail of Object.values(fails)) {
+      served[share] = fail;
+      await self.reload();
+      app = await self.app(shows("3.0.4"));
+      assert.equal((await record()).disabled, undefined);
+    }
+
+    // ---------- turned off, with text that is not saved ----------
+    await fill(app, "Keep me");
+    served[share] = { format: 1, disabled: true };
+    await linked.until("!document.getElementById('off').hidden");
+    assert.match(
+      await linked.ev(text("off")),
+      /^\s*Harbor Notes is turned off\./,
+    );
+    await self.shoot("1-off-with-text");
+    assert.equal(
+      await app.ev("document.getElementById('text').value"),
+      "Keep me",
+    );
+    assert.equal(
+      await asks(app, "integration", {
+        integrationId: "harbor",
+        operationId: "notes.list",
+        input: {},
+      }),
+      "APP_DISABLED",
+    );
+    await fill(app, "");
+    await linked.until(`${text("title")} === "Harbor Notes is turned off"`);
+    await self.shoot("2-off");
+    assert.equal(
+      await linked.ev("document.querySelectorAll('iframe').length"),
+      0,
+    );
+    assert.deepEqual(await linked.ev(items), ["Open Tansy", "Remove"]);
+    const off = await stored();
+    assert.equal(off["linked:" + share].app.html, "");
+    assert.doesNotMatch(JSON.stringify(off["linked:" + share]), /<script>/);
+    // The sign-in and the data are the person's.
+    assert(off[`linked:${share}:integration:harbor`].grant);
+    assert.equal(off[`linked:${share}:account`], "t-2");
+    assert.equal(off[`linked:${share}:app:draft`], "Keep me");
+    // Away from the site it stays off.
+    served[share] = fails.down;
+    await self.reload();
+    assert.equal(await linked.ev(text("title")), "Harbor Notes is turned off");
+
+    // ---------- on again, from the open screen ----------
+    served[share] = versioned("3.0.6");
+    app = await self.app(shows("3.0.6"));
+    assert.equal(
+      await app.ev("document.getElementById('text').value"),
+      "Keep me",
+    );
+
+    // ---------- off, and removed ----------
+    served[share] = { format: 1, disabled: true };
+    await linked.until(`${text("title")} === "Harbor Notes is turned off"`);
+    await linked.ev(click("remove"));
+    await linked.until("!!document.querySelector('dialog[open]')");
+    await linked.ev(
+      "document.querySelector('dialog [data-close=yes]').click()",
+    );
+    await self.panel.until("!document.getElementById('linked')");
+    await worker.ev("new Promise(r=>setTimeout(r,300))");
+    const left = Object.entries(await stored()).filter(([key]) =>
+      key.startsWith("linked:" + share),
+    );
+    assert.deepEqual(
+      left.map(([key, value]) => [key, Object.keys(value)]),
+      [[`linked:${share}:integration:harbor`, ["client"]]],
+    );
+
+    // ---------- off before it was ever added ----------
+    await self.press();
+    await linked.until(`${text("title")} === "This app is turned off"`);
+    await self.shoot("3-never-added");
+    assert.deepEqual(await linked.ev(items), ["Open Tansy"]);
+    assert.equal(await record(), undefined);
+    served[share] = versioned("3.0.7");
+    await self.reload();
+    await linked.until(`${text("title")} === "Welcome to Harbor Notes"`);
+  } finally {
+    await chrome.close();
+  }
+}
+
+// An app that opens pages and goes through them, and changes them on each visit.
+async function tabsJourney() {
+  const share = "guide-1";
+  const visitor = (version, mark) => (app) => {
+    app.version = version;
+    app.page = `<!-- tansy ${JSON.stringify({ name: "Visit", surface: "page", ui: false, matches: peopleSites })} -->
+<script>
+document.body.dataset.visit = ${JSON.stringify(mark)};
+const harbor = tk.integration("harbor");
+const { notes } = await harbor.call("notes.list");
+document.body.dataset.notes = notes.length;
+document.body.dataset.write = await harbor.call("notes.create", { body: { text: "x" } }).then(() => "sent", e => e.message);
+document.body.dataset.tabs = await tk.chrome.tabs.query({}).then(() => "seen", e => e.message);
+</script>`;
+    app.access.visits = peopleSites;
+  };
+  const guide = (version, change = () => {}) => {
+    const app = reads(version, peopleSites, "1");
+    app.access.capabilities.push("tabs");
+    app.html = app.html
+      .replace('["pages"', '["pages"')
+      .replace(
+        '"api:harbor:notes.create"]',
+        '"api:harbor:notes.create","tabs"]',
+      );
+    change(app);
+    return app;
+  };
+  served[share] = guide("1.0.0");
+  const self = await stage(share, { userScripts: true });
+  const { chrome, worker, linked, stored } = self;
+  try {
+    await linked.until(signedOut);
+    assert.match(
+      await linked.ev(text("subtitle")),
+      /read and change pages on people\.localhost, and open those pages and go through them on its own\.$/,
+    );
+    await self.shoot("1-sign-in");
+    let app = await enterTeam(self);
+    const tabs = (path, ...args) =>
+      asks(app, "chrome", { path: "tabs." + path, args });
+    const run = (code, tabId) => asks(app, "page.run", { code, tabId });
+    const settled = async (id) => {
+      for (let i = 0; i < 60; i++) {
+        const tab = await tabs("get", id);
+        if (tab.status === "complete") return tab;
+        await sleep(100);
+      }
+      throw Error("The page did not load");
+    };
+    const look =
+      "[document.querySelector('h1').textContent, document.visibilityState].join()";
+
+    // ---------- opens a page out of sight, reads it and goes on ----------
+    const { id } = await tabs("create", { url: person("a"), active: false });
+    assert.equal((await settled(id)).url, person("a"));
+    assert.equal(await run(look, id), "Person /a,hidden");
+    await tabs("update", id, { url: person("b") });
+    await sleep(200);
+    await settled(id);
+    assert.equal(await run(look, id), "Person /b,hidden");
+
+    // ---------- only on its sites ----------
+    for (const url of [strange, "javascript:alert(1)", "chrome://settings", ""])
+      for (const [path, ...args] of [
+        ["create", { url }],
+        ["update", id, { url }],
+      ])
+        assert.match(await tabs(path, ...args), /not on the sites of this app/);
+    const visible = await tabs("query", {});
+    assert.deepEqual(
+      visible.map(({ url }) => url),
+      [person("b")],
+    );
+    // A page that sends it elsewhere is out of reach, and its address unknown.
+    await tabs("update", id, { url: person("away") });
+    for (let i = 0; i < 60 && !strayed.includes("/elsewhere"); i++)
+      await sleep(100);
+    const away = await settled(id);
+    assert.equal(away.url, undefined);
+    assert.equal(away.title, undefined);
+    assert.equal(await run("document.title = 'changed'", id), "NO_PAGE");
+    // Nor can it reach or close a tab that is not its own.
+    const [own] = await worker.ev(
+      `chrome.tabs.query({url: "${origin}/*"}).then(tabs => tabs.map(({id}) => id))`,
+    );
+    assert.equal(await run("1", own), "NO_PAGE");
+    assert.equal(await tabs("get", own), "NO_PAGE");
+    assert.match(await tabs("remove", own), /only the tabs it opened/);
+    await tabs("remove", id);
+    assert.deepEqual(await tabs("query", {}), []);
+    // The rest of Chrome is not there.
+    for (const path of [
+      "tabs.captureVisibleTab",
+      "tabs.onUpdated.addListener",
+      "cookies.getAll",
+      "history.search",
+      "downloads.download",
+      "scripting.executeScript",
+      "storage.local.get",
+    ])
+      assert.match(
+        await asks(app, "chrome", { path, args: [{}] }),
+        /^This app cannot use/,
+      );
+
+    // ---------- acting on every visit is asked once ----------
+    const seen = async (path, mark) => {
+      const page = await chrome.open(person(path));
+      const ready = mark
+        ? `document.body.dataset.visit === "${mark}" && document.body.dataset.tabs`
+        : "true";
+      await page.until(ready);
+      if (!mark) await sleep(700);
+      const data = await page.ev("({...document.body.dataset})");
+      await chrome.cdp("Target.closeTarget", { targetId: page.targetId });
+      return data;
+    };
+    const scripts = () =>
+      worker.ev(
+        "chrome.userScripts.getScripts().then(all=>all.map(({id})=>id).filter(id=>id.startsWith('linked:')))",
+      );
+    const holds = async (count) => {
+      for (let i = 0; i < 50; i++) {
+        if ((await scripts()).length === count) return;
+        await sleep(100);
+      }
+      assert.equal((await scripts()).length, count);
+    };
+    served[share] = guide("1.1.0", visitor("1.1.0", "one"));
+    await self.reload();
+    await linked.until(`${text("title")} === "Scout has an update"`);
+    assert.equal(
+      await linked.ev(text("subtitle")),
+      "It now also wants to change people.localhost on every visit.",
+    );
+    await self.shoot("2-every-visit");
+    assert.deepEqual(await scripts(), []);
+    assert.deepEqual(await seen("early"), {});
+    // A page that is already open gets it too.
+    const waiting = await chrome.open(person("open"));
+    await linked.ev(click("sign-in"));
+    app = await self.app(connected);
+    await waiting.until("document.body.dataset.visit === 'one'");
+    // It reads from the service. Writes stay in the panel.
+    const first = {
+      visit: "one",
+      notes: "0",
+      write: 'A page script cannot use "integration".',
+      tabs: 'A page script cannot use "chrome".',
+    };
+    assert.deepEqual(await seen("c", "one"), first);
+    await self.reload();
+    await self.app(connected);
+
+    // ---------- with the panel closed ----------
+    await self.panel
+      .ev(
+        "chrome.windows.getCurrent().then(({id})=>chrome.sidePanel.close({windowId:id}))",
+      )
+      .catch(() => {});
+    await sleep(500);
+    assert.deepEqual(await seen("d", "one"), first);
+
+    // ---------- replaced with the version, and gone with the app ----------
+    served[share] = guide("1.2.0", visitor("1.2.0", "two"));
+    self.panel = await self.press();
+    await self.app(connected);
+    await waiting.until("document.body.dataset.visit === 'two'");
+    assert.equal((await seen("e", "two")).visit, "two");
+    assert.equal((await scripts()).length, 1);
+
+    served[share] = { format: 1, disabled: true };
+    await self.reload();
+    await linked.until(`${text("title")} === "Scout is turned off"`);
+    await holds(0);
+    assert.deepEqual(await seen("f"), {});
+    served[share] = guide("1.2.0", visitor("1.2.0", "two"));
+    await self.reload();
+    await self.app(connected);
+    await holds(1);
+
+    await linked.ev(click("sign-out"));
+    await linked.until(signedOut);
+    await holds(0);
+    assert.deepEqual(await seen("g"), {});
+    // A sign-in that starts and is cancelled gives it nothing.
+    await worker.ev(
+      `signInWindow = "closed"; chrome.storage.local.remove("linked:${share}:integration:harbor")`,
+    );
+    await linked.ev(click("sign-in"));
+    await linked.until(`${text("message")}.includes("cancelled")`);
+    await sleep(500);
+    assert.deepEqual(await scripts(), []);
+    await linked.until("!document.querySelector('#start [data-loading]')");
+    await worker.ev("signInWindow = 'approved'");
+    await enterTeam(self);
+    await holds(1);
+
+    // ---------- the switch of Chrome ----------
+    const settings = await chrome.open("chrome://extensions");
+    await settings.until("!!chrome.developerPrivate");
+    const allow = (on) =>
+      settings.ev(
+        `chrome.developerPrivate.updateExtensionConfiguration({extensionId:"${extension}",userScriptsAccess:${on}})`,
+      );
+    await allow(false);
+    await linked.until("!document.getElementById('limited').hidden");
+    assert.deepEqual(await seen("h"), {});
+    await allow(true);
+    await linked.until("document.getElementById('limited').hidden");
+    await holds(1);
+    assert.equal((await seen("i", "two")).visit, "two");
+
+    await linked.ev(click("remove"));
+    await linked.until("!!document.querySelector('dialog[open]')");
+    await linked.ev(
+      "document.querySelector('dialog [data-close=yes]').click()",
+    );
+    await self.panel.until("!document.getElementById('linked')");
+    await holds(0);
+    assert.deepEqual(await seen("j"), {});
+    assert.deepEqual(
+      Object.keys(await stored()).filter((key) => key.endsWith(":visit")),
+      [],
+    );
+  } finally {
+    await chrome.close();
+  }
+}
+
+// An app with two services, one with none, and today's packages turning into them.
+async function servicesJourney() {
+  const pierService = {
+    id: "pier",
+    origin: "https://api.pier.example",
+    auth: "oauth",
+    oauth: {
+      authorize: "https://login.pier.example/authorize",
+      token: "https://login.pier.example/token",
+      register: "https://login.pier.example/register",
+      scopes: ["boats"],
+      resource: "https://api.pier.example",
+    },
+  };
+  const both = changed((app) => {
+    const { name, capabilities, service, operations, account } = app.access;
+    app.version = "3.0.0";
+    const boats = {
+      ...operations["notes.list"],
+      id: "boats.list",
+      path: "/boats",
+      output: {},
+    };
+    app.access = {
+      name,
+      capabilities: [...capabilities, "api:pier:boats.list"],
+      services: [
+        { service: pierService, operations: { "boats.list": boats } },
+        { service, operations, account },
+      ],
+    };
+    app.html = app.html.replace(
+      '"api:harbor:notes.create"',
+      '"api:harbor:notes.create","api:pier:boats.list"',
+    );
+  });
+  const free = (version, sites) =>
+    changed((app) => {
+      app.id = "free";
+      app.name = app.access.name = "Free Tool";
+      app.description = "Counts what a page shows.";
+      app.version = version;
+      app.html = `<!-- tansy ${JSON.stringify({ name: "Free", surface: "panel", matches: sites, capabilities: ["pages"] })} -->
+<p id="version">${version}</p><script>await tk.store.set("opened", "${version}")</script>`;
+      app.access = {
+        name: app.name,
+        capabilities: ["pages"],
+        sites,
+        services: [],
+      };
+    });
+  const token = (secret) => ({ ...granted, access_token: secret });
+  const share = "suite-1";
+  served[share] = harbor;
+  const pierToken = "POST https://login.pier.example/token";
+  const self = await stage(share, {
+    answer: {
+      ...answers,
+      [pierToken]: token("pier-access"),
+      "GET /boats": { boats: 3 },
+    },
+  });
+  const { chrome, worker, linked, stored } = self;
+  try {
+    // ---------- a person who uses today's package ----------
+    let app = await enterTeam(self);
+    await fill(app, "Mine");
+    await app.until("tk?.store ? true : true").catch(() => {});
+    const before = await stored();
+    const keyOf = (name) => `linked:${share}:${name}`;
+    assert.equal(before[keyOf("account")], "t-2");
+
+    // ---------- the next version adds a service ----------
+    served[share] = both;
+    await self.reload();
+    await linked.until(`${text("title")} === "Harbor Notes has an update"`);
+    assert.equal(
+      await linked.ev(text("subtitle")),
+      "It now also wants to read your Pier data, connect to api.pier.example, and connect to login.pier.example.",
+    );
+    await linked.ev(click("sign-in"));
+    app = await self.app(connected);
+    // Still signed in, in the same team and with the same text.
+    assert.equal(await app.ev(text("connection")), "Pilots · 0 sent");
+    assert.equal(await app.ev("document.getElementById('text').value"), "Mine");
+    const after = await stored();
+    assert.deepEqual(
+      after[keyOf("integration:harbor")],
+      before[keyOf("integration:harbor")],
+    );
+    assert.equal(after[keyOf("account:harbor")], "t-2");
+    assert.equal(after[keyOf("account")], undefined);
+
+    // ---------- one service is missing, and the other works ----------
+    const boats = () =>
+      asks(app, "integration", {
+        integrationId: "pier",
+        operationId: "boats.list",
+        input: {},
+      });
+    const notes = () =>
+      asks(app, "integration", {
+        integrationId: "harbor",
+        operationId: "notes.list",
+        input: {},
+      });
+    const missing =
+      "[...document.querySelectorAll('#missing p')].map(p=>p.textContent).join()";
+    await linked.until(`${missing} === "Pier is not connected."`);
+    await self.shoot("1-one-missing");
+    assert.equal(await boats(), "AUTH_EXPIRED");
+    assert.deepEqual(await notes(), { team: "t-2", notes: [] });
+    // Connecting it leaves the text the person is writing.
+    await fill(app, "Not saved");
+    await app.ev("window.same = true");
+    await linked.ev("document.querySelector('#missing button').click()");
+    await linked.until(`${missing} === ""`);
+    assert.deepEqual(await boats(), { boats: 3 });
+    assert.equal(await app.ev("window.same"), true);
+    assert.equal(
+      await app.ev("document.getElementById('text').value"),
+      "Not saved",
+    );
+    // Each one gets its own token and only its own account.
+    const sent = await worker.ev(
+      "calls.filter(c=>/boats|notes/.test(c.url)).slice(-3).map(c=>[c.url, c.headers.authorization, c.headers['x-harbor-team']??null])",
+    );
+    for (const [url, bearer, team] of sent)
+      assert.deepEqual(
+        [bearer, team],
+        url.includes("pier")
+          ? ["Bearer pier-access", null]
+          : ["Bearer access-secret", "t-2"],
+      );
+    assert.deepEqual(await linked.ev(items), [
+      "Change Harbor team",
+      "Make your own version",
+      "Open Tansy",
+      "Disconnect Pier",
+      "Disconnect Harbor",
+      "Sign out",
+      "Remove",
+    ]);
+    if (shots) {
+      await linked.ev("document.querySelector('[aria-label=Menu]').click()");
+      await self.shoot("2-menu");
+      await linked.ev("document.querySelector('[aria-label=Menu]').click()");
+    }
+
+    // ---------- one session ends ----------
+    await worker.ev(`{
+      answers["GET /boats"] = [401, {}];
+      answers["${pierToken}"] = [400, { error: "invalid_grant" }];
+    }`);
+    assert.equal(await boats(), "AUTH_EXPIRED");
+    await linked.until(`${missing} === "Pier is not connected."`);
+    assert.equal(await app.ev("window.same"), true);
+    assert.deepEqual(await notes(), { team: "t-2", notes: [] });
+    // A sign-in that fails says so without closing the app.
+    await worker.ev("signInWindow = 'closed'");
+    await linked.ev("document.querySelector('#missing button').click()");
+    await linked.until(
+      "document.body.textContent.includes('Sign-in was cancelled')",
+    );
+    assert.equal(await app.ev("window.same"), true);
+    await worker.ev(`{
+      signInWindow = "approved";
+      answers["GET /boats"] = { boats: 4 };
+      answers["${pierToken}"] = ${JSON.stringify(token("pier-again"))};
+    }`);
+    await linked.until("!document.querySelector('#missing [data-loading]')");
+    await linked.ev("document.querySelector('#missing button').click()");
+    await linked.until(`${missing} === ""`);
+    assert.deepEqual(await boats(), { boats: 4 });
+
+    // ---------- the person leaves one, then both ----------
+    const pick = (label) =>
+      linked.ev(
+        `[...document.querySelectorAll('#bar [data-part=list] button')].find(b=>b.textContent.trim()==="${label}").click()`,
+      );
+    await pick("Disconnect Harbor");
+    await linked.until(`${missing} === "Harbor is not connected."`);
+    assert.deepEqual(await boats(), { boats: 4 });
+    const one = await stored();
+    assert.equal(one[keyOf("integration:harbor")].grant, undefined);
+    assert.equal(one[keyOf("account:harbor")], undefined);
+    assert(one[keyOf("integration:pier")].grant);
+    assert.equal(one[keyOf("app:draft")], "Not saved");
+    assert(!(await linked.ev(items)).some((item) => /^Disconnect/.test(item)));
+    await linked.ev(click("sign-out"));
+    await linked.until(signedOut);
+    assert.doesNotMatch(
+      JSON.stringify(
+        Object.entries(await stored()).filter(([key]) =>
+          key.startsWith(keyOf("")),
+        ),
+      ),
+      /"grant"|draft/,
+    );
+
+    // ---------- the first screen has a button for each ----------
+    assert.equal(
+      await linked.ev(text("subtitle")),
+      "Send a note to your Harbor team from any page. It can read your Pier data, read and change your Harbor data, and read the business open in Google Maps.",
+    );
+    assert.deepEqual(
+      await linked.ev(
+        "[...document.querySelectorAll('#start button')].map(b=>b.textContent.trim())",
+      ),
+      ["Connect Pier", "Connect Harbor"],
+    );
+    await self.shoot("3-sign-in");
+    await linked.ev("document.querySelector('#more button').click()");
+    await linked.until("!document.getElementById('choose').hidden");
+    assert.equal(await linked.ev(text("choose-title")), "Choose a Harbor team");
+    await linked.ev("document.querySelectorAll('#choices button')[1].click()");
+    app = await self.app(connected);
+    await linked.until(`${missing} === "Pier is not connected."`);
+
+    // ---------- the person's own version uses both ----------
+    await linked.ev(click("copy"));
+    await self.panel.until("!document.getElementById('linked')");
+    await self.panel.until("!!document.querySelector('#msg')");
+    const { integrations } = await stored();
+    assert.deepEqual(
+      Object.values(integrations)
+        .map(({ id, app }) => [id, app])
+        .sort(),
+      [
+        ["harbor", share],
+        ["pier", share],
+      ],
+    );
+
+    // ---------- from a service to none, without asking again ----------
+    const none = structuredClone(harbor);
+    none.version = "4.0.0";
+    none.html = `<!-- tansy {"name":"Notes","surface":"panel","capabilities":["read:maps"]} --><p id="version">4.0.0</p><script>1</script>`;
+    none.access = {
+      name: none.name,
+      capabilities: ["read:maps"],
+      services: [],
+    };
+    served[share] = none;
+    await self.press();
+    await self.app(`${text("version")} === "4.0.0"`);
+    const last = await stored();
+    assert.equal(last["linked:" + share].agreed, true);
+    assert.equal(last[keyOf("integration:harbor")].grant, undefined);
+
+    // ---------- an app with no service asks before it opens ----------
+    served["free-1"] = free("1.0.0", peopleSites);
+    await self.tab.ev(`location.href = "${origin}/a/free-1"`);
+    await self.tab.until(
+      `location.pathname === "/a/free-1" && ${text("open")}.startsWith("Open")`,
+    );
+    await self.press();
+    await linked.until(`${text("title")} === "Welcome to Free Tool"`);
+    assert.equal(
+      await linked.ev(text("subtitle")),
+      "Counts what a page shows. It can read and change pages on people.localhost.",
+    );
+    assert.deepEqual(
+      await linked.ev(
+        "[...document.querySelectorAll('#start button')].map(b=>b.textContent.trim())",
+      ),
+      ["Open Free Tool"],
+    );
+    await self.shoot("4-no-sign-in");
+    const frames = "document.querySelectorAll('iframe').length";
+    assert.equal(await linked.ev(frames), 0);
+    // The worker refuses it too.
+    const refuses = async (request) =>
+      (
+        await linked.ev(
+          `document.defaultView.chrome.runtime.sendMessage(${JSON.stringify({ to: "brand", ...request })})`,
+        )
+      ).error;
+    const early = { type: "rpc", method: "store.set", params: { key: "a" } };
+    assert.equal(await refuses(early), "ACCESS_DENIED");
+    // Only the version that was on screen can be agreed to.
+    await refuses({ type: "agree", rev: "another" });
+    assert.equal((await stored())["linked:free-1"].agreed, undefined);
+    const signIns = await worker.ev("signIns.length");
+    await linked.ev(click("sign-in"));
+    await self.app(`${text("version")} === "1.0.0"`);
+    assert.deepEqual(await linked.ev(items), [
+      "Make your own version",
+      "Open Tansy",
+      "Remove",
+    ]);
+    assert.equal((await stored())["linked:free-1:app:opened"], "1.0.0");
+    await self.reload();
+    await self.app(`${text("version")} === "1.0.0"`);
+
+    // ---------- and again when it wants more ----------
+    const wider = [...peopleSites, "https://mail.example/*"];
+    served["free-1"] = free("1.1.0", wider);
+    await self.reload();
+    await linked.until(`${text("title")} === "Free Tool has an update"`);
+    assert.equal(
+      await linked.ev(text("subtitle")),
+      "It now also wants to read and change pages on mail.example.",
+    );
+    assert.equal(await linked.ev(frames), 0);
+    await linked.ev(click("sign-in"));
+    await self.app(`${text("version")} === "1.1.0"`);
+    await self.reload();
+    await self.app(`${text("version")} === "1.1.0"`);
+    // Off and on again, it is still agreed to.
+    served["free-1"] = { format: 1, disabled: true };
+    await self.reload();
+    await linked.until(`${text("title")} === "Free Tool is turned off"`);
+    served["free-1"] = free("1.1.0", wider);
+    await self.reload();
+    await self.app(`${text("version")} === "1.1.0"`);
+    assert.equal(await worker.ev("signIns.length"), signIns);
+
+    // ---------- a service that an app with none adds ----------
+    served["free-1"] = changed((app) => {
+      app.version = "2.0.0";
+      app.id = "free";
+      app.name = app.access.name = "Free Tool";
+    });
+    await self.reload();
+    await linked.until(`${text("title")} === "Free Tool has an update"`);
+    await linked.ev(click("sign-in"));
+    await linked.until(
+      `${signedOut} && ${text("sign-in")} === "Sign in to Free Tool"`,
+    );
+  } finally {
+    await chrome.close();
+  }
+}
+
+// An app that brings code for pages: limited until the person turns on Allow
+// User Scripts, and then only on the sites they agreed to.
+async function pagesJourney() {
+  const people = ["https://*.people.example/*"];
+  const person = `document.body.dataset.scout = "seen";
+    ({ name: document.querySelector("h1").textContent, website: typeof secret,
+       phone: typeof globalThis.chrome?.runtime?.sendMessage })`;
+  served["scout-1"] = reads("1.0.0", people, person);
+  const chrome = await launch(builds.full, { userScripts: false });
+  try {
+    const worker = await find(chrome, "service_worker", base + "background.js");
+    await worker.ev(`(${fake})(${JSON.stringify(answers)})`);
+    await worker.ev("signInWindow = 'approved'");
+    const tab = await chrome.open(origin + "/a/scout-1");
+    await tab.until(`${text("open")}.startsWith("Open")`);
+    for (const type of ["mousePressed", "mouseReleased"])
+      await chrome.cdp(
+        "Input.dispatchMouseEvent",
+        { type, x: 100, y: 40, button: "left", clickCount: 1 },
+        tab.sessionId,
+      );
+    const panel = await find(chrome, "page", base + "sidepanel.html");
+    const inApp = (expression) =>
+      `(({document, location}) => (${expression}))(document.getElementById("linked").contentWindow)`;
+    const linked = {
+      ev: (expression) => panel.ev(inApp(expression)),
+      until: (expression) => panel.until(inApp(expression)),
+    };
+    const shoot = async (name) => {
+      if (!shots) return;
+      for (const width of [320, 420]) {
+        await chrome.cdp(
+          "Emulation.setDeviceMetricsOverride",
+          { width, height: 720, deviceScaleFactor: 1, mobile: false },
+          panel.sessionId,
+        );
+        await sleep(500);
+        mkdirSync(join(shots, "pages"), { recursive: true });
+        await panel.shot(join(shots, "pages", `${name}-${width}.png`));
+      }
+    };
+    const app = (ready) =>
+      find(chrome, "iframe", base + "linked-sandbox.html", ready);
+    const limited = "!document.getElementById('limited').hidden";
+
+    await linked.until(signedOut);
+    assert.match(
+      await linked.ev(text("subtitle")),
+      /read and change pages on people\.example\.$/,
+    );
+    assert.equal(await linked.ev(limited), false);
+    await linked.ev(click("sign-in"));
+    await linked.until("!document.getElementById('choose').hidden");
+    await linked.ev("document.querySelectorAll('#choices button')[1].click()");
+    let scout = await app(connected);
+
+    // ---------- off: it says so, and the rest of the app works ----------
+    await linked.until(limited);
+    assert.match(
+      await linked.ev(text("limited")),
+      /Scout can’t work with pages yet\. Turn on “Allow User Scripts”/,
+    );
+    await shoot("1-limited");
+    const run = (code) =>
+      scout.ev(
+        `call("page.run", ${JSON.stringify({ code })}).then(JSON.stringify, e=>e.message)`,
+      );
+    assert.equal(await run("1"), "USER_SCRIPTS_OFF");
+    await scout.ev(click("send"));
+    await scout.until(`${text("result")} === "Sent."`);
+
+    // ---------- on: it works without opening the app again ----------
+    const settings = await chrome.open("chrome://extensions");
+    await settings.until("!!chrome.developerPrivate");
+    const allow = (on) =>
+      settings.ev(
+        `chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode:true}).then(()=>chrome.developerPrivate.updateExtensionConfiguration({extensionId:"${extension}",userScriptsAccess:${on}}))`,
+      );
+    await allow(true);
+    await linked.until("document.getElementById('limited').hidden");
+    // Tansy's own pages and other sites are out of reach.
+    assert.equal(await run("1"), "NO_PAGE");
+    const profile = (host) =>
+      servePage(
+        chrome,
+        `https://${host}/in/ada`,
+        "<!doctype html><body><h1>Ada Marsh</h1><script>var secret = 1</script>",
+      );
+    const elsewhere = await profile("bank.example");
+    assert.equal(await run("document.title = 'changed'"), "NO_PAGE");
+    assert.equal(await elsewhere.ev("document.title"), "");
+    const page = await profile("www.people.example");
+    await scout.ev(click("add"));
+    await scout.until(
+      'document.getElementById("text").value.startsWith("Ada Marsh")',
+    );
+    // It changed the page, and saw neither the page's own code nor Tansy.
+    assert.equal(
+      await scout.ev('document.getElementById("text").value'),
+      "Ada Marsh\nundefined\nundefined",
+    );
+    assert.equal(await page.ev("document.body.dataset.scout"), "seen");
+    // Work that takes time answers too.
+    assert.equal(
+      await run("new Promise(done => setTimeout(done, 200, 'late'))"),
+      '"late"',
+    );
+    await shoot("2-pages");
+
+    // ---------- new code arrives alone, a new site asks ----------
+    const reopen = async () => {
+      await linked.ev("document.title = 'before'");
+      await linked.ev("location.reload()");
+      await linked.until("document.title === 'Scout'");
+    };
+    served["scout-1"] = reads("1.1.0", people, "({ name: 'New code' })");
+    await reopen();
+    scout = await app(connected);
+    await scout.ev(click("add"));
+    await scout.until(
+      'document.getElementById("text").value.startsWith("New code")',
+    );
+    const wider = [...people, "https://mail.example/*"];
+    served["scout-1"] = reads("1.2.0", wider, person);
+    await reopen();
+    await linked.until(`${text("title")} === "Scout has an update"`);
+    assert.equal(
+      await linked.ev(text("subtitle")),
+      "It now also wants to read and change pages on mail.example.",
+    );
+    assert.equal(await linked.ev(limited), false);
+
+    // ---------- turned off again ----------
+    await linked.ev(click("sign-in"));
+    scout = await app(connected);
+    await allow(false);
+    await linked.until(limited);
+    assert.equal(await run("1"), "USER_SCRIPTS_OFF");
+  } finally {
+    await chrome.close();
+  }
+}
+
+const journeys = {
+  // Both use the same link, so one goes after the other.
+  full: async () => {
+    if (only !== "store") await journey(false);
+    if (only !== "full") await journey(true);
+  },
+  pages: pagesJourney,
+  tabs: tabsJourney,
+  updates: updatesJourney,
+  services: servicesJourney,
+};
+const says = {
+  full: "A link opens a business's app in the panel, each one stays apart, and the links-only 0.3.0 fixture upgrades to unified Tansy with its session.",
+  pages:
+    "An app reads and changes pages of its own sites once User Scripts are allowed.",
+  tabs: "An app goes through pages of its sites and changes them on every visit.",
+  updates:
+    "An open panel takes a new version and the end of an app without losing work.",
+  services:
+    "An app works with two services or none, and today's packages turn into either.",
+};
+const only = process.argv[2];
 try {
-  const only = process.argv[2];
-  if (only !== "store") {
-    await journey(false);
-    console.log(
-      "A link opens a business's app in the panel, and each one stays apart.",
-    );
-  }
-  if (only !== "full") {
-    await journey(true);
-    console.log(
-      "The links-only 0.3.0 fixture upgrades to unified Tansy and preserves the session.",
-    );
-  }
+  const chosen = only ? [only === "store" ? "full" : only] : Object.keys(says);
+  // Each has a Chrome of its own. One that fails does not hide the others.
+  const results = await Promise.allSettled(
+    chosen.map(async (name) => {
+      await journeys[name]();
+      console.log(says[name]);
+    }),
+  );
+  const failures = results.flatMap(({ reason }) => (reason ? [reason] : []));
+  if (failures.length > 1) throw new AggregateError(failures);
+  if (failures.length) throw failures[0];
 } finally {
   site.close();
   stranger.close();
+  people.close();
   rmSync(temporary, { recursive: true, force: true });
 }

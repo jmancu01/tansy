@@ -35,9 +35,12 @@ export default defineBackground(() => {
         } satisfies Reply);
         return;
       case "approve":
+      case "agree":
       case "copy":
       case "leave":
       case "remove":
+      case "check":
+      case "working":
         return;
     }
     void session.answer(message).then(reply);

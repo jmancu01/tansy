@@ -2,7 +2,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseTool } from "../extension/parse.js";
 import { checkOperation, record } from "../shared/integrations/validate";
-import { check, link, packageLimit, readPackage, text } from "./app";
+import {
+  check,
+  link,
+  packageLimit,
+  pageAccess,
+  readPackage,
+  text,
+} from "./app";
 
 const templates = resolve(import.meta.dirname, "../extension/templates");
 const json = (file: string): unknown => JSON.parse(readFileSync(file, "utf8"));
@@ -31,28 +38,61 @@ export const readApp = (folder: string, name: unknown) =>
 // Read a brand and refuse one that could not work or that asks for more than a
 // business's app gets. The build uses only what this returns.
 export function loadBrand(folder: string) {
-  const { app, actions, createMore, key, service, account, ...brand } =
-    readBrand(folder);
+  const {
+    app,
+    visit,
+    actions,
+    createMore,
+    key,
+    service,
+    account,
+    services,
+    ...brand
+  } = readBrand(folder);
   check(link(createMore), 'brand.json "createMore" must be an HTTPS address.');
   check(
     key === undefined || text(key, 1000),
     'brand.json "key" must be the public key of the extension.',
   );
-  const list = json(join(folder, "actions.json"));
-  check(Array.isArray(list), "actions.json must hold a list.");
-  for (const operation of list) checkOperation(operation);
+  const operations = (file: unknown) => {
+    check(
+      text(file, 100) && basename(file) === file,
+      '"actions" of a service must be the name of a JSON file.',
+    );
+    const list = json(join(folder, file));
+    check(Array.isArray(list), `${file} must hold a list.`);
+    for (const operation of list) checkOperation(operation);
+    return Object.fromEntries(list.map((op) => [op.id, op]));
+  };
+  check(
+    services === undefined ||
+      (Array.isArray(services) &&
+        services.every(record) &&
+        service === undefined &&
+        account === undefined),
+    'brand.json "services" must be a list, instead of "service" and "account".',
+  );
   const html = readHtml(folder, app);
+  const page = visit === undefined ? undefined : readHtml(folder, visit);
   const read = readPackage({
     ...brand,
     format: 1,
     icon: readFileSync(join(folder, "icon.svg"), "utf8"),
     html,
+    ...(page === undefined ? {} : { page }),
     access: {
       name: brand.name,
-      service,
-      operations: Object.fromEntries(list.map((op) => [op.id, op])),
+      ...(services
+        ? {
+            services: services.map(({ service, account, actions }) => ({
+              service,
+              operations: operations(actions),
+              account,
+            })),
+          }
+        : { service, operations: operations("actions.json"), account }),
       capabilities: parseTool(html).capabilities,
-      account,
+      ...pageAccess(html, page),
     },
   });
   const { id, name, description, version, site, access } = read.package;
