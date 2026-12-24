@@ -22,7 +22,16 @@ export async function launch(extensionDir, { claude, codex, env = process.env, b
       await exited;
       clearTimeout(timer);
     }
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+    // On Linux, Chrome's other processes can write to the profile for a moment longer.
+    for (let left = 20; ; left--) {
+      try {
+        fs.rmSync(profile, { recursive: true, force: true });
+        break;
+      } catch (error) {
+        if (!left) throw error;
+        await sleep(100);
+      }
+    }
   };
   try {
     if (claude || codex) install({
