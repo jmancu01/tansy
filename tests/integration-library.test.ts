@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describeCapability } from "../extension/capabilities.js";
 import { parseTool } from "../extension/parse.js";
 import { connectCommand } from "../entrypoints/sidepanel/integrations/command";
 import { createRuntime } from "../host/integrations";
 import {
   choosePages,
   findActions,
+  findDocumentation,
   interpret,
   propose,
 } from "../shared/integrations/actions";
@@ -18,6 +18,11 @@ import {
   parsePage,
   readPage,
 } from "../shared/integrations/discover";
+import {
+  actionTitle,
+  describeAccess,
+  describeWrite,
+} from "../shared/integrations/describe";
 import { callIntegration } from "../shared/integrations/dispatch";
 import { discoverOAuth } from "../shared/integrations/oauth";
 import { openApi } from "../shared/integrations/openapi";
@@ -31,6 +36,7 @@ import {
   integrations,
   listGuide,
 } from "../shared/integrations/store";
+import type { Operation } from "../shared/integrations/types";
 import { checkOperation, checkService } from "../shared/integrations/validate";
 import type { Session } from "../shared/integrations/types";
 import type { SiteRequest, SiteResponse } from "../page/watch";
@@ -78,7 +84,7 @@ function extension(
   const stored: Record<string, unknown> = {};
   const panel = {
     answer: undefined as unknown,
-    asked: [] as { input?: unknown }[],
+    asked: [] as Record<string, unknown>[],
   };
   // The open tabs of a site, and what its page answers to a signed-in call.
   const site = {
@@ -223,6 +229,11 @@ test("OpenAPI imports without a model, closes inputs and skips what it cannot ex
     required: true,
     schema: { type: "string", ...(allowed.length ? { enum: allowed } : {}) },
   });
+  const optional = (name: string) => ({
+    name,
+    in: "header",
+    schema: { type: "string" },
+  });
   const imported = openApi({
     openapi: "3.1.0",
     info: { title: "Directory API" },
@@ -245,6 +256,7 @@ test("OpenAPI imports without a model, closes inputs and skips what it cannot ex
     },
     paths: {
       "/entries": {
+        parameters: [optional("X-Directory-Team"), optional("X-Api-Key")],
         get: {
           operationId: "listEntries",
           parameters: [
@@ -254,6 +266,8 @@ test("OpenAPI imports without a model, closes inputs and skips what it cannot ex
           responses: { 200: body },
         },
         post: {
+          summary: "  Add an\n entry ",
+          parameters: [optional("Idempotency-Key")],
           requestBody: { required: true, ...body },
           responses: { 201: body },
         },
@@ -266,8 +280,10 @@ test("OpenAPI imports without a model, closes inputs and skips what it cannot ex
             required: true,
             schema: { type: "integer" },
           },
+          optional("X-Directory-Team"),
+          optional("X-Api-Key"),
         ],
-        delete: { responses: { 204: {} } },
+        delete: { summary: "x".repeat(81), responses: { 204: {} } },
       },
       "/search": { post: { "x-effect": "read", responses: { 200: {} } } },
       "/import": {
@@ -304,6 +320,20 @@ test("OpenAPI imports without a model, closes inputs and skips what it cannot ex
       ["post.v1.search", "read", "/v1/search"],
     ],
   );
+  // An action is named by the service's summary, else by its id or its route.
+  assert.deepEqual(imported.operations.map(actionTitle), [
+    "List entries",
+    "Add an entry",
+    "Delete entries by id",
+    "Send search",
+  ]);
+  assert.deepEqual(
+    imported.operations.map((op) => op.title),
+    [undefined, "Add an entry", undefined, undefined],
+  );
+  // A header most actions accept is offered once, for the connection. A
+  // credential, a per-request header and the fixed contract are not.
+  assert.deepEqual(imported.options, ["x-directory-team"]);
   const post = imported.operations[1]!;
   // The optional union field is left out of the request and free in the response.
   assert.deepEqual(post.input.properties, {
@@ -371,6 +401,50 @@ test("pages are read as inert text, and a site root also tries the conventional 
     ),
     /1 MB/,
   );
+});
+
+test("website setup falls back to a verified API spec only for a site root", async () => {
+  const api = "https://api.directory.example/openapi.json";
+  const spec = { openapi: "3.1.0", paths: { "/entries": { get: {} } } };
+  const requested: string[] = [];
+  const site = (body: object) => async (url: URL | RequestInfo) => {
+    requested.push(String(url));
+    if (url === api) return Response.json(body);
+    if (url === "https://directory.example/") return new Response("Welcome");
+    return new Response(null, { status: 404 });
+  };
+  for (const root of [
+    "https://directory.example",
+    "https://www.directory.example/",
+  ]) {
+    const found = await findDocumentation(root, site(spec));
+    assert.equal(found.url, api);
+    assert.equal(found.openapi?.operations[0]?.path, "/entries");
+  }
+  for (const invalid of [
+    { message: "No API" },
+    { ...spec, paths: {} },
+    { ...spec, servers: [{ url: "https://elsewhere.example" }] },
+  ])
+    await assert.rejects(
+      findDocumentation("https://directory.example", site(invalid)),
+      /couldn’t find API documentation/,
+    );
+  requested.length = 0;
+  for (const url of [
+    "https://directory.example/docs",
+    "https://api.directory.example/",
+    "https://directory.example/?key=1",
+    "https://name:secret@directory.example/",
+    "http://directory.example/",
+  ])
+    await assert.rejects(findDocumentation(url, site({})));
+  assert.deepEqual(requested, [
+    "https://directory.example/docs",
+    "https://api.directory.example/",
+    api,
+    "https://api.directory.example/llms.txt",
+  ]);
 });
 
 const docs = {
@@ -523,13 +597,34 @@ test("an app declares actions as capabilities, and saving checks them", async (t
     "other",
   ])
     assert.throws(() => app([bad]), /Unknown capabilities/);
-  assert.equal(
-    describeCapability("api:directory:get.entries"),
-    "Use directory: get entries",
-  );
-  assert.equal(
-    describeCapability("ai"),
+  // One sentence per integration, worded from the actions Tansy stores for it.
+  const stored = {
+    directory: { ...directory, operations: { [list.id]: list, [create.id]: create } },
+  };
+  const reads = ["ai", "api:directory:get.entries"];
+  assert.deepEqual(describeAccess(reads, stored), [
     "Call your AI provider (may cost money)",
+    "Read Directory data",
+  ]);
+  assert.deepEqual(
+    describeAccess([...reads, "api:directory:post.entries"], stored),
+    [
+      "Call your AI provider (may cost money)",
+      "Read Directory data and ask before each change",
+    ],
+  );
+  assert.deepEqual(describeAccess(["api:directory:post.entries"], stored), [
+    "Change Directory data, asking each time",
+  ]);
+  // An action Tansy does not know counts as a change, and every other
+  // capability an edited app adds keeps its own sentence.
+  assert.deepEqual(
+    describeAccess(["api:directory:get.entries", "api:other:get.x", "history"], stored),
+    [
+      "Read and change browsing history",
+      "Read Directory data",
+      "Change Other data, asking each time",
+    ],
   );
 
   await checkActions(["ai", "tabs"]);
@@ -582,7 +677,18 @@ test("reads run without a prompt, and the panel confirms every write", async (t)
   assert.deepEqual(sent, ["GET https://directory.example/entries"]);
   running = true;
   assert.deepEqual(await call("post.entries", { body }), body);
-  assert.deepEqual(panel.asked.at(-1)!.input, { body });
+  // The panel is told what to show. The app's name is the only word from the app.
+  const { request, ...asked } = panel.asked.at(-1)!;
+  assert.deepEqual(asked, {
+    to: "integrationApproval",
+    name: "Leads",
+    title: "Send entries",
+    allow: "Send",
+    host: "directory.example",
+    count: 0,
+    rows: [],
+    raw: "POST /entries\n" + JSON.stringify({ body }, null, 2),
+  });
   assert.equal(sent.length, 2);
   await assert.rejects(call("get.entries.id"), /Connect this integration/);
   await assert.rejects(call("constructor"), /Connect this integration/);
@@ -1054,4 +1160,60 @@ test("a user signs in on the service's page, in a tab that closes when it is don
   assert.equal(state.issued, 1);
   await disconnect("directory");
   assert.equal(secrets.size, 0);
+});
+
+test("a write is described from the stored action and the request itself", () => {
+  const contact = {
+    row_id: "1",
+    segment_id: "demo",
+    email: "hello@sample.example",
+    company_name: "Sample Studio",
+    company_domain: "sample.example",
+  };
+  const body = { import_id: "list", name: "Maps", rows: [contact] };
+  const commit: Operation = {
+    ...create,
+    id: "post.v1.lists.commit",
+    path: "/v1/lists/commit",
+  };
+  const review = describeWrite(directory, commit, { body });
+  assert.deepEqual(
+    { ...review, raw: undefined },
+    {
+      title: "Send lists commit",
+      allow: "Send",
+      host: "directory.example",
+      count: 1,
+      // The name leads. Identifiers stay in the full request.
+      rows: [["Sample Studio", "hello@sample.example", "sample.example"]],
+      raw: undefined,
+    },
+  );
+  assert.equal(
+    review.raw,
+    "POST /v1/lists/commit\n" + JSON.stringify({ body }, null, 2),
+  );
+  // The service's own summary names the action. The button keeps the method.
+  const named = describeWrite(
+    directory,
+    { ...commit, title: "Save contacts", method: "DELETE" },
+    { body },
+  );
+  assert.deepEqual([named.title, named.allow], ["Save contacts", "Delete"]);
+  // Long lists are counted in full and shown in part.
+  const many = describeWrite(directory, commit, {
+    body: Array.from({ length: 25 }, () => contact),
+  });
+  assert.deepEqual([many.count, many.rows.length], [25, 20]);
+  // Without a list of readable records the request is shown as it is.
+  for (const input of [
+    { body: { name: "Example", website: "https://example.org" } },
+    { body: { rows: [{ row_id: "1" }] } },
+    { body: { ids: ["a", "b"] } },
+    { path: { id: "1" } },
+  ]) {
+    const plain = describeWrite(directory, commit, input);
+    assert.deepEqual([plain.count, plain.rows], [0, []]);
+    assert.ok(plain.raw.endsWith(JSON.stringify(input, null, 2)));
+  }
 });

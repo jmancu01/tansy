@@ -9,7 +9,7 @@ export type Page = {
   openapi?: Imported;
 };
 
-function publicUrl(raw: string, base?: string) {
+export function publicUrl(raw: string, base?: string) {
   const url = new URL(raw, base);
   if (
     url.protocol !== "https:" ||

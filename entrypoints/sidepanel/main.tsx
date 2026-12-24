@@ -86,7 +86,11 @@ addEventListener(
 type View =
   | { screen: "chat" }
   | { screen: "settings" }
-  | { screen: "integration"; start: string | Integration; from: "chat" | "settings" }
+  | {
+      screen: "integration";
+      start: string | Integration;
+      from: "chat" | "settings";
+    }
   | { screen: "apps" };
 
 function locationFor(tab?: Parameters<typeof pageFromTab>[0]) {
@@ -150,7 +154,9 @@ function Root({
       })
       .catch(() => setStorageError(true));
   }
-  const [view, setView] = useState<View>({ screen: "chat" });
+  const [view, setView] = useState<View>(() =>
+    history.state?.install ? { screen: "apps" } : { screen: "chat" },
+  );
   const [details, setDetails] = useState(false);
   const [records, setRecords] = useState(initialApps);
   const apps = useMemo(
@@ -711,7 +717,9 @@ function Root({
           (c) => state.running.has(c.id) && c.appKeys.includes(key),
         )}
         canEdit={
-          !builderOnly(state) && state.status === "ready" && chatConnection === "ready"
+          !builderOnly(state) &&
+          state.status === "ready" &&
+          chatConnection === "ready"
         }
         removeFeature={async (featureId) => {
           if (app.kind !== "site") return;
@@ -758,7 +766,9 @@ function Root({
           <IntegrationSetup
             start={view.start}
             proposed={view.from === "chat" && typeof view.start !== "string"}
-            backTitle={view.from === "chat" ? "Back to chat" : "Back to settings"}
+            backTitle={
+              view.from === "chat" ? "Back to chat" : "Back to settings"
+            }
             back={leave}
             done={leave}
           />
@@ -846,7 +856,17 @@ function Root({
 }
 
 async function mount() {
-  const [{ chats, provider }, settings, window, apps, [tab]] =
+  // The chat worker accepts only the canonical panel URL. Consume the setup
+  // link before opening its port and keep setup state across a tab reload.
+  if (window.location.hash.startsWith("#install=")) {
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    history.replaceState(
+      { install: params.get("install") },
+      "",
+      window.location.pathname,
+    );
+  }
+  const [{ chats, provider }, settings, currentWindow, apps, [tab]] =
     await Promise.all([
       browser.storage.local.get(["chats", "provider"]),
       getSettings(),
@@ -872,7 +892,7 @@ async function mount() {
     <Root
       initialApps={apps}
       preferences={prefs}
-      windowId={window.id!}
+      windowId={currentWindow.id!}
       initialLocation={location}
       saved={{
         ...initial,

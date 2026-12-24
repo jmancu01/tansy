@@ -3,6 +3,7 @@ export type Schema = Record<string, unknown>; // supported JSON Schema subset
 // One documented HTTP call. Apps refer to it by id.
 export type Operation = {
   id: string;
+  title?: string; // the service's own name for the call, from its API description
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
   effect: "read" | "write";

@@ -48,11 +48,11 @@ export async function discoverOAuth(
   // The path of an issuer goes after the well-known part. Some servers also
   // answer with it in front.
   let server: Record<string, unknown> | undefined;
-  for (const url of [
+  for (const url of new Set([
     issuer.origin + known + path,
     issuer.origin + path + known,
     issuer.origin + path + "/.well-known/openid-configuration",
-  ]) {
+  ])) {
     server = await json(url, transport);
     if (server) break;
   }

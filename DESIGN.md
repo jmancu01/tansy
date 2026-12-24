@@ -4,8 +4,8 @@ Plain HTML, CSS and JavaScript. The design system itself has no framework, build
 The extension's own screens (side panel, welcome page, chat) are built from the same parts, with one look whichever model is connected.
 `panel.css` and `welcome.css` only lay things out. Parts marked `app: true` in `registry.js` are for those screens and are left out of the chat's instructions.
 
-A tool writes normal elements and names the part: `<input type="checkbox" data-ui="switch">`. The stylesheet makes it
-look right and the script adds keyboard, focus, labels, gestures and motion. `data-ui` belongs to the system; classes
+A tool uses standard elements such as `<button data-ui="button">Open</button>`. The stylesheet makes it
+look right and the script adds keyboard, focus, labels, gestures and motion. `data-ui` belongs to the system. Classes
 belong to the tool, and any CSS a tool writes wins over the system without `!important`.
 
 ## Files (`extension/ui/`)
@@ -104,7 +104,9 @@ Timings: tooltip 500ms, then instant for 300ms. Stepper repeats after 400ms, eve
 or 6s with an action, paused while hovered, focused or in a hidden tab. Loading shows after 150ms and stays at least 300ms.
 
 ## Rules
-- One primary button per view.
+- Give each view a short title, a brief subtitle and one obvious primary action.
+- Name actions with verbs. Avoid switches, toggles and expandable sections. Open secondary tasks separately, with a clear way back.
+- Keep the scope of a permission visible before approval. Describe the effect in plain language.
 - Everything that can be dragged can also be done with the keyboard or a button.
 - Undo in a toast beats asking first. Ask only when it can't be undone.
 - Errors go next to the field and say how to fix it.

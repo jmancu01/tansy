@@ -40,7 +40,6 @@ sp.button = (label, { kind = '', attrs = '' } = {}) => `<button type="button" cl
 sp.copyButton = (label, kind = 'wide') => sp.button(`<span class="swap"><span>${I.copy}${label}</span><span aria-hidden="true">${I.check}Copied</span></span>`, { kind, attrs: 'data-copy' });
 sp.pills = (items, current, attr = 'data-pill') => `<div class="pills">${items.map(([id, label, icon = '']) => `<button type="button" ${attr}="${id}" aria-pressed="${id === current}">${icon}${label}</button>`).join('')}</div>`;
 sp.prompt = text => `<p class="prompt">${text}</p>`;
-sp.toggle = (label, on, attrs = '') => `<button type="button" class="sw" role="switch" aria-checked="${on}" aria-label="${label}" ${attrs}></button>`;
 sp.toolRow = ({ name, where, on = false, icon = I.tool, action = '' }) => `<li class="item${on ? ' on' : ''}"><span class="ico">${icon}</span><div><b>${name}</b><small>${where}</small></div>${action}</li>`;
 sp.toast = text => `<div class="toast" role="status"><i>${svg('<path d="m6 12.5 4 4 8-9"/>', 11, 3.5)}</i>${text}</div>`;
 sp.ask = ({ placeholder, value = '', attrs = '' }) => `<form class="ask-bar" ${attrs}><label class="sr" for="chg">${placeholder}</label><textarea id="chg" rows="1" placeholder="${placeholder}">${value}</textarea><button class="send press" aria-label="Send" ${value ? '' : 'disabled'}>${I.up}</button></form>`;

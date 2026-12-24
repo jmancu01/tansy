@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { serviceName } from "../../../shared/integrations/describe";
 import {
   integrations,
   integrationsKey,
@@ -12,8 +13,7 @@ import {
 import { ServiceIcon } from "./ServiceIcon";
 import "./integrations.css";
 
-export const title = (id: string) =>
-  id.replace(/[-_.]+/g, " ").replace(/\b\w/g, (s) => s.toUpperCase());
+export const title = serviceName;
 
 export function useIntegrations() {
   const [all, setAll] = useState<Record<string, Integration>>({});

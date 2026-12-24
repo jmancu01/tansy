@@ -114,14 +114,17 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
       <button type="button" data-ui="button" data-variant="primary" data-icon="copy" data-wide data-setup data-copy="${esc(setupCommand(agent, installer))}">Copy agent setup</button>
       <p class="muted">The first click also downloads <code>${installer.name}</code>, the small installer ${app} will run.</p>
       ${waiting(`Waiting for ${app}…`)}
-      <details data-ui="accordion"><summary>Set up without an agent</summary><div class="manual">
+      <button type="button" data-ui="button" data-variant="ghost" data-open="#manual">Set up without an agent</button>
+      <dialog data-ui="dialog" id="manual" aria-labelledby="manual-title"><div class="manual">
+        <h2 id="manual-title">Manual setup</h2>
         <p>Copy this and run it in ${terminal}. It uses the same installer, downloaded on the first click.</p>
         <div data-ui="row">
           <pre data-ui="code" id="prompt" class="prompt" data-grow>${esc(installer.command)}</pre>
           <button type="button" data-ui="button" data-icon="copy" data-square aria-label="Copy install command" data-setup data-copy="#prompt"></button>
         </div>
         ${noAgent || windows ? '' : `<p>You need the ${tool} first.</p>`}
-      </div></details>`);
+        <button type="button" data-ui="button" data-close>Done</button>
+      </div></dialog>`);
     waitForConnector(signal);
   }
 }

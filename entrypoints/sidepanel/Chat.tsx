@@ -89,20 +89,21 @@ function Running({
   );
 }
 
-function AppSwitch({ app }: { app: CatalogApp }) {
+function AppPower({ app }: { app: CatalogApp }) {
   const { running, run, stop } = useLibrary();
   const key = appKey(app);
   const on = !!running[key];
+  const label = on ? "Pause" : "Start";
   return (
     <button
       type="button"
-      className="sw"
-      role="switch"
-      aria-checked={on}
-      aria-label={app.name}
-      title={on ? "Turn off" : "Turn on"}
+      data-ui="button"
+      data-size="small"
+      aria-label={label + " " + app.name}
       onClick={() => void (on ? stop(key) : run(key))}
-    />
+    >
+      {label}
+    </button>
   );
 }
 
@@ -165,7 +166,7 @@ function Trail({
   live: boolean;
   account: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const activity = useRef<HTMLDialogElement>(null);
   const view = (part: ToolPart) => {
     const name = toolName(part);
     const used = connectorStep(name, account);
@@ -199,12 +200,12 @@ function Trail({
         )
         .join(", ");
   return (
-    <div className="trail" data-open={open || undefined}>
+    <div className="trail">
       <button
         type="button"
         className="step"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        aria-haspopup="dialog"
+        onClick={() => activity.current?.showModal()}
       >
         {[...logos].map(([name, logo]) => (
           <Logo key={name} name={name} src={logo} />
@@ -212,32 +213,36 @@ function Trail({
         <span className={live ? "shine" : undefined}>{label}</span>
         <Icon html={I.right} />
       </button>
-      <div className={open ? "fold open" : "fold"}>
-        <div>
-          <ol>
-            {parts.map((part, i) => {
-              const { name, used, label } = view(part);
-              return (
-                <li key={i}>
-                  <i>
-                    {used ? (
-                      <Logo name={used.name} src={used.logo} />
-                    ) : (
-                      <Icon html={stepOf(name).icon} />
-                    )}
-                  </i>
-                  <div>
-                    {label}
-                    {part.detail && name !== "screenshot" && (
-                      <small>{part.detail}</small>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
+      <dialog ref={activity} aria-label="Activity">
+        <div className="app-line">
+          <h2 className="grow">Activity</h2>
+          <button type="button" className="ib" aria-label="Close activity" onClick={() => activity.current?.close()}>
+            <Icon html={I.x} />
+          </button>
         </div>
-      </div>
+        <ol>
+          {parts.map((part, i) => {
+            const { name, used, label } = view(part);
+            return (
+              <li key={i}>
+                <i>
+                  {used ? (
+                    <Logo name={used.name} src={used.logo} />
+                  ) : (
+                    <Icon html={stepOf(name).icon} />
+                  )}
+                </i>
+                <div>
+                  {label}
+                  {part.detail && name !== "screenshot" && (
+                    <small>{part.detail}</small>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </dialog>
     </div>
   );
 }
@@ -505,6 +510,7 @@ export function ChatView({
   newChat: () => void;
 }) {
   const { provider, error, running } = state;
+  const { run } = useLibrary();
   const status =
     options.chatConnection === "ready" ? state.status : "connecting";
   const chat = state.chats.find((c) => c.id === state.active);
@@ -1108,17 +1114,17 @@ export function ChatView({
   const escape = (e: ReactKeyboardEvent) => {
     if (e.key === "Escape") setDetails(false);
   };
-  // The app this chat edits: its name opens the controls below the header.
+  // Keep the editor mounted while viewing app settings so drafts survive navigation.
   const appButton = app && (
     <button
       type="button"
       className="scope"
-      aria-expanded={details}
-      aria-label={switching ? app.name + " settings" : undefined}
+      aria-label={details ? "Back to chat" : app.name + " settings"}
       title={[title, app.name, appState].filter(Boolean).join(" · ")}
       onClick={() => setDetails(!details)}
       onKeyDown={escape}
     >
+      {details && <Icon html={I.left} />}
       {switching ? (
         <Icon html={I.tool} />
       ) : (
@@ -1127,7 +1133,7 @@ export function ChatView({
           <small>{title ? `${app.name} · ${appState}` : appState}</small>
         </span>
       )}
-      <Icon html={I.down} />
+      {!details && !switching && <Icon html={I.gear} />}
     </button>
   );
   return (
@@ -1157,6 +1163,16 @@ export function ChatView({
         }
       >
         {switching && appButton}
+        {app?.surface === "panel" && (
+          <button
+            type="button"
+            data-ui="button"
+            data-size="small"
+            onClick={() => void run(appKey(app))}
+          >
+            Open app
+          </button>
+        )}
         {/* Shown on hover or focus, and always while the app is paused. */}
         {app && (
           <span
@@ -1166,7 +1182,7 @@ export function ChatView({
             }
           >
             <AppUndo app={app} busy={busy} />
-            {app.surface !== "panel" && <AppSwitch app={app} />}
+            {app.surface !== "panel" && <AppPower app={app} />}
           </span>
         )}
         {(filled || app) && (
@@ -1261,7 +1277,7 @@ export function ChatView({
           {appPanel}
         </div>
       )}
-      <main id="view">
+      <main id="view" hidden={!!app && details}>
         {!scripts && <ScriptsBanner />}
         <div className="chat">
           {filled ? (
@@ -1270,10 +1286,6 @@ export function ChatView({
                 className="log"
                 data-ui="thread"
                 ref={log}
-                onClickCapture={(e) => {
-                  if ((e.target as Element).closest("[aria-expanded], summary"))
-                    follow.current = false;
-                }}
                 onScroll={(e) => {
                   const m = e.currentTarget;
                   follow.current =
@@ -1491,11 +1503,13 @@ export function ChatView({
             </div>
           ) : (
             <div className="empty">
-              <h1 className="greet">
-                <span>
-                  {app ? "Edit " + app.name : "What are we shipping?"}
-                </span>
-              </h1>
+              {app?.surface !== "panel" && (
+                <h1 className="greet">
+                  <span>
+                    {app ? "Edit " + app.name : "What are we shipping?"}
+                  </span>
+                </h1>
+              )}
               {alerts}
               {composer}
               {page && !app && (

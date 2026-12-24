@@ -40,6 +40,6 @@ body{margin:0;height:100vh;overflow:hidden;display:flex;flex-direction:column;ba
 
 #viewer{position:fixed;inset:0;z-index:1;background:var(--surface);display:flex;flex-direction:column}
 #stage{flex:1;display:flex}#stage iframe{flex:1;border:0;width:100%}
-#approveList li{padding:10px 0;border-top:1px solid var(--line)}
+
 .ui dialog #approveName{overflow-wrap:anywhere}
 #code pre{max-height:64vh;overflow:auto;margin:0}

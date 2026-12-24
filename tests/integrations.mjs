@@ -28,6 +28,7 @@ globalThis.fetch=async(url,init)=>{
  return Response.json(init.body?JSON.parse(init.body):[]);
 };`,
 );
+const width = Number(process.env.INTEGRATION_WIDTH) || 360;
 let chrome;
 try {
   chrome = await launch(path.resolve("build/chrome"), {
@@ -43,19 +44,19 @@ try {
   );
   await chrome.cdp(
     "Emulation.setDeviceMetricsOverride",
-    { width: 360, height: 780, deviceScaleFactor: 1, mobile: false },
+    { width, height: 780, deviceScaleFactor: 1, mobile: false },
     panel.sessionId,
   );
-  const shot = (name) =>
+  const shot = (name, page = panel) =>
     process.env.INTEGRATION_SHOT &&
-    panel.shot(process.env.INTEGRATION_SHOT + name + ".png");
-  const click = async (selector) => {
+    page.shot(process.env.INTEGRATION_SHOT + name + ".png");
+  const click = async (selector, page = panel) => {
     const node = "document.querySelector(" + JSON.stringify(selector) + ")";
-    await panel.until("!!" + node);
-    await panel.ev(node + ".click()");
+    await page.until("!!" + node);
+    await page.ev(node + ".click()");
   };
-  const fill = (selector, value, event = "input") =>
-    panel.ev(`(()=>{
+  const fill = (selector, value, event = "input", page = panel) =>
+    page.ev(`(()=>{
     const el=document.querySelector(${JSON.stringify(selector)});
     Object.getOwnPropertyDescriptor(el.constructor.prototype,"value").set.call(el,${JSON.stringify(value)});
     el.dispatchEvent(new Event(${JSON.stringify(event)},{bubbles:true}));
@@ -116,6 +117,16 @@ try {
       " POST /search finds entries.",
     "https://directory.example/about": "A directory of businesses.",
     // An API that publishes its own sign-in.
+    "https://members.example/": "<p>Welcome to Members</p>",
+    [members + "/openapi.json"]: JSON.stringify({
+      openapi: "3.0.0",
+      info: { title: "Members" },
+      components: {
+        securitySchemes: { token: { type: "http", scheme: "bearer" } },
+      },
+      security: [{ token: [] }],
+      paths: { "/v1/members": { get: {} } },
+    }),
     [members + "/.well-known/oauth-protected-resource"]: JSON.stringify({
       resource: members + "/mcp",
       authorization_servers: [login],
@@ -175,7 +186,10 @@ try {
     await panel.ev(`!!document.querySelector('.api-settings [name=token]')`),
     false,
   );
+  await click(".api-settings form > button.alternate");
+  await panel.until('!!document.querySelector(".api-settings dialog[open] textarea")');
   await shot(".review");
+  await click(".api-settings dialog button");
   await click(".api-settings form > button:last-of-type");
   await panel.until(
     `document.querySelector(".proposal > small")?.textContent==="Connected" || document.querySelector('.api-settings [role=alert]')?.textContent`,
@@ -258,6 +272,15 @@ try {
       `chrome.tabs.query({}).then(tabs=>!tabs.some(t=>t.id===${id}))`,
     );
   const first = await signInTab();
+  assert.ok(
+    await panel.ev(`(() => {
+      const status = document.querySelector('.api-settings [role="status"]');
+      return status.textContent.includes("Sign in") &&
+        status.scrollHeight <= status.clientHeight &&
+        status.scrollWidth <= status.clientWidth;
+    })()`),
+    "The entire sign-in message fits in the narrow panel",
+  );
   const asked = Object.fromEntries(new URL(first.url).searchParams);
   assert.equal(first.url.split("?")[0], login + "/authorize");
   assert.match(asked.redirect_uri, /^http:\/\/127\.0\.0\.1:\d+\/callback$/);
@@ -303,6 +326,35 @@ try {
   await click('#recents button[title="Settings"]');
   await click(".integrations-list > button.item");
   await panel.until(`document.querySelector("#integration-url")?.value===""`);
+  // The marketing site has no documentation. Its API publishes OpenAPI and
+  // OAuth, so entering just the website should take us to the same sign-in.
+  await fill("#integration-url", "members.example");
+  await click(".api-settings form > button");
+  await panel.until(
+    `document.querySelector(".api-settings form select")?.value==="oauth"`,
+  );
+  assert.deepEqual(
+    await panel.ev(`[document.querySelectorAll(".api-settings label input")[1].value,
+      document.querySelector(".api-settings .action-list li").textContent,
+      !!document.querySelector(".api-settings [name=token]")]`),
+    [members, "GET /v1/members", false],
+  );
+  await fill(".api-settings form select", "bearer", "change");
+  await fill(".api-settings form select", "oauth", "change");
+  const manual = await signInTab();
+  assert.equal(
+    new URL(manual.url).searchParams.get("resource"),
+    members + "/mcp",
+  );
+  await panel.ev(`chrome.tabs.remove(${manual.id})`);
+  await alert("The sign-in tab was closed.");
+  await fill(".api-settings form select", "bearer", "change");
+  await fill(".api-settings label + label input", "https://other.example");
+  await panel.until(
+    "!document.querySelector('.api-settings option[value=\"oauth\"]')",
+  );
+  await click(".api-settings .service button");
+  await panel.until('!!document.querySelector("#integration-url")');
   await fill("#integration-url", "directory.example/docs");
   await click(".api-settings form > button");
   await panel.until(
@@ -320,9 +372,27 @@ try {
   await panel.until('!!document.querySelector("#msg")');
 
   // Unit tests cover looking actions up with a model. Here the library is given.
+  const entry = create.input.properties.body;
+  const importEntries = {
+    ...create,
+    id: "post.entries.import",
+    path: "/entries/import",
+    input: {
+      ...create.input,
+      properties: {
+        body: {
+          type: "object",
+          properties: { entries: { type: "array", items: entry } },
+          required: ["entries"],
+          additionalProperties: false,
+        },
+      },
+    },
+  };
   saved.integrations.directory.operations = {
     [list.id]: list,
     [create.id]: create,
+    [importEntries.id]: importEntries,
   };
   await panel.ev(`chrome.storage.local.set(${JSON.stringify(saved)})`);
   const app = (capabilities) =>
@@ -335,6 +405,8 @@ for (let i = 0; i < 2; i++) try {
   await api.call("post.entries", { body: { name: "Example", website: "https://example.org" } });
   await tk.log("info", "Saved");
 } catch (e) { await tk.log("error", e.message); }
+const entries = ["Example", "Sample"].map(name => ({ name, website: "https://example.org" }));
+await api.call("post.entries.import", { body: { entries } }).catch(e => tk.log("error", "Import " + e.message));
 </script>`;
   const save = (capabilities) =>
     panel.ev(
@@ -345,24 +417,38 @@ for (let i = 0; i < 2; i++) try {
   const stored = await save([
     "api:directory:get.entries",
     "api:directory:post.entries",
+    "api:directory:post.entries.import",
   ]);
   assert.ok(stored.ok, stored.error);
 
   // Running the app asks once for its actions. The read then needs no prompt.
   await click('#recents button[title="Apps"]');
   await click('[data-run="t-directory"]');
-  await panel.until(`document.querySelectorAll("#approveList li").length===2`);
-  assert.deepEqual(
-    await panel.ev(
-      `Array.from(document.querySelectorAll("#approveList li"),n=>n.textContent)`,
-    ),
-    ["Use directory: get entries", "Use directory: post entries"],
+  await panel.until('!!document.querySelector("#approve[open]")');
+  assert.equal(
+    await panel.ev('document.querySelector("#approveDescription").textContent'),
+    "Read Directory data and ask before each change.",
   );
   await shot(".approve");
   await click('#approve button[value="yes"]');
   await logged("Listed 0");
 
   // Every write waits for the user. The first is cancelled, the second allowed.
+  // A request without a list of records is shown as it is.
+  const consent = (code) =>
+    panel.ev(`(()=>{const d=document.querySelector(".api-consent[open]"), text=s=>d.querySelector(s)?.textContent; return ${code}})()`);
+  await panel.until('!!document.querySelector(".api-consent[open]")');
+  assert.deepEqual(
+    await consent(`[text("h2"), text("p"), text("pre"), !!d.querySelector("ul, .view"), ...Array.from(d.querySelectorAll("button"), b => b.textContent)]`),
+    [
+      "Send entries",
+      "Directory demo wants to change data on directory.example.",
+      'POST /entries\n{\n  "body": {\n    "name": "Example",\n    "website": "https://example.org"\n  }\n}',
+      false,
+      "Cancel",
+      "Send",
+    ],
+  );
   await click(".api-consent[open] button");
   await logged("declined");
   assert.equal(fs.readFileSync(log, "utf8"), "GET \n");
@@ -373,8 +459,170 @@ for (let i = 0; i < 2; i++) try {
     "GET ",
     'POST {"name":"Example","website":"https://example.org"}',
   ]);
+  // A list of records is shown as readable rows. The full request opens in
+  // their place, with a way back.
+  await panel.until('!!document.querySelector(".api-consent[open] ul")');
+  const rows = `[text("h2"), text("p"), Array.from(d.querySelectorAll("li"), li => li.innerText), d.querySelector("ul").hidden, d.querySelector("pre").hidden, text(".view")]`;
+  const summary = [
+    "Send entries import",
+    "Directory demo sends 2 records to directory.example.",
+    ["Example\nhttps://example.org", "Sample\nhttps://example.org"],
+  ];
+  assert.deepEqual(await consent(rows), [...summary, false, true, "View request"]);
+  await shot(".rows");
+  await click(".api-consent[open] .view");
+  assert.deepEqual((await consent(rows)).slice(3), [true, false, "Back"]);
+  assert.match(await consent(`text("pre")`), /^POST \/entries\/import\n[^]*"Sample"/);
+  await click(".api-consent[open] .view");
+  assert.deepEqual(await consent(rows), [...summary, false, true, "View request"]);
+  await click(".api-consent[open] .two-btn button");
+  await logged("Import Request declined.");
+  assert.equal(fs.readFileSync(log, "utf8").trim().split("\n").length, 2);
   console.log(
-    "An agent proposed an integration, the user connected it, started a sign-in for another, approved its actions once, read without a prompt, declined one write and confirmed another.",
+    "An agent proposed an integration, the user connected it, started a sign-in for another, approved its actions once, read without a prompt, declined one write, confirmed another and reviewed a list as rows and as the full request.",
+  );
+
+  // Install a packaged app that names the integration it needs. Apps leads
+  // into the same setup as Settings. A public spec can omit servers, in which
+  // case the pinned origin of the document is the API address.
+  const setup = await chrome.open(
+    "chrome-extension://" + chrome.extensionId + "/sidepanel.html",
+  );
+  await chrome.cdp(
+    "Emulation.setDeviceMetricsOverride",
+    { width, height: 780, deviceScaleFactor: 1, mobile: false },
+    setup.sessionId,
+  );
+  const origin = "https://api.liftygtm.com";
+  // Most actions accept the workspace, so the setup offers it once.
+  const workspace = {
+    parameters: [
+      { name: "x-lifty-workspace", in: "header", schema: { type: "string" } },
+    ],
+  };
+  const spec = {
+    openapi: "3.0.0",
+    security: [{ bearer: [] }],
+    components: {
+      securitySchemes: { bearer: { type: "http", scheme: "bearer" } },
+    },
+    paths: {
+      "/v1/me/workspaces": {
+        get: {
+          operationId: "listMemberWorkspaces",
+          parameters: [
+            {
+              name: "x-contract",
+              in: "header",
+              required: true,
+              schema: { enum: ["example-v1"] },
+            },
+          ],
+        },
+      },
+      "/v1/workspace/segments": { ...workspace, get: {} },
+      "/v1/workspace/companies": {
+        ...workspace,
+        get: {
+          operationId: "companies_list",
+          parameters: [{ name: "segment_id", in: "query" }],
+        },
+      },
+      "/v1/workspace/companies/import": {
+        ...workspace,
+        post: { operationId: "companies_import", summary: "Import companies" },
+      },
+    },
+  };
+  await setup.ev(serve);
+  // Replace only this panel's outbound discovery and connector. No real
+  // browser account, credential store or API is involved in this sign-in.
+  await setup.ev(`(()=>{
+    const real=globalThis.fetch, api=${JSON.stringify(origin)};
+    globalThis.fetch=(url,init)=>url===api+"/openapi.json"
+      ? Promise.resolve(Response.json(${JSON.stringify(spec)}))
+      : real(String(url).replace(api,${JSON.stringify(members)}),init);
+    let cancel=true;
+    chrome.runtime.connectNative=()=>{
+      let send;
+      return {onDisconnect:{addListener(){}},onMessage:{addListener(f){send=f}},
+        disconnect(){}, postMessage(m){
+          if(m.action!=="connect" || m.service.auth!=="oauth") throw Error();
+          send(cancel ? {type:"error",message:"ACCESS_DENIED"} : {type:"result"});
+          cancel=false;
+        }};
+    };
+  })()`);
+  const press = (selector) => click(selector, setup);
+  await press('#recents button[title="Apps"]');
+  await press('[data-template="lifty.html"]');
+  const option = '.api-settings input[placeholder="Optional"]';
+  await setup.until(`!!document.querySelector(${JSON.stringify(option)})`);
+  // The app refers to the integration by name, so the name is fixed.
+  assert.deepEqual(
+    await setup.ev(`[
+      document.querySelector("h1").textContent,
+      ...Array.from(document.querySelectorAll(".api-settings form > label"), l => [l.firstChild.textContent, l.querySelector("input, select").value, l.querySelector("input, select").disabled])
+    ]`),
+    [
+      "Add integration",
+      ["Name", "lifty", true],
+      ["API address", origin, true],
+      ["Authentication", "oauth", false],
+      ["Lifty workspace", "", false],
+    ],
+  );
+  await fill(option, "sample-team", "input", setup);
+  await shot(".template-setup", setup);
+  const state = () =>
+    setup.ev(`chrome.storage.local.get(["integrations","appCatalog"]).then(s=>({
+    headers:s.integrations?.lifty?.headers,
+    apps:s.appCatalog.apps.filter(a=>a.id==="template:lifty.html").map(a=>a.version)
+  }))`);
+  const connect = ".api-settings form > button:not([type])";
+  await press(connect);
+  await setup.until('!!document.querySelector(".api-settings [role=alert]")');
+  assert.deepEqual(await state(), { apps: [] });
+  // Once connected, the app is saved and asks to run. One sentence covers the
+  // integration, and nothing in the dialog opens or switches.
+  const approval = async () => {
+    await setup.until('!!document.querySelector("#approve[open]")');
+    assert.deepEqual(
+      await setup.ev(`[
+        !!document.querySelector(".app-panel, #msg, #approve details, #approve [role=switch], #approve ul, #approve pre"),
+        document.querySelectorAll("#approve .access-art > span").length,
+        document.querySelector("#approve h2").textContent,
+        ...Array.from(document.querySelectorAll("#approve p, #approve button"), el => el.textContent)
+      ]`),
+      [
+        false,
+        2,
+        "Allow Lifty · Maps leads to run?",
+        "Run code inside any open page. Read Lifty data and ask before each change.",
+        "Cancel",
+        "Allow access",
+      ],
+    );
+    await shot(".template-approve", setup);
+    await press('#approve button[value="no"]');
+    await setup.until(
+      '!!document.querySelector("#library") && !document.querySelector("#approve")',
+    );
+  };
+  await press(connect);
+  await approval();
+  const installed = {
+    headers: { "x-contract": "example-v1", "x-lifty-workspace": "sample-team" },
+    apps: [1],
+  };
+  assert.deepEqual(await state(), installed);
+  await setup.ev("location.reload()");
+  await press('#recents button[title="Apps"]');
+  await press('[data-run="template:lifty.html"] b');
+  await approval();
+  assert.deepEqual(await state(), installed);
+  console.log(
+    "A template led into the integration setup. Cancelling the sign-in saved nothing. Retrying saved the connection and one app across a panel reload.",
   );
 } finally {
   await chrome?.close();

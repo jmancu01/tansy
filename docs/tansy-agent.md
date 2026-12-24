@@ -33,8 +33,8 @@ After code changes, run `pnpm run setup` again and reload Tansy on the extension
 - **Check a feature.** Open a matching page and choose Check now in the site app. Local checks also run on page loads and throttled DOM changes without contacting a model. A missing target is unverified. A missing view is outside the scope of the check. Existing apps can gain checks through a chat edit.
 - **Repair a site app.** After three consistent failures, Yes tries once, No dismisses that problem for this edit, and Always for this app remembers consent. Change AI repairs to Ask me or Manual only at any time. While the agent is replying, the chat waits to ask until the reply finishes. With Ask me, a chat about the app offers Fix it instead, which hands the failure to that chat's agent: it keeps the check and fixes the code, or updates or removes the check when your request changed that behavior. With the panel open on the matching tab and a connected, idle native agent, a repair shares the current app code, feature descriptions and check results with the selected model. It runs without connectors or command tools and reloads the tab. The previous version remains available through Undo. Automatic attempts are limited to one per hour per app. A failed attempt requires a manual retry.
 - **Remove a feature.** Open a matching page with the app enabled. Choose Remove with AI in Apps or describe the change in chat. The agent edits the current code, preserves the other features and supplies a check for the reloaded page. A failed check leaves both saved versions intact. Existing apps gain feature labels on their next code edit.
-- **Apps.** In the menu at the top left. Find saved apps and templates here. Use the switch for page and background apps or **Open** for panel apps. Styles change immediately in open tabs. Script changes apply when the page reloads.
-- **An app's chats.** Open an app to see the chats that built it, continue one, or start **New chat about this app** to change it. The agent reads the app's code and updates it in place. **Code** shows the saved CSS and JavaScript or the complete HTML file.
+- **Apps.** Find saved apps and templates in the menu at the top left. Choose **Start** or **Pause** for page and background apps. Select a panel app to open it. Styles change immediately in open tabs. Script changes apply when the page reloads.
+- **An app's chats.** Choose **… → Edit in chat** to change an app. Select the gear by the app name to revisit previous chats. **View code** shows the saved CSS and JavaScript or the complete HTML file.
 - **Chat history**, in the same menu, reopens any chat with the CLI that created it. Switching CLIs starts a new chat.
 
 ## How it works
@@ -68,7 +68,7 @@ pnpm test:browser
 TANSY_CHROME=1 pnpm test:browser
 ```
 
-The browser test loads the extension in a temporary Chromium profile, turns on user scripts, and uses test CLIs that call the real MCP server. It covers screenshots, JavaScript in both worlds, syntax errors, saving and verifying an app, listing controls, inspecting, observing a flow and verifying a replica, the picker, app switches and chats, a restart without the bridge, and Codex.
+The browser test loads the extension in a temporary Chromium profile, turns on user scripts, and uses test CLIs that call the real MCP server. It covers screenshots, JavaScript in both worlds, syntax errors, saving and verifying an app, listing controls, inspecting, observing a flow and verifying a replica, the picker, starting and pausing apps, chats, a restart without the bridge, and Codex.
 
 To check the installed CLIs against loopback API fixtures with isolated configuration, set the corresponding environment variables.
 

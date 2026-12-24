@@ -199,10 +199,10 @@ try {
   await consent.waitFor();
   assert.match(
     await consent.textContent(),
-    /Your agent wants to change data on api\.portal\.example\.POST \/v1\/leads/,
+    /^Send leadsYour agent wants to change data on api\.portal\.example\.POST \/v1\/leads/,
   );
   await shot(".write");
-  await consent.getByRole("button", { name: "Allow once" }).click();
+  await consent.getByRole("button", { name: "Send" }).click();
   await panel.getByText("The portal integration works.").waitFor();
   await done();
   assert.deepEqual(calls, [

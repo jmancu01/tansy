@@ -5,7 +5,12 @@ export type Imported = {
   service: Partial<Service>;
   operations: Operation[];
   skipped: number;
+  // Optional headers most actions accept, such as an account or a workspace.
+  options: string[];
 };
+
+const constants = (headers: Record<string, string>) =>
+  checkService({ id: "x", origin: "https://x.example", auth: "none", headers });
 
 const object = (v: unknown): Schema => (record(v) ? v : {});
 const jsonBody = (v: unknown) =>
@@ -88,6 +93,7 @@ export function openApi(doc: Schema): Imported {
   const operations: Operation[] = [];
   const routes = new Set<string>();
   const ids = new Set<string>();
+  const offered = new Map<string, number>();
   let skipped = 0;
   for (const [route, item] of Object.entries(object(doc.paths))) {
     const resource = object(item);
@@ -131,12 +137,7 @@ export function openApi(doc: Schema): Imported {
             throw Error();
           fixed[name] = value;
         }
-        checkService({
-          id: "x",
-          origin: "https://x.example",
-          auth: "none",
-          headers: fixed,
-        });
+        constants(fixed);
         if ("requestBody" in op) {
           properties.body = project(jsonBody(op.requestBody), true);
           if (object(op.requestBody).required === true) required.push("body");
@@ -149,8 +150,13 @@ export function openApi(doc: Schema): Imported {
           /^[a-zA-Z_][\w.-]*$/.test(op.operationId)
             ? op.operationId
             : routeId(method, path);
+        const summary =
+          typeof op.summary === "string"
+            ? op.summary.replace(/\s+/g, " ").trim()
+            : "";
         const operation = {
           id,
+          ...(summary && summary.length <= 80 ? { title: summary } : {}),
           method,
           path,
           effect:
@@ -173,6 +179,12 @@ export function openApi(doc: Schema): Imported {
         routes.add(routeKey(operation));
         operations.push(operation);
         Object.assign(headers, fixed);
+        const optional = params
+          .filter((p) => p.in === "header" && p.required !== true)
+          .filter((p) => object(p.schema).type === "string")
+          .map((p) => String(p.name).toLowerCase());
+        for (const name of new Set(optional))
+          offered.set(name, (offered.get(name) ?? 0) + 1);
         auth.add(
           authentication(
             doc,
@@ -197,5 +209,16 @@ export function openApi(doc: Schema): Imported {
     },
     operations,
     skipped,
+    // A header on a few calls belongs to those requests, not to the connection.
+    options: [...offered.keys()].filter((name) => {
+      if (offered.get(name)! * 2 <= operations.length || name in headers)
+        return false;
+      try {
+        constants({ [name]: "x" });
+        return true;
+      } catch {
+        return false;
+      }
+    }),
   };
 }

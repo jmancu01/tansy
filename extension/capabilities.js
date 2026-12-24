@@ -29,14 +29,12 @@ export const CAPABILITIES = {
 };
 
 // An approved integration action is a capability too: "api:<integration>:<operation>".
-// Running an app asks for it once, like any other capability.
+// Running an app asks for it once, like any other capability. What the user reads
+// about it comes from the integration: shared/integrations/describe.ts.
 const ACTION = /^api:([a-zA-Z_][\w.-]*):([a-zA-Z_][\w.-]*)$/;
 export const actionCapability = (integration, operation) => `api:${integration}:${operation}`;
 export const isCapability = name => Object.hasOwn(CAPABILITIES, name) || ACTION.test(name);
-export function describeCapability(name) {
-  const [, integration, operation] = ACTION.exec(name) || [];
-  return integration ? `Use ${integration}: ${operation.replace(/[._-]+/g, ' ')}` : CAPABILITIES[name];
-}
+export const describeCapability = name => CAPABILITIES[name];
 
 export const EVENTS = [
   'tabs.onCreated', 'tabs.onUpdated', 'tabs.onActivated', 'tabs.onRemoved', 'windows.onFocusChanged',

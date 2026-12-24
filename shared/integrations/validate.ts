@@ -123,9 +123,14 @@ export const routeKey = (op: Pick<Operation, "method" | "path">) =>
 
 export function checkOperation(value: unknown): asserts value is Operation {
   check(record(value), "Invalid operation");
-  fields(value, ["id", "method", "path", "effect", "input", "output"]);
-  const { id, method, path, effect, input, output } = value;
+  fields(value, ["id", "title", "method", "path", "effect", "input", "output"]);
+  const { id, title, method, path, effect, input, output } = value;
   checkName(id);
+  check(
+    title === undefined ||
+      (typeof title === "string" && /^\S(?:.{0,78}\S)?$/.test(title)),
+    "Invalid title",
+  );
   check(
     typeof method === "string" &&
       ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method),

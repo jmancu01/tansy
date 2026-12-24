@@ -1,0 +1,240 @@
+<!-- tansy {"name":"Lifty · Maps leads","description":"Add businesses from Google Maps to a Lifty segment.","art":"<path d=\"M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z\"/><circle cx=\"12\" cy=\"10\" r=\"3\"/>","surface":"panel","capabilities":["pages","api:lifty:listMemberWorkspaces","api:lifty:get.v1.workspace.segments","api:lifty:companies_list","api:lifty:companies_import"],"connect":{"lifty":"https://api.liftygtm.com/openapi.json"}} -->
+<style>
+#leads { max-width: 470px; margin: auto; overflow-wrap: anywhere }
+#connection { font-size: var(--t-m) }
+#check { color: var(--ink-2) }
+@media (max-width: 360px) {
+  #check { padding: var(--s2) }
+  #check svg { display: none }
+}
+#hint { text-align: center; padding: var(--s2) var(--s2) 0 }
+#hint svg { width: 86px; height: 68px; margin: 0 auto var(--s4); color: var(--ok) }
+#hint h2 { font-size: 21px; letter-spacing: -.03em }
+#hint p { margin: var(--s2) auto 0; max-width: 35ch; color: var(--ink-2); line-height: 1.55 }
+#destination { gap: var(--s4) }
+#leads .entry { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) 0 0 }
+#leads .entry div { flex: 1; min-width: 0 }
+#leads .entry small { display: block; margin-top: var(--s1) }
+#privacy { text-align: center; margin-top: calc(-1 * var(--s2)) }
+#recent { border-top: 1px solid var(--line); padding-top: var(--s4); margin-top: var(--s2) }
+#recent h2 { font-size: var(--t-m); color: var(--ink-2); letter-spacing: 0 }
+#recent .entry b { font-weight: 500; font-size: 14px }
+</style>
+<div id="leads" data-ui="stack" data-gap="large">
+  <div data-ui="row">
+    <p id="connection" data-ui="status" data-grow role="status">Checking Lifty…</p>
+    <button id="check" data-ui="button" data-size="small" data-variant="ghost" data-icon="refresh">Test connection</button>
+  </div>
+  <div id="notice" data-ui="note" role="status" hidden></div>
+  <section id="destination" data-ui="stack" hidden>
+    <div id="hint">
+      <svg viewBox="0 0 86 68" aria-hidden="true">
+        <path d="M3 22 29 15 56 22 83 15V56L56 63 29 56 3 63Z" fill="currentColor" opacity=".12"/>
+        <path d="M3 45 17 41 29 45 56 37 83 47M16 19 17 41 24 57M62 21 61 39 74 58" stroke="var(--surface)" stroke-width="4" fill="none"/>
+        <path d="M29 16V56M56 23V63" stroke="currentColor" opacity=".22" stroke-dasharray="3 3"/>
+        <ellipse cx="43" cy="48" rx="9" ry="3" fill="currentColor" opacity=".2"/>
+        <path d="M61 21c0 11-18 27-18 27S25 32 25 21a18 18 0 0 1 36 0" fill="currentColor" stroke="var(--surface)" stroke-width="2"/>
+        <circle cx="43" cy="21" r="6.5" fill="var(--surface)"/>
+      </svg>
+      <h2>Choose a place on Google Maps</h2>
+      <p>Open a business listing next to this panel, then add it. Lifty finds the people who work there.</p>
+    </div>
+    <div id="chosen" hidden>
+      <h2 id="count">Selected places</h2>
+      <div id="selection"></div>
+    </div>
+    <button data-ui="button" data-wide data-size="large" id="add">Add place from Maps</button>
+    <div id="target" data-ui="field" hidden>
+      <label for="segment">Save to Lifty segment</label>
+      <select id="segment"></select>
+    </div>
+    <button data-ui="button" data-variant="primary" data-size="large" data-wide id="next" hidden>Save in Lifty</button>
+    <small id="privacy">People Lifty finds follow the segment's outreach.</small>
+  </section>
+  <section id="recent" hidden>
+    <h2>Recent companies in this segment</h2>
+    <div id="history"></div>
+  </section>
+</div>
+<script>
+const $ = id => root.querySelector('#' + id);
+const api = tk.integration('lifty');
+// The segment's company list: what Lifty did with each company and why it may be waiting.
+const listed = segment => api.call('companies_list', { query: { segment_id: segment } });
+const requireState = (ok, message) => { if (!ok) throw Error(message); };
+let workspace, key, contacts = [], busy = false;
+const notice = (message = '', tone = 'ok') => {
+  $('notice').textContent = message;
+  $('notice').hidden = !message;
+  $('notice').dataset.tone = tone;
+};
+const errors = {
+  AUTH_EXPIRED: 'Sign in again from Settings → Integrations → Lifty.',
+  ACCESS_DENIED: 'Check that your Lifty account has access to this workspace.',
+  PROVIDER_FAILURE: 'Lifty could not complete the request. Check the workspace slug and your account access in Settings.',
+  WRITE_UNKNOWN: 'No receipt from Lifty. Save again: a company already on the list is not added twice.',
+  OFFLINE: 'Check your connection and try again.'
+};
+async function act(task) {
+  if (busy) return;
+  busy = true;
+  notice();
+  $('leads').setAttribute('inert', '');
+  try { await task(); }
+  catch (e) { notice(errors[e.message] || e.message, 'danger'); }
+  finally { busy = false; $('leads').removeAttribute('inert'); draw(); }
+}
+function entry(parent, name, detail) {
+  const row = document.createElement('div'), body = document.createElement('div');
+  const title = document.createElement('b'), small = document.createElement('small');
+  row.className = 'entry';
+  title.textContent = name;
+  small.textContent = detail;
+  body.append(title, small);
+  row.append(body);
+  parent.append(row);
+  return row;
+}
+function draw() {
+  $('selection').replaceChildren();
+  for (const place of contacts) {
+    const remove = document.createElement('button');
+    remove.dataset.ui = 'button';
+    remove.dataset.size = 'small';
+    remove.textContent = 'Remove';
+    remove.onclick = () => act(async () => {
+      contacts = contacts.filter(p => p !== place);
+      await persist();
+    });
+    entry($('selection'), place.name, [place.domain, place.phone].filter(Boolean).join(' · ')).append(remove);
+  }
+  const selected = contacts.length > 0;
+  $('hint').hidden = selected;
+  $('chosen').hidden = $('target').hidden = $('next').hidden = !selected;
+  $('count').textContent = contacts.length === 1 ? '1 place selected' : contacts.length + ' places selected';
+  $('add').dataset.variant = selected ? 'ghost' : 'primary';
+  $('add').textContent = selected ? '+ Add another place' : 'Add place from Maps';
+  $('next').disabled = !$('segment').value;
+}
+const persist = () => tk.store.set(key, { contacts, segment: $('segment').value });
+// A company list needs a segment with a search of its own: Lifty screens each
+// company against the segment's criteria and looks for its personas there.
+async function eligible() {
+  const segments = await api.call('get.v1.workspace.segments');
+  requireState(!workspace || workspace === segments.workspace_ref, 'Workspace changed. Reopen the app.');
+  workspace = segments.workspace_ref;
+  return segments.segments.filter(s => s.acquisition_mode !== 'finite');
+}
+const waiting = {
+  schedule_inactive: 'Weekly research is off in this workspace, so Lifty will not look these companies up yet.',
+  criteria_unavailable: 'This segment\'s criteria are not ready, so Lifty will not look these companies up yet.',
+  no_personas: 'This segment has no personas to search for, so Lifty will not look these companies up yet.',
+  research_limit_reached: 'This week\'s leads are used, so Lifty will look up the pending companies when the week resets.'
+};
+const states = { pending: 'Waiting for Lifty', not_a_fit: 'Not a fit', excluded: 'Excluded' };
+async function history() {
+  const segment = $('segment').value;
+  $('history').replaceChildren();
+  $('recent').hidden = true;
+  if (!segment) return;
+  const data = await listed(segment);
+  requireState(data.workspace_id === workspace && data.segment_id === segment, 'Workspace changed. Reopen the app.');
+  for (const company of data.companies.slice(0, 4)) {
+    const people = company.people === 1 ? '1 person found' : company.people + ' people found';
+    entry($('history'), company.name, company.state === 'done' ? people : states[company.state] || company.state.replaceAll('_', ' '));
+  }
+  $('recent').hidden = !$('history').childElementCount;
+  return data;
+}
+async function refresh() {
+  $('connection').textContent = 'Checking Lifty…';
+  $('connection').dataset.tone = 'warn';
+  $('destination').hidden = $('recent').hidden = true;
+  try {
+    const segments = await eligible();
+    const account = await api.call('listMemberWorkspaces');
+    const current = account.workspaces.find(w => w.workspace_ref === workspace && w.active);
+    requireState(current, 'This account cannot open the selected workspace.');
+    key = 'maps.' + workspace;
+    const saved = await tk.store.get(key, {});
+    contacts = saved.contacts || [];
+    $('connection').textContent = current.slug + ' · Connected';
+    $('connection').dataset.tone = 'ok';
+    $('segment').replaceChildren(new Option('Choose a segment', ''), ...segments.map(s => new Option(s.name, s.segment_id)));
+    $('segment').value = saved.segment || '';
+    $('destination').hidden = !segments.length;
+    if (!segments.length) notice('In Lifty, set up a segment with a search, then test the connection again.', 'warn');
+  } catch (e) {
+    $('connection').textContent = 'Lifty unavailable';
+    $('connection').dataset.tone = 'danger';
+    throw e;
+  }
+  await history();
+}
+const readPlace = () => {
+  if (!/^www\.google\.(com|com\.ar)$/.test(location.hostname) || !location.pathname.startsWith('/maps/place/')) return;
+  return { name: document.querySelector('h1')?.innerText.trim(), url: document.querySelector('a[data-item-id="authority"]')?.href,
+    phone: document.querySelector('[data-item-id^="phone:tel:"]')?.dataset.itemId.slice(10) };
+};
+async function capture() {
+  const place = await tk.page.run('(' + readPlace.toString() + ')()').catch(e => {
+    if (/cannot access|cannot be scripted|extensions gallery/i.test(e.message)) return null;
+    throw e;
+  });
+  requireState(place?.name, 'Open Google Maps in this window, click a business, then try again in the Tansy side panel.');
+  requireState(place.url, 'This listing has no website. Choose a different business in Maps.');
+  const url = new URL(place.url);
+  requireState(/^https?:$/.test(url.protocol) && !url.port && !url.username && !url.password &&
+    /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) && !/(^|\.)(local|internal|localhost|google\.com|instagram\.com|facebook\.com|linktr\.ee)$/.test(url.hostname),
+    'Choose a place with a public company website.');
+  const domain = url.hostname.replace(/^www\./, '');
+  requireState(!contacts.some(c => c.domain === domain), 'This business is already selected.');
+  // Lifty takes a phone it can read as one; anything else is left out.
+  const phone = /^[+(0-9][0-9 ().x#-]{4,39}$/.test(place.phone || '') ? place.phone : '';
+  contacts.push({ name: place.name.slice(0, 500), domain, phone });
+  await persist();
+}
+// Lifty checks every company when it saves and answers with what it did to each.
+const outcomes = { added: 'added', listed: 'already on the list', invalid_domain: 'invalid website',
+  shared_host: 'not a company website', excluded: 'excluded' };
+async function submit() {
+  const segment = $('segment').value;
+  requireState(segment && (await eligible()).some(s => s.segment_id === segment), 'Segment settings changed. Test the connection again.');
+  const companies = contacts.map(c => ({ name: c.name, domain: c.domain, ...(c.phone ? { phone: c.phone } : {}) }));
+  const send = list => api.call('companies_import', { body: { segment_id: segment, companies: list } });
+  let result, phones = true;
+  try {
+    result = await send(companies).catch(e => {
+      // A connection saved before Lifty took phones refuses them. Save the companies without.
+      if (e.message !== 'INVALID_INPUT' || !companies.some(c => c.phone)) throw e;
+      phones = false;
+      return send(companies.map(({ phone, ...company }) => company));
+    });
+  } catch (e) {
+    if (e.message === 'Request declined.') return notice('Cancelled. Nothing was saved.', 'warn');
+    if (e.message === 'PROVIDER_FAILURE') throw Error('Lifty rejected these companies.');
+    throw e;
+  }
+  requireState(result.workspace_id === workspace && result.segment_id === segment && result.companies.length === companies.length,
+    'Check this segment in Lifty before saving again.');
+  const counts = {};
+  for (const company of result.companies) counts[company.status] = (counts[company.status] || 0) + 1;
+  const summary = Object.entries(counts).map(([status, n]) => n + ' ' + (outcomes[status] || status.replaceAll('_', ' '))).join(', ');
+  contacts = [];
+  await persist();
+  await history();
+  const kept = counts.added || counts.listed;
+  notice('Lifty: ' + summary + '.' + (kept && result.waiting_on ? ' ' + (waiting[result.waiting_on] || '') : '') +
+    (phones ? '' : ' Phones were not sent: connect Lifty again in Settings → Integrations to send them.'),
+    kept && phones && !result.waiting_on ? 'ok' : 'warn');
+}
+$('check').onclick = () => act(refresh);
+$('add').onclick = () => act(capture);
+$('segment').onchange = () => act(async () => {
+  await persist();
+  const data = await history();
+  if (data?.waiting_on) notice(waiting[data.waiting_on] || '', 'warn');
+});
+$('next').onclick = () => act(submit);
+await act(refresh);
+</script>

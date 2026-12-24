@@ -41,7 +41,7 @@ export function mountLibrary(view, action, report) {
   const render = () => {
     if (view.isConnected) renderTools(main);
   };
-  // The tools list is updated in place, row by row, so switches slide, rows travel and focus stays put.
+  // The tools list is updated in place, row by row, so rows move without losing focus.
   // Yours come first, then the ready-made ones not added yet. Adding one keeps its row, which moves up.
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const OUT = "cubic-bezier(.19,1,.22,1)",
@@ -85,7 +85,7 @@ export function mountLibrary(view, action, report) {
     const li = document.createElement("li");
     li.dataset.key = key;
     li.innerHTML =
-      '<div class="row"><span class="ico"></span><button type="button" class="t"><b></b><small></small></button><span class="end"></span></div>';
+      '<div class="row"><span class="ico"></span><button type="button" class="t"><span class="copy"><b></b><small></small></span><span class="open-label">Open</span></button><span class="end"></span></div>';
     return li;
   }
   function fillRow(li, t, mine) {
@@ -98,37 +98,39 @@ export function mountLibrary(view, action, report) {
       el.innerHTML = el.html = html;
       return true;
     };
-    const kind = !mine ? "ready" : panel ? "panel" : "switch",
+    const kind = !mine ? "ready" : panel ? "panel" : "action",
       was = li.dataset.kind;
     li.dataset.kind = kind;
     li.classList.toggle("on", on);
     put($$(".ico"), iconOf(t));
     put($$("b"), esc(t.name));
     const main = $$(".t");
-    for (const k of ["template", "detail"]) delete main.dataset[k];
-    main.dataset[mine ? "detail" : "template"] = mine
-      ? t.id
-      : t.file;
-    if (mine) main.setAttribute("aria-label", t.name);
+    for (const k of ["template", "detail", "run"]) delete main.dataset[k];
+    main.dataset[!mine ? "template" : panel ? "run" : "detail"] = mine ? t.id : t.file;
+    if (mine) main.setAttribute("aria-label", panel ? "Open " + t.name : t.name);
     else main.setAttribute("aria-label", `Add ${t.name}. ${t.description}`);
     put(
       $$("small"),
-      mine
-        ? `${panel && on ? "Running · " : ""}${t.needsRepair ? "Needs attention · " : ""}${esc(surfaceText(t))}${t.source === "cli" ? " · from folder" : ""}${t.chats ? " · " + t.chats + (t.chats === 1 ? " chat" : " chats") : ""}`
-        : esc(t.description),
+      !mine || (panel && t.description)
+        ? esc(t.description)
+        : `${t.needsRepair ? "Needs attention · " : ""}${esc(surfaceText(t))}${t.source === "cli" ? " · from folder" : ""}${t.chats ? " · " + t.chats + (t.chats === 1 ? " chat" : " chats") : ""}`,
     );
     li.changed = !!was && was !== kind;
     if (was !== kind) {
       $$(".end").innerHTML = !mine
         ? `<span class="plus">${I.plus}</span>`
-        : `${panel ? `<button class="link" data-run="${id}">Open</button>` : sp.toggle(esc(t.name), on, `data-run="${id}"`)}<button type="button" class="ib" data-menu="${id}" popovertarget="toolMenu" aria-expanded="false">${I.more}</button>`;
+        : `${panel ? "" : sp.button("", { kind: "small quiet", attrs: `data-run="${id}"` })}<button type="button" class="ib" data-menu="${id}" popovertarget="toolMenu" aria-expanded="false">${I.more}</button>`;
       if (was) {
         ease($$(".end"), { opacity: 0, transform: "scale(.9)" });
         ease($$("small"), { opacity: 0 });
       }
     }
-    $$(".sw")?.setAttribute("aria-checked", on);
-    $$(".sw")?.setAttribute("aria-label", t.name);
+    const action = $$(".end [data-run]");
+    if (action) {
+      const label = on ? "Pause" : "Start";
+      put(action, label);
+      action.setAttribute("aria-label", label + " " + t.name);
+    }
     $$(".ib")?.setAttribute("aria-label", `More for ${t.name}`);
   }
   function toolMenu(id) {
@@ -259,14 +261,7 @@ export function mountLibrary(view, action, report) {
     const key = ["new", "detail", "edit", "delete", "end", "template", "run"].find((k) =>
       Object.hasOwn(d, k),
     );
-    if (key)
-      action(
-        key,
-        d[key],
-        key === "template"
-          ? S.templates.find((t) => t.file === d.template)?.html
-          : undefined,
-      );
+    if (key) action(key, d[key]);
   }
   menu.ontoggle = () => {
     for (const b of view.querySelectorAll("#library .ib"))

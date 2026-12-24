@@ -464,7 +464,7 @@ export function CheckNow({ app }: { app: CatalogApp }) {
         disabled={(app.kind === "site" && !tabId) || busy || !!working}
         onClick={() => void run()}
       >
-        Check now
+        {app.surface === "panel" ? "Check code" : "Check now"}
       </button>
       <small aria-live="polite">{state}</small>
     </div>

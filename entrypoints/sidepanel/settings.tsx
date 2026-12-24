@@ -370,34 +370,37 @@ export function Connectors({
       <ul>
         {list && [...list]
           .sort((a, b) => Number(b.status === "connected") - Number(a.status === "connected"))
-          .map((c) => (
-          <li key={c.name}>
-            <label>
-              <Logo name={shortName(c.name)} src={c.logo} />
-              <span>{shortName(c.name)}</span>
-              {c.status === "connected" ? (
-                change && (
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={enabled.includes(c.name)}
-                  onChange={(e) =>
-                    change(
-                      e.target.checked
-                        ? [...enabled, c.name]
-                        : enabled.filter((n) => n !== c.name),
+          .map((c) => {
+            const included = enabled.includes(c.name);
+            const action = included ? "Remove" : "Add";
+            return (
+              <li key={c.name}>
+                <div>
+                  <Logo name={shortName(c.name)} src={c.logo} />
+                  <span>{shortName(c.name)}</span>
+                  {c.status === "connected" ? (
+                    change && (
+                      <button
+                        type="button"
+                        data-ui="button"
+                        data-size="small"
+                        aria-label={action + " " + shortName(c.name)}
+                        onClick={() =>
+                          change(included
+                            ? enabled.filter((n) => n !== c.name)
+                            : [...enabled, c.name])
+                        }
+                      >
+                        {action}
+                      </button>
                     )
-                  }
-                />
-                )
-              ) : (
-                <small>
-                  {c.status === "needs-auth" ? "Needs sign-in" : "Unavailable"}
-                </small>
-              )}
-            </label>
-          </li>
-        ))}
+                  ) : (
+                    <small>{c.status === "needs-auth" ? "Needs sign-in" : "Unavailable"}</small>
+                  )}
+                </div>
+              </li>
+            );
+          })}
       </ul>
       <button
         className="link"
@@ -449,11 +452,10 @@ export function SettingsView({
 }) {
   const { report } = useLibrary();
   // The form being filled in: a provider, or the Gateway's shortcut for an OpenAI-compatible key.
-  const [form, setForm] = useState<Selection["api"] | "gateway">();
+  const [page, setPage] = useState<Selection["api"] | "gateway" | "add" | "pair">();
+  const form = page === "add" || page === "pair" ? undefined : page;
   const api =
     form === "gateway" ? "openai" : form === "cloud" ? undefined : form;
-  const [adding, setAdding] = useState(false);
-  const [pair, setPair] = useState(false);
   const [working, setWorking] = useState<AbortController>();
   const login = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -480,7 +482,7 @@ export function SettingsView({
       const id = await signIn(settings, provider, account, controller.signal);
       controller.signal.throwIfAborted();
       choose({ provider, account: id });
-      setAdding(false);
+      setPage(undefined);
       void sources.refresh();
     } catch (e) {
       if (controller.signal.aborted) return;
@@ -507,9 +509,8 @@ export function SettingsView({
     api === settings.apiProvider &&
     (form === "gateway") === isGateway(settings.baseUrl);
   useEffect(() => {
-    if (form)
-      document.getElementById(form === "cloud" ? "cloud" : "api")?.scrollIntoView({ block: "nearest" });
-  }, [form]);
+    if (page === "pair" && settings.bridgeToken) setPage(undefined);
+  }, [page, settings.bridgeToken]);
   const cloudForm = (
     <form
       id="cloud"
@@ -526,8 +527,7 @@ export function SettingsView({
         }
         const next = { ...settings, provider: "cloud" as const, cloud: { url, token } };
         choose(fromSettings(next), next);
-        setForm(undefined);
-        setAdding(false);
+        setPage(undefined);
       }}
     >
       <small className="note">
@@ -587,8 +587,7 @@ export function SettingsView({
             baseUrl,
           },
         );
-        setForm(undefined);
-        setAdding(false);
+        setPage(undefined);
       }}
     >
         <div className="fields">
@@ -638,6 +637,67 @@ export function SettingsView({
       <button className="btn wide press">Save and use</button>
     </form>
   );
+  if (page) {
+    const names = { ...apiNames, gateway: "Vercel AI Gateway", add: "Add account", pair: "Connect folder" };
+    return (
+      <>
+        <Head
+          title={names[page]}
+          left={
+            <BackButton
+              title={form ? "Back to accounts" : "Back to settings"}
+              onClick={() => {
+                working?.abort();
+                setPage(form ? "add" : undefined);
+              }}
+            />
+          }
+        />
+        <main id="view">
+          <div className="plain settings">
+            {page === "pair" ? <Pair /> : form ? (
+              form === "cloud" ? cloudForm : keyForm
+            ) : working ? (
+              <button className="item" onClick={() => working.abort()}>
+                Waiting for sign-in · Cancel
+              </button>
+            ) : (
+              <div className="choices">
+                {(["claude", "codex"] as const).map((p) => {
+                  const own = sources.accounts.find((a) => a.id === p);
+                  const missing = own?.installed === false;
+                  return (
+                    <button
+                      type="button"
+                      className="choice"
+                      key={p}
+                      disabled={missing}
+                      title={missing ? "Install the CLI, then run Setup" : undefined}
+                      onClick={() => void add(p, own?.signedIn ? undefined : p)}
+                    >
+                      {mark(p)}
+                      <span>{providerName[p]}</span>
+                      {missing ? (
+                        <small>Not installed</small>
+                      ) : (
+                        sources.error && <small title={sources.error}>Unavailable</small>
+                      )}
+                    </button>
+                  );
+                })}
+                {(["gateway", "anthropic", "openai", "cloud"] as const).map((p) => (
+                  <button type="button" key={p} className="choice" onClick={() => setPage(p)}>
+                    {mark(p)}
+                    <span>{names[p]}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </main>
+      </>
+    );
+  }
   return (
     <>
       <Head
@@ -752,12 +812,10 @@ export function SettingsView({
               <button
                 type="button"
                 className="item"
-                aria-expanded={adding}
                 onClick={() => {
                   // Opening the list checks again for a connector that was missing.
-                  if (!adding && sources.error) void sources.refresh();
-                  setAdding(!adding);
-                  setForm(undefined);
+                  if (sources.error) void sources.refresh();
+                  setPage("add");
                 }}
               >
                 <span className="ico">
@@ -766,50 +824,8 @@ export function SettingsView({
                 <span className="t">
                   <b>Add account</b>
                 </span>
-                <Icon html={adding ? I.down : I.right} />
+                <Icon html={I.right} />
               </button>
-            )}
-            {adding && !working && (
-              <div className="choices">
-                {(["claude", "codex"] as const).map((p) => {
-                  const own = sources.accounts.find((a) => a.id === p);
-                  const missing = own?.installed === false;
-                  return (
-                    <button
-                      type="button"
-                      className="choice"
-                      key={p}
-                      disabled={missing}
-                      title={missing ? "Install the CLI, then run Setup" : undefined}
-                      onClick={() => void add(p, own?.signedIn ? undefined : p)}
-                    >
-                      {mark(p)}
-                      <span>{providerName[p]}</span>
-                      {missing ? (
-                        <small>Not installed</small>
-                      ) : (
-                        sources.error && <small title={sources.error}>Unavailable</small>
-                      )}
-                    </button>
-                  );
-                })}
-                {(["gateway", "anthropic", "openai", "cloud"] as const).map((p) => (
-                  <div className="option" key={p} data-open={form === p || undefined}>
-                    <button
-                      type="button"
-                      className="choice"
-                      aria-expanded={form === p}
-                      onClick={() => setForm(form === p ? undefined : p)}
-                    >
-                      {mark(p)}
-                      <span>
-                        {p === "gateway" ? "Vercel AI Gateway" : apiNames[p]}
-                      </span>
-                    </button>
-                    {form === p && (p === "cloud" ? cloudForm : keyForm)}
-                  </div>
-                ))}
-              </div>
             )}
             {extra && (
               <button
@@ -850,7 +866,6 @@ export function SettingsView({
                   const next = await getSettings();
                   delete next.bridgeToken;
                   await saveSettings(next);
-                  setPair(false);
                 }}
               >
                 <span className="ico">
@@ -864,8 +879,7 @@ export function SettingsView({
               <button
                 type="button"
                 className="item"
-                aria-expanded={pair}
-                onClick={() => setPair(!pair)}
+                onClick={() => setPage("pair")}
               >
                 <span className="ico">
                   <Icon html={I.code} />
@@ -873,11 +887,10 @@ export function SettingsView({
                 <span className="t">
                   <b>Connect folder</b>
                 </span>
-                <Icon html={pair ? I.down : I.right} />
+                <Icon html={I.right} />
               </button>
             )}
           </div>
-          {pair && !settings.bridgeToken && <Pair />}
         </div>
       </main>
     </>

@@ -56,7 +56,7 @@ You can close the panel after sending. Keep Chrome and any target tabs open. The
 
 Stopping or failing a reply pauses its queue. If Chrome exits or the background process restarts, Tansy marks unfinished replies as interrupted and leaves pending messages paused. Check any changes already made before retrying. Use **Resume queue** to continue or remove individual messages.
 
-Open **Menu → Apps** to find saved apps and templates. Select an app to see its code, version and chats. **Undo** and **Redo** swap the current and previous revision without a model call. Running state and permission grants stay separate from revision history.
+Open **Menu → Apps** to find saved apps and templates. Select a panel app to open it. Use **… → Edit in chat** to make changes, or **… → View code** to inspect it. For site and background apps, choose **Start** or **Pause**. Select the name to see settings and chats. **Undo** and **Redo** swap the current and previous revision without a model call. Running state and permission grants stay separate from revision history.
 
 - Site customizations save automatically for the current host. Tansy asks before expanding a change to other hosts or allowing access to the site’s own JavaScript. Ask for a temporary preview to try a change first. Use **Remove with AI** to remove one feature.
 - HTML apps have a preview and their own permissions. Review the code before choosing **Run** or **Open**. Synced files stay under folder control. Editing a synced app in chat creates a local copy with its own versions.
@@ -111,7 +111,7 @@ Install the local connector with `pnpm run setup` and reload the extension. Send
 
 Review the API address, the way to sign in, the fixed headers and the actions, then choose **Connect** or **Sign in and connect**. After that the agent can try the actions, add more and correct them on its own. To set one up by hand, or in a Build tool chat, open **Settings → Add integration** and enter a public documentation URL or an OpenAPI 3 JSON file.
 
-One connection serves every app. Ask for an app that uses the integration by name. Tansy takes the actions the app needs from that integration's library and looks up the missing ones. Running the app asks once for its actions. Reads then run without a prompt, and Tansy asks before every write. If a write returns `WRITE_UNKNOWN`, check the provider before trying again.
+One connection serves every app. Ask for an app that uses the integration by name. Tansy takes the actions the app needs from that integration's library and looks up the missing ones. Running the app asks once, with one sentence for each integration it uses. Reads then run without a prompt, and Tansy asks before every write, showing the records it sends. If a write returns `WRITE_UNKNOWN`, check the provider before trying again.
 
 See [how integrations work](docs/integrations.md) for the model and the checks.
 

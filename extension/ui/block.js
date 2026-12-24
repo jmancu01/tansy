@@ -35,24 +35,23 @@ export function toolBlock({ html, mode, previewHeight, grow = false, running = f
   host.attachShadow({ mode: 'open' }).adoptedStyleSheets = sheets;
   host.shadowRoot.append(el);
   el.className = 'tool-block';
-  // With nothing to preview, a tool that was just written keeps its code where it was.
-  const showCode = grow && !hasUI;
-  el.innerHTML = `<div data-part="source" id="${id}-code"${showCode ? ' data-open' : ' inert'}><div><pre data-part="code" tabindex="0"></pre></div></div>${hasUI ? `<div data-part="stage"><iframe title="Preview of ${esc(tool.name)}" sandbox="allow-scripts"></iframe></div>` : ''}
+  el.innerHTML = `<dialog data-ui="dialog" id="${id}-code">
+      <h2>App code</h2><pre data-part="code" tabindex="0"></pre>
+      <button data-ui="button" data-close>Done</button>
+    </dialog>${hasUI ? `<div data-part="stage"><iframe title="Preview of ${esc(tool.name)}" sandbox="allow-scripts"></iframe></div>` : ''}
     <div data-part="bar"><div><b>${esc(tool.name)}</b><small>${esc(where)}</small></div>
-      ${hasUI ? `<button data-ui="button" data-variant="ghost" data-icon="settings" data-act="customize" data-tip="Customize" aria-expanded="false" aria-controls="${id}-options"></button>` : ''}
-      <button data-ui="button" data-variant="ghost" data-icon="code" data-act="code" data-tip="Code" aria-expanded="${showCode}" aria-controls="${id}-code"></button>
+      ${hasUI ? `<button data-ui="button" data-variant="ghost" data-icon="settings" data-act="customize" data-tip="Customize" aria-haspopup="dialog" data-open="#${id}-options"></button>` : ''}
+      <button data-ui="button" data-variant="ghost" data-icon="code" data-act="code" data-tip="Code" aria-haspopup="dialog" data-open="#${id}-code"></button>
       <button data-ui="button" data-variant="primary" data-act="run"></button></div>
-    ${hasUI ? `<div data-part="tune" id="${id}-options" inert><div><div data-ui="stack" data-gap="large">
+    ${hasUI ? `<dialog data-ui="sheet" data-part="tune" id="${id}-options">
+      <h2>Customize</h2>
       <div data-ui="row" data-align="between"><span>Colour</span><div data-part="colors">${SWATCHES.map(([v, l]) => `<button data-part="color" data-color="${v}" aria-label="${l}" data-tip="${l}" style="--c:${v || 'light-dark(#161616,#fff)'}"></button>`).join('')}<input type="color" aria-label="Another colour" data-tip="Another colour" value="${theme.accent || '#7a5af8'}"></div></div>
       ${choice('radius', 'Corners', [['square', 'Square'], ['soft', 'Soft'], ['round', 'Round']])}
       ${choice('density', 'Spacing', [['compact', 'Tight'], ['regular', 'Regular'], ['roomy', 'Roomy']])}
       ${choice('mode', 'Theme', [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto']])}
-    </div></div></div>` : ''}`.replaceAll('{id}', id);
-  const $ = s => el.querySelector(s), frame = $('iframe'), options = $('[data-part=tune]'), run = $('[data-act=run]');
-
-  const source = $('[data-part=source]'), code = $('[data-part=code]');
-  const fill = () => { code.innerHTML = highlight(html); };
-  if (showCode) { fill(); requestAnimationFrame(() => { code.scrollTop = code.scrollHeight; }); } // where the writing left it
+      <button data-ui="button" data-close>Done</button>
+    </dialog>` : ''}`.replaceAll('{id}', id);
+  const $ = s => el.querySelector(s), frame = $('iframe'), run = $('[data-act=run]');
 
   const paint = () => {
     el.querySelectorAll('[data-color]').forEach(b => b.setAttribute('aria-pressed', b.dataset.color === (theme.accent || '')));
@@ -71,8 +70,7 @@ export function toolBlock({ html, mode, previewHeight, grow = false, running = f
   el.addEventListener('click', async e => {
     const b = e.target.closest('button');
     if (b?.dataset.color != null) set({ accent: b.dataset.color || undefined });
-    if (b?.dataset.act === 'customize') { const open = options.toggleAttribute('data-open'); options.inert = !open; b.setAttribute('aria-expanded', open); }
-    if (b?.dataset.act === 'code') { const open = source.toggleAttribute('data-open'); if (open) fill(); source.inert = !open; b.setAttribute('aria-expanded', open); }
+    if (b?.dataset.act === 'code') $('[data-part=code]').innerHTML = highlight(html);
     if (b === run) { const next = !running; if (await (next ? onRun(html) : onStop()) !== false) { running = next; label(); } }
   });
   el.addEventListener('input', e => { if (e.target.type === 'color') set({ accent: e.target.value }); });
@@ -108,7 +106,7 @@ export function writingBlock() {
   const host = document.createElement('section');
   host.dataset.toolBlock = 'writing';
   host.attachShadow({ mode: 'open' }).adoptedStyleSheets = sheets;
-  host.shadowRoot.innerHTML = `<div class="tool-block ui"><div data-part="source" data-open><div><pre data-part="code"></pre></div></div>
+  host.shadowRoot.innerHTML = `<div class="tool-block ui"><pre data-part="code"></pre>
     <div data-part="bar"><div><b></b><small></small></div></div></div>`;
   const $ = s => host.shadowRoot.querySelector(s);
   return Object.assign(host, { update(text) {

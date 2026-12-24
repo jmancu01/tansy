@@ -25,6 +25,9 @@ export function parseTool(html) {
   const capabilities = strings(meta.capabilities === undefined ? [] : meta.capabilities, 'capabilities');
   const unknown = capabilities.filter(c => !isCapability(c));
   if (unknown.length) throw new Error('Unknown capabilities: ' + unknown.join(', '));
+  // Where a packaged template's integrations are documented, by integration id.
+  const connect = Object.fromEntries(Object.entries(meta.connect ?? {})
+    .filter(([, docs]) => typeof docs === 'string' && docs.startsWith('https://')));
   const code = [...html.matchAll(SCRIPT)].map(s => s[1]).join('\n;\n');
   const markup = html.replace(META, '').replace(SCRIPT, '')
     .replace(/<!doctype[^>]*>|<\/?(html|head|body)\b[^>]*>|<meta\b[^>]*>|<title>[\s\S]*?<\/title>/gi, '').trim();
@@ -33,7 +36,7 @@ export function parseTool(html) {
     description: String(meta.description || ''),
     icon: typeof meta.icon === 'string' ? meta.icon : '',
     art: typeof meta.art === 'string' && meta.art.length <= 800 && ART.test(meta.art) ? meta.art : '',
-    surface, capabilities, code, markup,
+    surface, capabilities, connect, code, markup,
     matches,
     runAt: ['document_start', 'document_end', 'document_idle'].includes(meta.runAt) ? meta.runAt : 'document_idle',
     ui: meta.ui !== false,

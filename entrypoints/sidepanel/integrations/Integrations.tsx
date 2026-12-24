@@ -1,8 +1,12 @@
 import { FileUp, Link2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { I } from "../../../extension/kit.js";
-import { isIndex, sameConnection } from "../../../shared/integrations/actions";
+import {
+  findDocumentation,
+  sameConnection,
+} from "../../../shared/integrations/actions";
 import { readPage, type Page } from "../../../shared/integrations/discover";
+import { discoverOAuth } from "../../../shared/integrations/oauth";
 import { openApi, type Imported } from "../../../shared/integrations/openapi";
 import { describeHeader } from "../../../shared/integrations/session";
 import {
@@ -31,7 +35,7 @@ const codes: Record<string, string> = {
   PROVIDER_FAILURE: "The service did not complete the sign-in.",
   OFFLINE: "The service could not be reached.",
 };
-const message = (error: unknown) =>
+export const integrationError = (error: unknown) =>
   error instanceof Error
     ? (codes[error.message] ?? error.message)
     : "Something went wrong.";
@@ -52,7 +56,7 @@ export function IntegrationsList({
       await disconnect(id);
       setRemoving(undefined);
     } catch (e) {
-      setError(message(e));
+      setError(integrationError(e));
     } finally {
       setBusy(false);
     }
@@ -132,6 +136,7 @@ type Draft = Omit<Integration, "headers" | "operations"> & {
   headers: string;
   operations: Operation[];
   skipped?: number;
+  options?: string[];
 };
 
 const headerLines = (headers: Integration["headers"] = {}) =>
@@ -150,7 +155,10 @@ const parseHeaders = (text: string) =>
   );
 
 // An OpenAPI file describes every action at once, so nothing is left to look up.
-function withSpec(draft: Draft, { service, operations, skipped }: Imported) {
+function withSpec(
+  draft: Draft,
+  { service, operations, skipped, options }: Imported,
+) {
   const routes = new Set(operations.map(routeKey));
   return {
     ...draft,
@@ -160,6 +168,7 @@ function withSpec(draft: Draft, { service, operations, skipped }: Imported) {
     }),
     docs: undefined,
     skipped,
+    options,
     operations: [
       ...operations,
       ...draft.operations.filter((op) => !routes.has(routeKey(op))),
@@ -167,35 +176,48 @@ function withSpec(draft: Draft, { service, operations, skipped }: Imported) {
   };
 }
 
-function fromPage(page: Page): Draft {
+async function fromPage(page: Page): Promise<Draft> {
   const { hostname, origin } = new URL(page.url);
   const site = hostname.replace(/^(www|docs|developers?|api)\./, "");
   const { service } = page.openapi ?? {};
   // Documentation often lives beside the API it describes.
-  const api = page.text
-    .match(/https:\/\/api\.[\w.-]+/g)
-    ?.find((address) => address.endsWith(site));
+  const api = page.openapi
+    ? page.openapi.service.origin
+    : page.text
+        .match(/https:\/\/api\.[\w.-]+/g)
+        ?.find((address) => address === "https://api." + site);
   const draft: Draft = {
     id: service?.id || site.split(".")[0]!,
-    origin: service?.origin ?? api ?? origin,
+    origin: api ?? origin,
     auth: service?.auth ?? "bearer",
     headers: "",
     docs: page.url,
     operations: [],
   };
+  // A bearer-protected API can publish a way to obtain the token. Only
+  // discover it on the site we read, never on a host picked from page text.
+  if (draft.auth !== "none" && draft.origin === origin) {
+    const oauth = await discoverOAuth(origin).catch(() => undefined);
+    if (oauth) {
+      draft.auth = "oauth";
+      draft.oauth = oauth;
+    }
+  }
   return page.openapi ? withSpec(draft, page.openapi) : draft;
 }
 
 // Three ways in: an address to look up, a connection to update, or an agent's
-// proposal to review.
+// proposal to review. An app that needs the integration fixes its name.
 export function IntegrationSetup({
   start,
+  name,
   proposed,
   backTitle,
   back,
   done,
 }: {
   start: string | Integration;
+  name?: string;
   proposed?: boolean;
   backTitle: string;
   back: () => void;
@@ -214,6 +236,7 @@ export function IntegrationSetup({
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const upload = useRef<HTMLInputElement>(null);
+  const connection = useRef<HTMLDialogElement>(null);
   const saved = useIntegrations();
   const current =
     proposed && draft && Object.hasOwn(saved, draft.id)
@@ -221,9 +244,10 @@ export function IntegrationSetup({
       : undefined;
   // The agent may offer the site's own sign-in. The user can still pick a token.
   const offered = given?.session;
-  const signIn = given?.oauth;
+  const signIn = draft?.oauth;
   const service = (draft: Draft) => {
-    const { headers, skipped, operations, session, oauth, ...rest } = draft;
+    const { headers, skipped, options, operations, session, oauth, ...rest } =
+      draft;
     const fixed = parseHeaders(headers);
     return {
       ...rest,
@@ -241,21 +265,17 @@ export function IntegrationSetup({
     try {
       await work();
     } catch (e) {
-      setError(message(e));
+      setError(integrationError(e));
     } finally {
       setStatus("");
     }
   }
   const find = (address: string) =>
     run("Looking for public API documentation…", async () => {
-      const page = await readPage(
+      const page = await findDocumentation(
         /^https:\/\//i.test(address) ? address : "https://" + address,
       );
-      if (!isIndex(page))
-        throw Error(
-          "We couldn’t find API documentation here. Try the direct link to the API reference or its OpenAPI file.",
-        );
-      setDraft(fromPage(page));
+      setDraft({ ...(await fromPage(page)), ...(name ? { id: name } : {}) });
     });
   const started = useRef(false);
   useEffect(() => {
@@ -317,11 +337,7 @@ export function IntegrationSetup({
       />
       <main id="view">
         <div className="plain settings api-settings">
-          {busy && (
-            <p role="status" className="progress">
-              {status}
-            </p>
-          )}
+          {busy && <p role="status">{status}</p>}
           {!draft && !busy && (
             <form
               onSubmit={(e) => {
@@ -406,7 +422,7 @@ export function IntegrationSetup({
                       `${count ? ". More are looked up" : "Tansy looks up actions"} on ${new URL(draft.docs).host} when an app needs them`}
                   </small>
                 </div>
-                {!given && (
+                {!given && !name && (
                   <button type="button" onClick={() => setDraft(undefined)}>
                     Change
                   </button>
@@ -422,7 +438,7 @@ export function IntegrationSetup({
               <label>
                 Name
                 <input
-                  disabled={editing}
+                  disabled={editing || !!name}
                   value={draft.id}
                   onChange={(e) => change({ id: e.target.value })}
                 />
@@ -432,7 +448,9 @@ export function IntegrationSetup({
                 <input
                   disabled={["session", "oauth"].includes(draft.auth)}
                   value={draft.origin}
-                  onChange={(e) => change({ origin: e.target.value.trim() })}
+                  onChange={(e) =>
+                    change({ origin: e.target.value.trim(), oauth: undefined })
+                  }
                 />
               </label>
               <label>
@@ -443,7 +461,7 @@ export function IntegrationSetup({
                     change({
                       auth: e.target.value as Integration["auth"],
                       // The sign-in was found for one address only.
-                      ...(["session", "oauth"].includes(e.target.value)
+                      ...(e.target.value === "session"
                         ? { origin: given!.origin }
                         : {}),
                     })
@@ -501,34 +519,68 @@ export function IntegrationSetup({
                   it.
                 </p>
               )}
-              <details open={proposed && !!draft.headers}>
-                <summary>Fixed headers</summary>
-                <textarea
-                  rows={2}
-                  aria-label="Fixed headers"
-                  placeholder="X-Api-Version: 2024-01-01"
-                  value={draft.headers}
-                  onChange={(e) => change({ headers: e.target.value })}
-                />
-              </details>
-              {count > 0 && (
-                <details open={proposed}>
-                  <summary>{actions}</summary>
-                  <ul className="action-list">
-                    {draft.operations.map((op) => (
-                      <li key={op.id}>
-                        <code>
-                          {op.method} {op.path}
-                        </code>
-                        {op.effect === "write" && <small>asks first</small>}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
+              {draft.options?.map((header) => (
+                <label key={header}>
+                  {header
+                    .replace(/^x-/, "")
+                    .replace(/-/g, " ")
+                    .replace(/^./, (first) => first.toUpperCase())}
+                  <input
+                    placeholder="Optional"
+                    value={parseHeaders(draft.headers)[header] ?? ""}
+                    onChange={(e) => {
+                      const { [header]: _, ...rest } = parseHeaders(
+                        draft.headers,
+                      );
+                      const value = e.target.value.trim();
+                      change({
+                        headers: headerLines(
+                          value ? { ...rest, [header]: value } : rest,
+                        ),
+                      });
+                    }}
+                  />
+                </label>
+              ))}
+              <button
+                className="alternate"
+                type="button"
+                onClick={() => connection.current?.showModal()}
+              >
+                Review headers and actions
+              </button>
+              <dialog ref={connection} aria-label="Connection details">
+                <h2>Connection details</h2>
+                <label>
+                  Fixed headers
+                  <textarea
+                    rows={2}
+                    placeholder="X-Api-Version: 2024-01-01"
+                    value={draft.headers}
+                    onChange={(e) => change({ headers: e.target.value })}
+                  />
+                </label>
+                {count > 0 && (
+                  <>
+                    <p>{actions}</p>
+                    <ul className="action-list">
+                      {draft.operations.map((op) => (
+                        <li key={op.id}>
+                          <code>
+                            {op.method} {op.path}
+                          </code>
+                          {op.effect === "write" && <small>asks first</small>}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                <button type="button" className="btn" onClick={() => connection.current?.close()}>
+                  Done
+                </button>
+              </dialog>
               <p>
-                One connection serves all your apps. Each app asks once for the
-                actions it uses, and Tansy asks you before every write.
+                Apps share this connection. You approve each change.
                 {draft.auth === "bearer" &&
                   " The token stays in macOS Keychain through the local connector."}
                 {draft.auth === "session" &&

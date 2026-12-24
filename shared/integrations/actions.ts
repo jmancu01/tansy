@@ -1,4 +1,4 @@
-import { looksLikeJson, readPage, type Page } from "./discover";
+import { looksLikeJson, publicUrl, readPage, type Page } from "./discover";
 import { discoverOAuth } from "./oauth";
 import { routeId } from "./openapi";
 import { observed } from "./session";
@@ -46,13 +46,45 @@ function evidence(page: Page) {
 export const documentsRoutes = (page: Page) => evidence(page).routes.size > 0;
 
 // A page Tansy can find actions from later: a spec, a reference or an index of one.
-export function isIndex(page: Page) {
+function isIndex(page: Page) {
   const { origin } = new URL(page.url);
   return (
     !!page.openapi ||
     documentsRoutes(page) ||
     page.links.some((link) => new URL(link).origin === origin)
   );
+}
+
+// Manual setup accepts a website as well as a direct reference. Only try a
+// sibling API for a site root, and only accept an actual OpenAPI document.
+export async function findDocumentation(raw: string, transport = fetch) {
+  const { hostname, pathname, port } = new URL(publicUrl(raw));
+  try {
+    const page = await readPage(raw, transport);
+    if (isIndex(page)) return page;
+    throw Error(
+      "We couldn’t find API documentation here. Try the direct link to the API reference or its OpenAPI file.",
+    );
+  } catch (error) {
+    const site = hostname.replace(/^www\./, "");
+    if (
+      pathname === "/" &&
+      !port &&
+      !site.startsWith("api.") &&
+      /\.[a-z][\w-]*$/.test(site)
+    ) {
+      const api = `https://api.${site}`;
+      const spec = await readPage(api + "/openapi.json", transport).catch(
+        () => undefined,
+      );
+      if (
+        spec?.openapi?.operations.length &&
+        (spec.openapi.service.origin ?? api) === api
+      )
+        return spec;
+    }
+    throw error;
+  }
 }
 
 // A model describes the call. The id comes from the route, and only a GET may

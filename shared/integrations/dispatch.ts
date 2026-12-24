@@ -1,3 +1,4 @@
+import { describeWrite } from "./describe";
 import { callSite } from "./session";
 import { host, integrations } from "./store";
 import type { CallInput } from "./types";
@@ -33,11 +34,7 @@ export async function callIntegration(
         to: "integrationApproval",
         request,
         name: app.name,
-        destination: integration.origin,
-        operation: operation.id,
-        method: operation.method,
-        path: operation.path,
-        input,
+        ...describeWrite(integration, operation, input),
       })
       .catch(() => undefined);
     // Another window may still show the question.
@@ -49,7 +46,9 @@ export async function callIntegration(
     if (allowed !== true) throw new Error("Request declined.");
     if (!(await live())) throw new Error("App stopped or changed.");
   }
-  const sent = anyOutput ? { ...operation, output: {} } : operation;
+  // An installed connector may predate titles and accepts only the call itself.
+  const { title, ...call } = operation;
+  const sent = anyOutput ? { ...call, output: {} } : call;
   try {
     // A token is added by the local connector, a browser session by the site's tab.
     return integration.auth === "session"
