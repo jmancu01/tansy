@@ -1,7 +1,9 @@
 <!doctype html>
 <meta charset="utf-8">
 <link rel="stylesheet" href="ui/ui.css">
-<style>body { margin: 0; padding: 16px; background: var(--surface); }</style>
+<style>/* The scrollbar belongs to the root, and the mode is set on the body. */
+:root:has(body[data-mode=dark]) { color-scheme: dark; } :root:has(body[data-mode=auto]) { color-scheme: light dark; }
+body { margin: 0; padding: 16px; background: var(--surface); }</style>
 <body class="ui">
 <div id="root"></div>
 <script src="ui/ui.js"></script>

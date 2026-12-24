@@ -1,0 +1,98 @@
+[
+  {
+    "id": "teams.list",
+    "method": "GET",
+    "path": "/teams",
+    "effect": "read",
+    "input": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "teams": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "title"]
+          }
+        }
+      },
+      "required": ["teams"]
+    }
+  },
+  {
+    "id": "notes.list",
+    "method": "GET",
+    "path": "/notes",
+    "effect": "read",
+    "input": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "team": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": ["text"]
+          }
+        }
+      },
+      "required": ["team", "notes"]
+    }
+  },
+  {
+    "id": "notes.create",
+    "method": "POST",
+    "path": "/notes",
+    "effect": "write",
+    "input": {
+      "type": "object",
+      "properties": {
+        "body": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": ["text"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["body"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": ["id"]
+    }
+  }
+]

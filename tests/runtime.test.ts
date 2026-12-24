@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerToolRuntime } from "../extension/background.js";
 import { parseTool } from "../extension/parse.js";
+import { READERS, readPage } from "../extension/readers.js";
 import { hostName } from "../shared/protocol";
 import { catalogKey, readCatalog, readHtmlApps } from "../shared/catalog";
 import {
@@ -730,6 +731,126 @@ test("After worker restart, RPC caches only app metadata and checks grants on ev
   await local.set({ approved: {} });
   await assert.rejects(tabs(), /capabilities/);
   assert.equal(reads, 1);
+});
+
+// Runs the reader as Chrome does: from its text, inside a page.
+function readMaps(address: string, elements: RecordMap) {
+  const document = {
+    querySelector: (query: string) => elements[query] ?? null,
+  };
+  return new Function(
+    "location",
+    "document",
+    `return (${READERS.maps.read})()`,
+  )(new URL(address), document);
+}
+
+const place = "https://www.google.com/maps/place/Sample+Studio/@1,2,17z";
+const listing = {
+  h1: { innerText: " Sample Studio " },
+  'a[data-item-id="authority"]': { href: "https://sample.example/" },
+  '[data-item-id^="phone:tel:"]': {
+    dataset: { itemId: "phone:tel:+15550100" },
+  },
+};
+const business = {
+  name: "Sample Studio",
+  website: "https://sample.example/",
+  phone: "+15550100",
+};
+
+test("The Maps reader returns a listing and nothing from any other page", () => {
+  assert.deepEqual(readMaps(place, listing), business);
+  assert.deepEqual(
+    readMaps(place.replace(".com", ".com.ar"), { h1: listing.h1 }),
+    { name: "Sample Studio", website: "", phone: "" },
+  );
+  assert.equal(readMaps(place, {}), null);
+  for (const other of [
+    "https://www.google.com/maps/search/studio",
+    "https://www.google.com/search?q=/maps/place/",
+    "https://maps.example/maps/place/Sample",
+    "https://www.google.com.example/maps/place/Sample",
+  ])
+    assert.equal(readMaps(other, listing), null);
+  // The addresses Chrome grants are the ones the reader accepts.
+  for (const host of READERS.maps.hosts)
+    assert.deepEqual(
+      readMaps(host.replace("*", "maps/place/Sample"), listing),
+      business,
+    );
+});
+
+test("An app reads only the pages of the reader it declares", async () => {
+  const { chrome, send } = setup();
+  const tabs = [
+    { id: 1, url: "https://bank.example/maps/place/x", active: true },
+    { id: 2, url: place, active: false },
+  ];
+  const ran: RecordMap[] = [];
+  let closed = false;
+  Object.assign(chrome, {
+    tabs: {
+      query: async ({ url, active }: { url: string[]; active?: boolean }) =>
+        tabs.filter(
+          (tab) =>
+            url.some((host) => tab.url.startsWith(host.slice(0, -1))) &&
+            (!active || tab.active),
+        ),
+    },
+    scripting: {
+      async executeScript(injection: RecordMap) {
+        ran.push(injection);
+        if (closed) throw new Error("No tab with id: 2.");
+        return [{ result: business }];
+      },
+    },
+  });
+  const start = async (id: string, capabilities: string[]) => {
+    await send("save", { id, html: html({ surface: "panel", capabilities }) });
+    const { needsApproval } = await send("run", { id });
+    // No Chrome permission stands behind a reader, so approving asks for none.
+    if (needsApproval)
+      await send("approve", { id, capabilities: needsApproval });
+    const { token } = await send("run", { id });
+    return (method: string, params: RecordMap) =>
+      send("rpc", { token, method, params });
+  };
+  const rpc = await start("reader", ["read:maps"]);
+  const maps = (tabId?: number) => rpc("page.read", { name: "maps", tabId });
+
+  // Neither the active tab nor a tab the app names is read outside Maps.
+  for (const tabId of [undefined, 1, 9]) assert.equal(await maps(tabId), null);
+  assert.deepEqual(ran, []);
+  assert.deepEqual(await maps(2), business);
+  assert.deepEqual(ran.pop(), {
+    target: { tabId: 2 },
+    func: READERS.maps.read,
+    world: "ISOLATED",
+  });
+  tabs[0]!.active = false;
+  tabs[1]!.active = true;
+  assert.deepEqual(await maps(), business);
+  closed = true;
+  assert.equal(await maps(), null);
+
+  // A reader opens no chrome.* namespace, no event and no other page access.
+  for (const path of [
+    "read:maps.query",
+    "tabs.query",
+    "scripting.executeScript",
+  ])
+    await assert.rejects(rpc("chrome", { path, args: [{}] }), /capabilities/);
+  await assert.rejects(
+    rpc("subscribe", { path: "read:maps.onRead" }),
+    /Unsupported event/,
+  );
+  await assert.rejects(rpc("page.run", { code: "1" }), /"pages" capability/);
+  for (const name of ["other", "constructor", undefined])
+    await assert.rejects(rpc("page.read", { name }), /capability/);
+  const plain = await start("plain", ["pages"]);
+  await assert.rejects(plain("page.read", { name: "maps" }), /"read:maps"/);
+  await assert.rejects(readPage("other"), /Unknown page reader/);
 });
 
 test("Checking an SDK app inspects syntax, permissions and runtime without launching it", async () => {

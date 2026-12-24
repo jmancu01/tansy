@@ -598,7 +598,7 @@ await api.call("post.entries.import", { body: { entries } }).catch(e => tk.log("
         false,
         2,
         "Allow Lifty · Maps leads to run?",
-        "Run code inside any open page. Read Lifty data and ask before each change.",
+        "Read the business open in Google Maps. Read Lifty data and ask before each change.",
         "Cancel",
         "Allow access",
       ],

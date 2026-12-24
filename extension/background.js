@@ -1,5 +1,6 @@
 import { checkActions } from '../shared/integrations/store.ts';
-import { CAPABILITIES, EVENTS, actionCapability } from './capabilities.js';
+import { CAPABILITIES, EVENTS, actionCapability, readerCapability } from './capabilities.js';
+import { readPage } from './readers.js';
 import { parseTool } from './parse.js';
 import { callIntegration } from '../shared/integrations/dispatch.ts';
 import { infer, getSettings } from './ai.js';
@@ -487,6 +488,10 @@ async function authenticatedCall(token, method, params = {}) {
       const [r] = await chrome.userScripts.execute({ target: { tabId }, js: [{ code: params.code }], ...world });
       if (r.error) throw new Error(r.error);
       return r.result;
+    }
+    case 'page.read': {
+      need(readerCapability(params.name));
+      return readPage(params.name, params.tabId);
     }
     default: throw new Error('Unknown method ' + method);
   }

@@ -1,6 +1,6 @@
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseTool } from "../extension/parse.js";
@@ -594,6 +594,10 @@ test("an app declares actions as capabilities, and saving checks them", async (t
     "api::x",
     "api:a:b:c",
     "api:a b:c",
+    "read:other",
+    "read:constructor",
+    "read:",
+    "maps",
     "other",
   ])
     assert.throws(() => app([bad]), /Unknown capabilities/);
@@ -626,8 +630,18 @@ test("an app declares actions as capabilities, and saving checks them", async (t
       "Change Other data, asking each time",
     ],
   );
+  // The packaged Lifty app reads one kind of page and opens no other.
+  const lifty = parseTool(
+    readFileSync("extension/templates/lifty.html", "utf8"),
+  );
+  assert(!lifty.capabilities.includes("pages"));
+  assert.deepEqual(describeAccess(lifty.capabilities, {}).slice(0, 1), [
+    "Read the business open in Google Maps",
+  ]);
+  // The same file runs in other extensions, so its texts name none of them.
+  assert.doesNotMatch(lifty.markup + lifty.code, /Tansy|Settings/);
 
-  await checkActions(["ai", "tabs"]);
+  await checkActions(["ai", "tabs", "read:maps"]);
   await assert.rejects(
     checkActions(["api:directory:get.entries"]),
     /Connect the "directory"/,

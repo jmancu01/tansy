@@ -44,6 +44,7 @@ export async function launch(extensionDir, { claude, codex, env = process.env } 
 
 async function connect(child, extensionDir) {
   const pending = new Map();
+  const listeners = [];
   let id = 0, buffer = '', failure;
   function fail(error) {
     failure = error;
@@ -60,6 +61,7 @@ async function connect(child, extensionDir) {
     for (const p of parts) {
       const m = JSON.parse(p);
       const wait = pending.get(m.id);
+      if (m.method) listeners.forEach(fn => fn(m));
       if (!wait) continue;
       pending.delete(m.id);
       m.error ? wait.reject(new Error(m.error.message)) : wait.resolve(m.result);
@@ -111,7 +113,7 @@ async function connect(child, extensionDir) {
   await settings.ev(`chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode: true})`);
   await settings.ev(`chrome.developerPrivate.updateExtensionConfiguration({extensionId: '${extensionId}', userScriptsAccess: true})`);
   await cdp('Target.closeTarget', { targetId: settings.targetId });
-  return { cdp, open, attach, extensionId };
+  return { cdp, on: fn => listeners.push(fn), open, attach, extensionId };
 }
 
 // Install model fixtures in the document that runs provider requests.

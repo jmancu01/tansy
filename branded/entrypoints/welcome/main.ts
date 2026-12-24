@@ -1,0 +1,13 @@
+import { dress, get, shell } from "../../shell";
+
+const { name } = shell;
+dress();
+get("title").textContent = `${name} is ready`;
+get("subtitle").textContent =
+  `It opens next to the page you are on. Later, open it from the ${name} icon in Chrome's toolbar.`;
+get("open").textContent = `Open ${name}`;
+
+// Known before the click: Chrome opens the panel only while the click is fresh.
+void browser.windows.getCurrent().then(({ id }) => {
+  get("open").onclick = () => void browser.sidePanel.open({ windowId: id! });
+});

@@ -48,7 +48,10 @@ globalThis.__tansySdk = (() => {
         call: (operationId, input = {}) => call('integration', { integrationId, operationId, input })
       }),
       ai: (prompt, system) => call('ai', { prompt, system }),
-      page: { run: (code, opts = {}) => call('page.run', { code: String(code), ...opts }) },
+      page: {
+        run: (code, opts = {}) => call('page.run', { code: String(code), ...opts }),
+        read: (name, opts = {}) => call('page.read', { ...opts, name })
+      },
       stop: () => call('stop', {}),
       onCleanup: fn => cleanups.push(fn),
       toast: (text, options) => ui().toast(text, options),

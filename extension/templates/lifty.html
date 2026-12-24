@@ -1,4 +1,4 @@
-<!-- tansy {"name":"Lifty · Maps leads","description":"Add businesses from Google Maps to a Lifty segment.","art":"<path d=\"M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z\"/><circle cx=\"12\" cy=\"10\" r=\"3\"/>","surface":"panel","capabilities":["pages","api:lifty:listMemberWorkspaces","api:lifty:get.v1.workspace.segments","api:lifty:companies_list","api:lifty:companies_import"],"connect":{"lifty":"https://api.liftygtm.com/openapi.json"}} -->
+<!-- tansy {"name":"Lifty · Maps leads","description":"Add businesses from Google Maps to a Lifty segment.","art":"<path d=\"M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z\"/><circle cx=\"12\" cy=\"10\" r=\"3\"/>","surface":"panel","capabilities":["read:maps","api:lifty:listMemberWorkspaces","api:lifty:get.v1.workspace.segments","api:lifty:companies_list","api:lifty:companies_import"],"connect":{"lifty":"https://api.liftygtm.com/openapi.json"}} -->
 <style>
 #leads { max-width: 470px; margin: auto; overflow-wrap: anywhere }
 #connection { font-size: var(--t-m) }
@@ -69,9 +69,9 @@ const notice = (message = '', tone = 'ok') => {
   $('notice').dataset.tone = tone;
 };
 const errors = {
-  AUTH_EXPIRED: 'Sign in again from Settings → Integrations → Lifty.',
+  AUTH_EXPIRED: 'Sign in to Lifty again.',
   ACCESS_DENIED: 'Check that your Lifty account has access to this workspace.',
-  PROVIDER_FAILURE: 'Lifty could not complete the request. Check the workspace slug and your account access in Settings.',
+  PROVIDER_FAILURE: 'Lifty could not complete the request. Try again, and check that your account can open this workspace.',
   WRITE_UNKNOWN: 'No receipt from Lifty. Save again: a company already on the list is not added twice.',
   OFFLINE: 'Check your connection and try again.'
 };
@@ -81,7 +81,8 @@ async function act(task) {
   notice();
   $('leads').setAttribute('inert', '');
   try { await task(); }
-  catch (e) { notice(errors[e.message] || e.message, 'danger'); }
+  // A code without a text of its own must not reach the user.
+  catch (e) { notice(errors[e.message] || (/^[A-Z_]+$/.test(e.message) ? errors.PROVIDER_FAILURE : e.message), 'danger'); }
   finally { busy = false; $('leads').removeAttribute('inert'); draw(); }
 }
 function entry(parent, name, detail) {
@@ -131,7 +132,7 @@ const waiting = {
   no_personas: 'This segment has no personas to search for, so Lifty will not look these companies up yet.',
   research_limit_reached: 'This week\'s leads are used, so Lifty will look up the pending companies when the week resets.'
 };
-const states = { pending: 'Waiting for Lifty', not_a_fit: 'Not a fit', excluded: 'Excluded' };
+const states = { pending: 'In line for Lifty', not_a_fit: 'Not a fit', excluded: 'Excluded' };
 async function history() {
   const segment = $('segment').value;
   $('history').replaceChildren();
@@ -141,7 +142,8 @@ async function history() {
   requireState(data.workspace_id === workspace && data.segment_id === segment, 'Workspace changed. Reopen the app.');
   for (const company of data.companies.slice(0, 4)) {
     const people = company.people === 1 ? '1 person found' : company.people + ' people found';
-    entry($('history'), company.name, company.state === 'done' ? people : states[company.state] || company.state.replaceAll('_', ' '));
+    const state = company.state === 'pending' && data.waiting_on ? 'On hold' : states[company.state] || company.state.replaceAll('_', ' ');
+    entry($('history'), company.name, company.state === 'done' ? people : state);
   }
   $('recent').hidden = !$('history').childElementCount;
   return data;
@@ -171,26 +173,18 @@ async function refresh() {
   }
   await history();
 }
-const readPlace = () => {
-  if (!/^www\.google\.(com|com\.ar)$/.test(location.hostname) || !location.pathname.startsWith('/maps/place/')) return;
-  return { name: document.querySelector('h1')?.innerText.trim(), url: document.querySelector('a[data-item-id="authority"]')?.href,
-    phone: document.querySelector('[data-item-id^="phone:tel:"]')?.dataset.itemId.slice(10) };
-};
 async function capture() {
-  const place = await tk.page.run('(' + readPlace.toString() + ')()').catch(e => {
-    if (/cannot access|cannot be scripted|extensions gallery/i.test(e.message)) return null;
-    throw e;
-  });
-  requireState(place?.name, 'Open Google Maps in this window, click a business, then try again in the Tansy side panel.');
-  requireState(place.url, 'This listing has no website. Choose a different business in Maps.');
-  const url = new URL(place.url);
+  const place = await tk.page.read('maps');
+  requireState(place, 'Open Google Maps in this window, click a business, then try again in this side panel.');
+  requireState(place.website, 'This listing has no website. Choose a different business in Maps.');
+  const url = new URL(place.website);
   requireState(/^https?:$/.test(url.protocol) && !url.port && !url.username && !url.password &&
     /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) && !/(^|\.)(local|internal|localhost|google\.com|instagram\.com|facebook\.com|linktr\.ee)$/.test(url.hostname),
     'Choose a place with a public company website.');
   const domain = url.hostname.replace(/^www\./, '');
   requireState(!contacts.some(c => c.domain === domain), 'This business is already selected.');
   // Lifty takes a phone it can read as one; anything else is left out.
-  const phone = /^[+(0-9][0-9 ().x#-]{4,39}$/.test(place.phone || '') ? place.phone : '';
+  const phone = /^[+(0-9][0-9 ().x#-]{4,39}$/.test(place.phone) ? place.phone : '';
   contacts.push({ name: place.name.slice(0, 500), domain, phone });
   await persist();
 }
@@ -225,7 +219,7 @@ async function submit() {
   await history();
   const kept = counts.added || counts.listed;
   notice('Lifty: ' + summary + '.' + (kept && result.waiting_on ? ' ' + (waiting[result.waiting_on] || '') : '') +
-    (phones ? '' : ' Phones were not sent: connect Lifty again in Settings → Integrations to send them.'),
+    (phones ? '' : ' Phones were not sent: connect Lifty again to include them.'),
     kept && phones && !result.waiting_on ? 'ok' : 'warn');
 }
 $('check').onclick = () => act(refresh);

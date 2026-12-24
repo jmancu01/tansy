@@ -37,6 +37,7 @@ Inside <script> (already an async function body, so top-level await works):
 - await tk.fetch(url, {method, headers, body}) -> {ok, status, json(), text()} with no CORS limits. Capability "network".
 - await tk.ai(prompt, system) -> string. Capability "ai".
 - await tk.page.run(codeString, {tabId?, world?:"MAIN"}) runs code in a tab (the active one by default) and returns the value of its last expression. For panel and background tools. Capability "pages".
+- await tk.page.read("maps", {tabId?}) returns {name, website, phone} for the business open in Google Maps (the active tab by default; website and phone may be ""), or null when no business is open. Use it for this instead of tk.page.run. Capability "read:maps".
 
 ${uiGuide(icons)}
 

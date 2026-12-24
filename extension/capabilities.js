@@ -1,3 +1,5 @@
+import { READERS } from './readers.js';
+
 // What a tool can ask for. Each key is a chrome.* namespace or a special power.
 export const CAPABILITIES = {
   tabs: 'See, open, close and screenshot tabs',
@@ -33,8 +35,14 @@ export const CAPABILITIES = {
 // about it comes from the integration: shared/integrations/describe.ts.
 const ACTION = /^api:([a-zA-Z_][\w.-]*):([a-zA-Z_][\w.-]*)$/;
 export const actionCapability = (integration, operation) => `api:${integration}:${operation}`;
-export const isCapability = name => Object.hasOwn(CAPABILITIES, name) || ACTION.test(name);
-export const describeCapability = name => CAPABILITIES[name];
+
+// So is a packaged page reader: "read:<reader>". It stays out of CAPABILITIES, whose
+// keys open chrome.* namespaces.
+export const readerCapability = reader => `read:${reader}`;
+const READ = Object.fromEntries(Object.entries(READERS).map(([reader, { label }]) => [readerCapability(reader), label]));
+
+export const isCapability = name => Object.hasOwn(CAPABILITIES, name) || Object.hasOwn(READ, name) || ACTION.test(name);
+export const describeCapability = name => CAPABILITIES[name] ?? READ[name];
 
 export const EVENTS = [
   'tabs.onCreated', 'tabs.onUpdated', 'tabs.onActivated', 'tabs.onRemoved', 'windows.onFocusChanged',
