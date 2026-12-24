@@ -4,6 +4,8 @@ body {
   margin: 0;
 }
 body {
+  display: flex;
+  flex-direction: column;
   background: var(--surface);
 }
 
@@ -14,9 +16,11 @@ body {
   align-items: center;
   justify-content: center;
   gap: var(--s3);
-  min-height: 100%;
+  flex: 1 0 auto;
+  box-sizing: border-box;
+  width: 100%;
   max-width: 340px;
-  margin: auto;
+  margin: 0 auto;
   padding: var(--s5);
   text-align: center;
 }
@@ -59,24 +63,32 @@ body {
   color: var(--warn);
 }
 
-.app {
+#bar {
   display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-.app header {
-  display: flex;
+  flex: none;
   align-items: center;
   gap: var(--s2);
   padding: var(--s2) var(--s2) var(--s2) var(--s4);
   border-bottom: 1px solid var(--line);
 }
-.app .logo {
+#bar .logo {
   width: 22px;
   height: 22px;
 }
-.app header b {
+#bar b {
   flex: 1;
+}
+/* The other screens already show the logo and the name. */
+#bar:has(~ #app[hidden]) {
+  border-color: transparent;
+}
+#bar:has(~ #app[hidden]) :is(.logo, b) {
+  visibility: hidden;
+}
+.app {
+  display: flex;
+  flex: 1;
+  min-height: 0;
 }
 .app iframe {
   flex: 1;
@@ -91,6 +103,6 @@ body {
   transition: opacity 150ms 100ms;
 }
 /* A click on the app closes the menu, as a click anywhere else does. */
-.app:has([aria-expanded="true"]) iframe {
+#bar:has([aria-expanded="true"]) ~ .app iframe {
   pointer-events: none;
 }

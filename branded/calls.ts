@@ -1,6 +1,7 @@
 import type { browserRuntime } from "../shared/integrations/browser";
+import type { Operation } from "../shared/integrations/types";
 import { record } from "../shared/integrations/validate";
-import type { Access } from "./load";
+import type { Access } from "./app";
 
 type Deps = {
   access: Access;
@@ -9,7 +10,7 @@ type Deps = {
     typeof browser.storage.local,
     "get" | "set" | "remove" | "getKeys"
   >;
-  readPage: (name: string, tabId?: number) => Promise<unknown>;
+  readPage: (name: string) => Promise<unknown>;
   // The chosen account, or undefined when the person has to choose one first.
   headers: () => Promise<Record<string, string> | undefined>;
 };
@@ -35,14 +36,24 @@ export function appCalls({
       throw Error("Name a stored value.");
     return own + value;
   };
+  // One action of the service, for the account the person chose.
+  async function send(operation: Operation | undefined, input: unknown) {
+    // The list of accounts is the same for all of them.
+    if (operation && operation.id === access.account?.action)
+      return runtime.execute(operation, input);
+    const chosen = await headers();
+    if (!chosen) throw Error("CHOOSE_ACCOUNT");
+    return runtime.execute(operation, input, chosen);
+  }
   return {
+    send,
     async call(method: unknown, params: unknown): Promise<unknown> {
       const args = record(params) ? params : {};
       switch (method) {
         case "log":
           console[args.level === "error" ? "error" : "info"](
             `[${access.name}]`,
-            args.message,
+            String(args.message).slice(0, 2000),
           );
           return;
         case "store.get": {
@@ -56,21 +67,13 @@ export function appCalls({
         case "integration": {
           const { integrationId, operationId, input } = args;
           need(`api:${integrationId}:${operationId}`);
-          const operation = access.operations[String(operationId)];
-          // The list of accounts is the same for all of them.
-          if (operationId === access.account?.action)
-            return runtime.execute(operation, input);
-          const chosen = await headers();
-          if (!chosen) throw Error("CHOOSE_ACCOUNT");
-          return runtime.execute(operation, input, chosen);
+          return send(access.operations[String(operationId)], input);
         }
         case "page.read": {
-          const { name, tabId } = args;
+          // Always the tab the person is looking at: the app cannot pick another.
+          const { name } = args;
           need("read:" + name);
-          return readPage(
-            String(name),
-            Number.isInteger(tabId) ? (tabId as number) : undefined,
-          );
+          return readPage(String(name));
         }
         default:
           throw Error(`This app cannot use "${method}".`);

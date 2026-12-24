@@ -1,6 +1,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "wxt";
+// Unset turns links off.
+import { site } from "./scripts/site.mjs";
 
 // The sandbox, onboarding page and SDK run in separate documents or script
 // worlds. Preserve their relative URLs and keep build-only sources private.
@@ -46,9 +48,18 @@ const icons = Object.fromEntries(
 export default defineConfig({
   // The extension to load in Chrome: build/chrome. The connector bundles sit next to it in build/host.
   outDir: "build",
-  outDirTemplate: "chrome",
+  outDirTemplate: process.env.TANSY_OUT ?? "chrome",
+  vite: () => ({ define: { __SITE__: JSON.stringify(site) } }),
   modules: ["@wxt-dev/module-react"],
   hooks: {
+    // The panel of a business's app is the one its own extension has.
+    "entrypoints:found"(_wxt, found) {
+      found.push({
+        name: "linked",
+        type: "unlisted-page",
+        inputPath: resolve("branded/entrypoints/sidepanel/index.html"),
+      });
+    },
     "build:publicAssets"(_wxt, files) {
       // The connector that onboarding hands to the user. See extension/installer.js.
       for (const [relativeDest, source] of Object.entries({
@@ -87,7 +98,9 @@ export default defineConfig({
       "contextMenus",
       "notifications",
       "declarativeNetRequest",
+      ...(site ? ["identity"] : []),
     ],
+    ...(site ? { externally_connectable: { matches: [site + "/*"] } } : {}),
     optional_permissions: [
       "tabGroups",
       "bookmarks",

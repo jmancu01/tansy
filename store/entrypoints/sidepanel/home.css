@@ -1,0 +1,25 @@
+#choices button {
+  justify-content: flex-start;
+  gap: var(--s3);
+}
+#choices .logo {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
+#choices:empty {
+  display: none;
+}
+
+/* The app covers the list. */
+#linked {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--surface);
+}
+body:has(#linked) #home {
+  visibility: hidden;
+}

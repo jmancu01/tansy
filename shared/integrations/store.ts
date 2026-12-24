@@ -98,9 +98,31 @@ export async function connect(integration: Integration, token?: string) {
   if (service.session || before?.session) await syncWatchers(all);
 }
 
+// The service of an app opened from a link, for the person's own version of it.
+// A connection they already have to the same address serves it as it is.
+export async function adopt(
+  app: string,
+  service: Service,
+  operations: Integration["operations"],
+) {
+  const { id, origin } = service;
+  const before = known(await integrations(), id);
+  if (before && before.origin !== origin)
+    throw Error(
+      `"${id}" is already connected to ${before.origin}. Remove it in Settings, then try again.`,
+    );
+  await update((all) => {
+    if (!before) all[id] = { ...service, app, operations: {} };
+    // The last app copied has the sign-in the person uses now.
+    else if (before.app) all[id] = { ...before, app };
+  });
+  await addOperations(id, Object.values(operations));
+}
+
 export async function disconnect(id: string) {
   const before = known(await integrations(), id);
-  if (before?.auth !== "session") await host("disconnect", { id });
+  if (before?.auth !== "session" && !before?.app)
+    await host("disconnect", { id });
   const all = await update((all) => {
     delete all[id];
   });

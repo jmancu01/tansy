@@ -8,7 +8,8 @@ import { install } from '../scripts/install.mjs';
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-export async function launch(extensionDir, { claude, codex, env = process.env } = {}) {
+// `before` runs with the browser open and the extension not yet added.
+export async function launch(extensionDir, { claude, codex, env = process.env, before, userScripts = true } = {}) {
   const bin = process.env.CHROME || chromium.executablePath();
   if (!fs.existsSync(bin)) throw new Error('Install Chrome for Testing with pnpm exec playwright install chromium --no-shell, or set CHROME.');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'tansy-profile-'));
@@ -21,7 +22,16 @@ export async function launch(extensionDir, { claude, codex, env = process.env } 
       await exited;
       clearTimeout(timer);
     }
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+    // On Linux, Chrome's other processes can write to the profile for a moment longer.
+    for (let left = 20; ; left--) {
+      try {
+        fs.rmSync(profile, { recursive: true, force: true });
+        break;
+      } catch (error) {
+        if (!left) throw error;
+        await sleep(100);
+      }
+    }
   };
   try {
     if (claude || codex) install({
@@ -35,14 +45,14 @@ export async function launch(extensionDir, { claude, codex, env = process.env } 
       '--use-mock-keychain', '--password-store=basic',
       `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--window-size=1200,800', 'about:blank'],
       { env, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
-    return { ...await connect(child, extensionDir), close };
+    return { ...await connect(child, extensionDir, before, userScripts), close };
   } catch (error) {
     await close();
     throw error;
   }
 }
 
-async function connect(child, extensionDir) {
+async function connect(child, extensionDir, before, userScripts) {
   const pending = new Map();
   const listeners = [];
   let id = 0, buffer = '', failure;
@@ -106,7 +116,9 @@ async function connect(child, extensionDir) {
     await tab.until(`location.href === ${JSON.stringify(expected)} && document.readyState === "complete"`);
     return tab;
   };
+  await before?.({ cdp, open, attach });
   const { id: extensionId } = await cdp('Extensions.loadUnpacked', { path: extensionDir });
+  if (!userScripts) return { cdp, on: fn => listeners.push(fn), open, attach, extensionId };
   // Flip "Allow User Scripts" in this temporary profile only.
   const settings = await open('chrome://extensions');
   await settings.until('!!chrome.developerPrivate');

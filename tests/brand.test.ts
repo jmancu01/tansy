@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   cpSync,
   mkdtempSync,
@@ -10,8 +11,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { accounts } from "../branded/accounts";
+import { packageLimit, readPackage } from "../branded/app";
 import { appCalls } from "../branded/calls";
-import { loadBrand, readBrand } from "../branded/load";
+import { loadBrand, packBrand, readBrand } from "../branded/load";
 
 const harbor = resolve("tests/fixtures/brands/harbor");
 
@@ -74,6 +76,71 @@ test("a brand that could not work is refused before the build", () => {
   }
 });
 
+test("a brand is packaged as one file that reads back the same", () => {
+  const folder = mkdtempSync(join(tmpdir(), "brand-"));
+  try {
+    const file = join(folder, "app.json");
+    const run = (...args: string[]) =>
+      spawnSync(process.execPath, [resolve("scripts/brand.mjs"), ...args], {
+        cwd: folder,
+        encoding: "utf8",
+      });
+    assert.equal(run(harbor, "--package", "app.json").status, 0);
+    const written = readFileSync(file, "utf8");
+    assert.equal(written, packBrand(harbor));
+    const app = JSON.parse(written);
+    assert.deepEqual(readPackage(app).package, app);
+    assert.equal(app.format, 1);
+    assert.equal(app.key, undefined);
+
+    const both = run(harbor, "--package", "app.json", "--out", "build");
+    assert.equal(both.status, 1);
+    assert.match(both.stderr, /Usage/);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("a packaged app that asks for too much or does not add up is refused", () => {
+  const good = JSON.parse(packBrand(harbor));
+  assert(JSON.stringify(good).length < packageLimit);
+  const refuses = (change: (app: any) => void, reason: RegExp) => {
+    const app = structuredClone(good);
+    change(app);
+    assert.throws(() => readPackage(app), reason);
+  };
+  for (const value of [null, [], "app", {}])
+    assert.throws(() => readPackage(value), /not a packaged app/);
+  refuses((app) => (app.format = 2), /not a packaged app/);
+  refuses((app) => (app.id = "../x"), /"id"/);
+  refuses((app) => (app.name = "x".repeat(46)), /45 characters/);
+  refuses((app) => (app.version = "latest"), /"version"/);
+  refuses((app) => (app.site = "http://harbor.example"), /HTTPS/);
+  refuses((app) => (app.icon = "https://harbor.example/icon.svg"), /SVG/);
+  refuses((app) => (app.icon = "<svg>" + "x".repeat(100_000)), /100 KB/);
+  refuses((app) => (app.html += "x".repeat(600_000)), /600 KB/);
+  refuses((app) => (app.theme.accent = "red;}"), /accent/);
+  refuses((app) => delete app.access, /"access" is missing/);
+  refuses((app) => (app.access.service.auth = "session"), /./);
+  refuses((app) => (app.access.service.origin = "http://api.example"), /./);
+  refuses((app) => (app.access.account.action = "notes.create"), /"account"/);
+  refuses((app) => {
+    const { operations } = app.access;
+    operations.other = operations["notes.create"];
+  }, /has another id/);
+  // The sign-in screen words what `access` says, so it has to be the app's.
+  refuses((app) => app.access.capabilities.pop(), /does not match/);
+  refuses((app) => (app.access.name = "Other"), /does not match/);
+  for (const capability of ["tabs", "pages", "api:other:notes.list"])
+    refuses((app) => {
+      app.html = app.html.replace('"read:maps"', `"${capability}"`);
+      app.access.capabilities[0] = capability;
+    }, /gives only page readers/);
+  // What the reader does not know goes no further.
+  const extra = { ...good, key: "x", access: { ...good.access, more: 1 } };
+  assert.deepEqual(readPackage(extra).package, good);
+});
+
 test("the app reaches only its own data and its declared actions", async () => {
   const { access } = loadBrand(harbor);
   const saved: Record<string, unknown> = {
@@ -134,6 +201,21 @@ test("the app reaches only its own data and its declared actions", async () => {
   assert.equal(await app.call("store.get", { key: "integration:harbor" }), 1);
   await app.forget();
   assert.deepEqual(Object.keys(saved), ["integration:harbor"]);
+});
+
+test("an app reads only the tab the person is looking at", async () => {
+  const { access } = loadBrand(harbor);
+  const asked: unknown[][] = [];
+  const app = appCalls({
+    access,
+    runtime: { execute: async () => ({}) },
+    storage: {} as typeof browser.storage.local,
+    readPage: async (...args: unknown[]) => void asked.push(args),
+    headers: async () => ({}),
+  });
+  await app.call("page.read", { name: "maps", tabId: 7 });
+  assert.deepEqual(asked, [["maps"]]);
+  await assert.rejects(app.call("page.read", { name: "mail" }), /cannot use/);
 });
 
 test("a person with several teams chooses one, and one is never asked", async () => {

@@ -1,3 +1,4 @@
+import { linkedSession } from "../linked";
 import { describeWrite } from "./describe";
 import { callSite } from "./session";
 import { host, integrations } from "./store";
@@ -50,6 +51,8 @@ export async function callIntegration(
   const { title, ...call } = operation;
   const sent = anyOutput ? { ...call, output: {} } : call;
   try {
+    if (integration.app)
+      return await (await linkedSession(integration.app)).send(sent, input);
     // A token is added by the local connector, a browser session by the site's tab.
     return integration.auth === "session"
       ? await callSite(integration, sent, input)

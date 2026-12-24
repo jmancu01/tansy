@@ -12,6 +12,8 @@ The first argument is the brand's folder. This writes `<out>/<id>/`, to load wit
 
 With `pnpm`, a relative path starts at the root of this repository. To start at the folder you are in, run the script itself: `node <tansy>/scripts/brand.mjs <brand folder>`.
 
+To open the app inside Tansy from a link instead, write it as one file with `node <tansy>/scripts/brand.mjs <brand folder> --package <file>`. See [apps from a link](app-links.md).
+
 ## Add a brand
 
 This repository is public and holds only what every brand shares: the shell in `branded/` and the app templates. Keep each brand in a folder outside it. `tests/fixtures/brands/harbor` is a complete fictional example.
@@ -29,7 +31,7 @@ This repository is public and holds only what every brand shares: the shell in `
 | `name`, `description` | Shown by Chrome and on the sign-in screen. Up to 45 and 132 characters. |
 | `version` | Chrome's version format, such as `1.0.0`. Raise it for each upload to the Chrome Web Store. |
 | `site` | The business's website. |
-| `createMore` | Where **Create more with Tansy** leads. |
+| `createMore` | Where **Create more with Tansy** leads. Not part of the packaged file. |
 | `theme` | `accent` as `#rrggbb` and an optional `mode`: `light`, `dark` or `auto`. It applies to the panel and to the app. |
 | `app` | File name of the app. |
 | `actions` | Ids of the operations the app uses. |

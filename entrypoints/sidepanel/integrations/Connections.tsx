@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { I } from "../../../extension/kit.js";
+import { show } from "../../../shared/linked";
 import { disconnect } from "../../../shared/integrations/store";
 import type { Integration } from "../../../shared/integrations/types";
 import { Icon } from "../Chat";
@@ -22,6 +23,10 @@ export const integrationError = (error: unknown) =>
   error instanceof Error
     ? (codes[error.message] ?? error.message)
     : "Something went wrong.";
+
+// Its sign-in belongs to an app opened from a link, which is where to change it.
+const openApp = async (share: string) =>
+  show((await browser.windows.getCurrent()).id!, share);
 
 export function IntegrationsList({
   open,
@@ -62,7 +67,11 @@ export function IntegrationsList({
                   className="item"
                   disabled={busy}
                   title="Update the connection"
-                  onClick={() => open(integration)}
+                  onClick={() =>
+                    integration.app
+                      ? void openApp(integration.app)
+                      : open(integration)
+                  }
                 >
                   <ServiceIcon origin={origin} name={id} />
                   <span className="t">

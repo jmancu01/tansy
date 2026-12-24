@@ -57,6 +57,9 @@ export type Service = {
 // declares the actions it uses as "api:<integration>:<operation>" capabilities.
 export type Integration = Service & {
   docs?: string; // public index to look up further actions
+  // The app opened from a link whose sign-in the extension uses for this
+  // service, without the local connector. See shared/linked.ts.
+  app?: string;
   operations: Record<string, Operation>;
 };
 

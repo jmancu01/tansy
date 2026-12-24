@@ -44,5 +44,8 @@ export function parseTool(html) {
   };
 }
 
+// The same tool with some fields of its header changed.
+export const withHeader = (html, fields) => html.replace(META, (_, json) => `<!-- tansy ${JSON.stringify({ ...JSON.parse(json), ...fields })} -->`);
+
 // Is there anything to look at before it runs?
 export const previewable = html => { try { const t = parseTool(html); return t.ui && t.surface !== 'background' && /<[a-z]/i.test(t.markup.replace(/<style[\s\S]*?<\/style>/gi, '')); } catch { return false; } };

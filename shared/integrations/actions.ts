@@ -18,7 +18,7 @@ export async function findActions(
 ): Promise<Actions | undefined> {
   const all = await integrations();
   if (only && !Object.hasOwn(all, only))
-    throw Error("Reconnect the service in Settings.");
+    throw Error("Open the linked app and sign in first.");
   const candidates = only ? [all[only]!] : Object.values(all);
   if (!candidates.length || !goal.trim()) return;
   const { chosen, ids } = await plan(goal, candidates, ask);

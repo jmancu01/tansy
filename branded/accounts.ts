@@ -1,6 +1,6 @@
 import type { browserRuntime } from "../shared/integrations/browser";
 import { record } from "../shared/integrations/validate";
-import type { Access } from "./load";
+import type { Access } from "./app";
 
 type Deps = {
   access: Access;

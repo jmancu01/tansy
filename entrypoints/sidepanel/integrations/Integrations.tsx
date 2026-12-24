@@ -43,7 +43,7 @@ export function IntegrationSetup({
       <main id="view">
         <div className="plain settings api-settings">
           {typeof start === "string" || proposed ? (
-            <p>Choose an existing connection in Settings.</p>
+            <p>Open the app from its original link to connect.</p>
           ) : (
             <form
               onSubmit={async (e) => {
