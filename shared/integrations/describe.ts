@@ -1,5 +1,5 @@
 import { describeCapability } from "../../extension/capabilities.js";
-import { routeId } from "./openapi";
+import { routeId } from "./validate";
 import type { CallInput, Integration, Operation } from "./types";
 import { record } from "./validate";
 

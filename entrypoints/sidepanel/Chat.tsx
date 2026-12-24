@@ -1,5 +1,5 @@
 import { CornerDownLeft, Plug } from "lucide-react";
-import { connectCommand } from "./integrations/command";
+import { connectCommand, commandName } from "./integrations/command";
 import { Proposal } from "./integrations/Proposal";
 import type { Integration } from "../../shared/integrations/types";
 import { ContextPicker, References, SiteLinks } from "./Context";
@@ -720,8 +720,6 @@ export function ChatView({
       );
   }
   const written = !!draft.trim() || images.length > 0;
-  // "/connect acme.com" goes to the agent, which researches the API and proposes
-  // the integration. Build tool chats have no agent and open the setup instead.
   const [dismissed, dismiss] = useState("");
   const connect =
     picking ||
@@ -742,7 +740,7 @@ export function ChatView({
   async function submit(now = false) {
     if (!canSubmit) return;
     if (setup) {
-      if (!restricted) return setDraft("/connect ");
+      if (!restricted) return setDraft(commandName + " ");
       setDraft("");
       return options.connect(connect);
     }
@@ -935,10 +933,10 @@ export function ChatView({
             suggestConnect &&
             e.key === "Tab" &&
             !e.shiftKey &&
-            draft !== "/connect "
+            draft !== commandName + " "
           ) {
             e.preventDefault();
-            setDraft("/connect ");
+            setDraft(commandName + " ");
             return;
           }
           if (e.key === "Enter" && !e.shiftKey) {
@@ -965,7 +963,7 @@ export function ChatView({
             <Plug size={18} />
           </span>
           <span>
-            <b>/connect</b>
+            <b>{commandName}</b>
             <small>
               {restricted || !/\s$/.test(draft)
                 ? "Connect an app or API"

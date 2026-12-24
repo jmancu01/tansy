@@ -55,8 +55,7 @@ test("a brand that could not work is refused before the build", () => {
     refuses({ createMore: "javascript:alert(1)" }, /HTTPS/);
     refuses({ app: "../notes.html" }, /HTML file/);
     refuses({ app: "missing.html" }, /Found no app/);
-    // Found among the templates, for another service.
-    refuses({ app: "lifty.html" }, /asks for "api:lifty:/);
+    refuses({ app: "tab-manager.html" }, /asks for "tabs"/);
     refuses({ account: { label: "team" } }, /"account" needs/);
     refuses(
       {

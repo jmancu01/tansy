@@ -1,11 +1,8 @@
-import { propose, sameConnection } from "../../shared/integrations/actions";
-import { describePage, readPage } from "../../shared/integrations/discover";
+import { setupTool } from "./integrations/setup-tool";
 import { callIntegration } from "../../shared/integrations/dispatch";
 import { valid } from "../../shared/integrations/request";
-import { describeScan, scan } from "../../shared/integrations/session";
 import {
   actionsGuide,
-  addOperations,
   integrations,
   listGuide,
   type Actions,
@@ -911,6 +908,14 @@ async function removeSaved(id: string, context: ToolContext) {
   return [text("Deleted app " + JSON.stringify(app.name) + ".")];
 }
 
+export type SetupHelpers = {
+  text: typeof text;
+  optional: typeof optional;
+  number: typeof number;
+  targetTab: typeof targetTab;
+  reloadTab: typeof reloadTab;
+};
+
 export async function runTool(
   name: string,
   input: Record<string, unknown>,
@@ -969,47 +974,8 @@ export async function runTool(
       draft.saved(saved.id);
       return { content: [text(JSON.stringify({ id: saved.id, saved: true }))] };
     }
-    if (name === "read_docs") {
-      const url = optional(input, "url");
-      if (!url) throw new Error("Pass url.");
-      const page = await readPage(url);
-      return { content: [text(describePage(page, optional(input, "search")))] };
-    }
-    if (name === "propose_integration") {
-      if (!context.onProposal)
-        throw new Error("Integrations are unavailable for this request.");
-      const { integration, actions, imported } = await propose(input);
-      context.signal?.throwIfAborted();
-      const all = await integrations();
-      const known = Object.hasOwn(all, integration.id)
-        ? all[integration.id]
-        : undefined;
-      // The user already decided where this integration's sign-in goes, so its
-      // action library is the agent's to extend and correct.
-      if (known && sameConnection(known, integration)) {
-        const proposed = Object.values(integration.operations);
-        const first = await addOperations(integration.id, proposed, true);
-        const rest = await addOperations(integration.id, imported);
-        return {
-          content: [
-            text(
-              `Saved to the connected "${integration.id}" integration: ${first.added + rest.added} added, ${first.corrected} corrected. An action keeps its route and whether Tansy asks before it. Try the reads with call_action.`,
-            ),
-          ],
-        };
-      }
-      context.onProposal(integration, actions);
-      const count = actions
-        ? actions + (actions === 1 ? " action" : " actions")
-        : "actions looked up in docs as apps need them";
-      return {
-        content: [
-          text(
-            `Shown to the user for review with ${count}. It is not connected yet: the user reviews it, ${integration.auth === "bearer" ? "enters the token" : integration.auth === "oauth" ? "signs in on the service's page" : "checks how it signs in"} and connects it. Say what you found and what is unverified, then wait for the user.`,
-          ),
-        ],
-      };
-    }
+    const setup = await setupTool(name, input, context, { text, optional, number, targetTab, reloadTab });
+    if (setup) return setup;
     if (name === "call_action") {
       const id = optional(input, "integration");
       const action = optional(input, "action");
@@ -1100,16 +1066,6 @@ export async function runTool(
 
     const tab = await targetTab(context.tabId);
     context.signal?.throwIfAborted();
-    if (name === "scan_api") {
-      const seconds = Math.min(Math.max(number(input, "seconds") ?? 3, 1), 30);
-      const report = await scan(
-        tab,
-        input.reload === true ? () => reloadTab(tab.id!) : undefined,
-        seconds,
-        context.signal,
-      );
-      return { content: [text(describeScan(report))] };
-    }
     switch (name) {
       case "screenshot":
         return { content: await screenshot(tab) };

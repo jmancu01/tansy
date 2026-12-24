@@ -36,7 +36,7 @@ assert.doesNotMatch(
   ["background.js", "sidepanel.html", "welcome.html"]
     .map((file) => readFileSync(join(harbor.folder, file), "utf8"))
     .join(),
-  /lifty/i,
+  /api\.directory\.example/i,
 );
 
 const answers = {

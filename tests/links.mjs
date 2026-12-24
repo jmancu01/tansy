@@ -155,6 +155,11 @@ const externally_connectable = { matches: [origin + "/*"] };
 const full = read(join(builds.full, "manifest.json"));
 assert.deepEqual(full.externally_connectable, externally_connectable);
 assert(full.permissions.includes("identity"));
+// The full public build can run a linked app and edit a copy, but its agent
+// must never advertise the private provider setup tools.
+const mcp = readFileSync(join(builds.full, "host/mcp.mjs"), "utf8");
+assert.match(mcp, /call_action/);
+assert.doesNotMatch(mcp, /propose_integration|read_docs|scan_api/);
 // Without a site there is none of this.
 const usual = read(join(root, "build/chrome/manifest.json"));
 assert.equal(usual.externally_connectable, undefined);

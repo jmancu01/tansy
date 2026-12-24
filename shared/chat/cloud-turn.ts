@@ -1,3 +1,4 @@
+import { setupQuestions } from "../integrations/setup";
 import { getSettings } from "../../extension/ai.js";
 import type { Settings } from "../../entrypoints/sidepanel/settings";
 import type { Action, Chat, Pending } from "../../entrypoints/sidepanel/state";
@@ -23,9 +24,7 @@ const actions = {
   screenshot: "Share a screenshot?",
   list_apps: "Share saved app details?",
   tool_guide: "Share this app’s source?",
-  read_docs: "Read this public page?",
-  propose_integration: "Read this API’s documentation?",
-  scan_api: "Share how this page calls its API?",
+  ...setupQuestions,
   call_action: "Call this API and share the answer?",
 };
 
@@ -38,9 +37,6 @@ function confirmation(call: CloudCall, context: ToolContext) {
       return;
     case "tool_guide":
       if (!call.input.id && !context.draft?.id) return;
-      break;
-    case "propose_integration": // The user reviews the proposal itself in the chat.
-      if (!call.input.docs) return;
       break;
   }
   return actions[call.name];
