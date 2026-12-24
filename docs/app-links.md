@@ -1,6 +1,13 @@
 # Apps from a link
 
-A site can offer a business's app through a link. The link opens the app in Tansy's side panel, with the business's name, icon and colors. It needs no local connector, no **Allow User Scripts** and no model. The panel is the one [branded extensions](branded-extensions.md) have, from the same code in `branded/`.
+A site can offer a business's app through a link. The link opens the app in Tansy's side panel, with the business's name, icon and colors. It needs no local connector and no model. **Allow User Scripts** is needed only to [work with pages](#work-with-pages). The panel is the one [branded extensions](branded-extensions.md) have, from the same code in `branded/`.
+
+## Tansy and Tansy for Business
+
+- **Tansy** is this extension, and the engine. It runs apps, reaches websites and asks the person for access. Anyone can change a website or build an app with it, and keeps what they make.
+- **Tansy for Business** is the service that serves the code of business apps to that engine. It holds each package, publishes its versions and can turn an app off. It can also run the server side, such as sign-in and calls to the business's API. The Tansy team manages the packages.
+
+A change to an app is a new package on the service. The extension stays the same, so the Chrome Web Store reviews nothing. Only a change to the engine, such as a new method for apps, needs a new version of the extension.
 
 ## Build Tansy for a site
 
@@ -10,66 +17,120 @@ TANSY_SITE=https://apps.example pnpm build
 
 `TANSY_SITE` is one origin: `https://…`, or `http://localhost:<port>` to try it out. The manifest then has `externally_connectable` for that origin and the `identity` permission. Without it, links are off and the manifest has neither.
 
-## The build for the Chrome Web Store
+## The Chrome Web Store build
 
-```sh
-TANSY_SITE=https://apps.example pnpm build:store
-```
+Run `pnpm build:store` for the unified extension. The default site is `https://tansy-business.vercel.app`. Set `TANSY_SITE` to a different origin for a test build. See [release and review instructions](web-store.md) for permissions and packaging.
 
-This builds a smaller Tansy that only opens apps from links. It has no chat, agent, connector, library or templates. It writes `build/store/`, to load unpacked, and `build/store-<version>.zip`, to upload. With `node scripts/store.mjs --out <folder>` they go to that folder.
+The ZIP omits the development key. The unpacked folder uses `extension-key.txt` by default. Set `TANSY_STORE_KEY` to the public key from the original dashboard item to reproduce its ID and sign-in callback in a local profile. The connector installer reads the running extension's ID.
 
-The code is in `store/`: a manifest, a worker of a few lines and the screen for no apps or several. Everything else is shared with the full Tansy and with branded extensions.
+An update of the same item preserves linked apps, sign-ins and drafts. The unified version requests more permissions than the links-only 0.3.0 release. Users may need to accept the new permissions to resume using Tansy.
 
-The toolbar button opens the only app. With several it lists them, and with none it says how to add one. From Chrome 142 it does so each time the panel opens. In earlier versions a window goes back to the app it had open until Chrome restarts. The menu has **Your apps** when there are several, and no **Make your own version**.
+## What a linked app can do
 
-### Permissions
+The site provides HTML and JavaScript. The following steps describe how the extension runs that code and handles its requests.
 
-| Permission | Why |
-|---|---|
-| `sidePanel` | The app opens in the side panel. |
-| `storage` | Keeps the installed apps, their sign-ins and their data. |
-| `identity` | Opens the sign-in page of the business's service. |
-| `scripting` | Runs the packaged page readers, such as the one for Google Maps, when the user asks an app for it. |
-| The site (`host_permissions`) | Reads `app.json`, and finds the open page of the link after an installation. |
-| `https://*/*` (`optional_host_permissions`) | Nothing until the user signs in to an app. Then Chrome asks for the exact sites of that app: its API, the addresses that register the client and exchange the sign-in, and the sites of its page readers. |
-
-Before the installation Chrome shows one warning: “Read and change your data on” the site.
-
-**Sign in to …** asks Chrome for the sites of that app in one prompt, before anything is sent. If the user denies it, the screen says so and the button asks again. An update that needs another site asks from its **Allow and continue** screen. If the user takes a site back in Chrome's settings, the app asks for it before it opens. **Remove** gives back the sites no other app uses. Chrome does not ask again for a site the user allowed before.
-
-### The extension id
-
-The store gives the extension its id, so the ZIP has no `key`. The unpacked folder has one, which keeps the id, and with it the address the sign-in returns to, the same on every computer. It is the key in `extension-key.txt`. Set `TANSY_STORE_KEY` to the public key from the store's dashboard to use the id of the published extension.
-
-### Moving to the full Tansy
-
-Both builds keep the same data under the same names, so a full Tansy with the same id and `TANSY_SITE` opens the installed apps with their sign-ins. Its manifest asks for more, so Chrome disables an extension updated from the store until the user accepts that.
-
-## For reviewers: what an app can do
-
-An app is HTML and JavaScript that the site publishes. Google allows code from outside the package in contexts [isolated from extension APIs](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements), as long as the full functionality of the extension can still be determined. This is the whole path in the store build, which is not minified:
-
-1. **Download.** `download` in `shared/linked.ts` reads `<site>/a/<share>/app.json` from the one site in the manifest. `readPackage` in `branded/app.ts` refuses it unless it is a known format, with one service and a fixed list of its operations. Each operation has its method, its route and the shape of its input and output. It is stored as data.
-2. **Isolation.** The code runs only in `sandbox.html`, a sandboxed page with an opaque origin and no extension APIs. Its policy starts at `default-src 'none'`. It allows scripts of the package and `eval`, which is what runs the app, and no requests, frames, forms, pop-ups, or images from other sites. `store/isolate.js` first removes `chrome` and WebRTC, which that policy does not cover. The policy of the extension's own pages (`frame-src 'self'`) keeps the app from moving its frame to another site.
+1. **Download.** `download` in `shared/linked.ts` reads `<site>/a/<share>/app.json` from the one site in the manifest. `readPackage` in `branded/app.ts` refuses it unless it is a known format, with a fixed list of the operations of each service. Each operation has its method, its route and the shape of its input and output. It is stored as data.
+2. **Isolation.** The panel embeds `linked-sandbox.html` with only scripts enabled on the iframe. The document has an opaque origin, a restricted SDK and a policy starting with `default-src 'none'`. It allows the packaged scripts and evaluation of app code. It blocks direct fetches, external images and form submissions. The panel restricts frames to its own origin. `extension/isolate.js` removes WebRTC and the residual Chrome object before the app runs.
 3. **Bridge.** The app can only send messages to its panel, which passes them to the worker. `appCalls` in `branded/calls.ts` lists all the methods and refuses any other:
 
 | Method | What it does | Checks |
 |---|---|---|
 | `log` | Writes a line to the worker's console | Text of up to 2,000 characters |
 | `store.get`, `store.set`, `store.remove` | The app's own saved values | The name is text and gets this app's prefix, so no other data can be named |
-| `integration` | One operation of the app's service | The app declared it, and the input fits its schema. The worker builds the address from the stored origin and route, adds the sign-in and checks the answer |
+| `integration` | One operation of one of the app's services | The app declared it, and the input fits its schema. The worker builds the address from the stored origin and route, adds the sign-in of that service and checks the answer |
 | `page.read` | One page reader of the package (`extension/readers.js`) | The app declared it. The reader's code is in the package and runs only on its own sites |
+| `page.run` | The app's own code, in the page of the active tab or of the tab it names | The app declared `pages`, and `tabs` to name one. The tab shows one of the app's sites and **Allow User Scripts** is on |
+| `chrome` | `tabs.query`, `tabs.get`, `tabs.create`, `tabs.update` and `tabs.remove`, and nothing else of Chrome | The app declared `tabs`. Every address is on one of its sites. See [Go through pages](#go-through-pages) |
 
-The app never receives a token, a permission or a way to run code outside its page. A new version that adds an operation, a reader or a site waits for the user's approval.
+The app never receives a token or a Chrome permission. A new version that adds a service, an operation, a reader, a site or a way to work with pages waits for the user's approval.
 
-In the app, `tk` has `log`, `store`, `integration`, `page.read`, `toast`, `confirm`, `busy`, `copy` and `onCleanup`. The build leaves the rest out of `sdk.js` and `sandbox.js` (`store/trim.ts`). An app meant for this build should carry its images as data, and use buttons instead of form submission or links to other sites.
+In the app, `tk` has `chrome`, `log`, `store`, `integration`, `page.read`, `page.run`, `toast`, `confirm`, `busy`, `copy` and `onCleanup`. The build leaves the rest out of `linked-sdk.js` and `linked-sandbox.js` (`extension/trim.ts`). An app meant for this build should carry its images as data, and use buttons instead of form submission or links to other sites.
+
+## Work with pages
+
+An app can read and change any website. It declares `pages`, and its sites in `matches`:
+
+```html
+<!-- tansy {"name":"Leads","surface":"panel","matches":["https://*.linkedin.com/*"],"capabilities":["pages","api:harbor:notes.create"]} -->
+```
+
+`matches` takes Chrome match patterns for `http` and `https`. Without it, the app works on every website. The sign-in screen names the sites, and a new version that adds one asks first. `access.sites` in the package holds the same list, and `readPackage` refuses a package where they differ.
+
+`await tk.page.run(code)` runs a string of code in the active tab and returns the value of its last expression, waiting for a promise. The code runs through `chrome.userScripts`, in a world of its own: it sees the page's document, but not the page's variables, Tansy or other apps.
+
+| Error | Meaning |
+|---|---|
+| `USER_SCRIPTS_OFF` | **Allow User Scripts** is off. The panel shows a notice with a button to Chrome's settings, and hides it once the switch is on. The rest of the app keeps working |
+| `NO_PAGE` | The tab does not show one of the app's sites, or is gone |
+
+Chrome reports no error of the code itself: when it throws, the answer is `null`. Catch errors inside the code and return them.
+
+`page.read("maps")` needs no switch, so prefer it for Google Maps.
+
+### Go through pages
+
+An app that also declares `tabs` can open pages of its sites, go from one to the next and work in tabs that are not in front:
+
+```js
+const { id } = await tk.chrome.tabs.create({ url, active: false });
+while ((await tk.chrome.tabs.get(id)).status !== "complete")
+  await new Promise((done) => setTimeout(done, 200));
+const name = await tk.page.run("document.querySelector('h1')?.textContent", { tabId: id });
+await tk.chrome.tabs.remove(id);
+```
+
+`create` and `update` take `url` and `active`. Tansy carries out each request itself and checks it:
+
+- Every address has to be on the app's sites.
+- `query` lists only tabs on those sites. A tab the app opened that ends up elsewhere shows neither its address nor its title.
+- `page.run` fixes the document first and checks its site afterwards, on each call. A page that moves on to another site answers `NO_PAGE`.
+- `remove` closes only tabs the app opened.
+
+There are no events, cookies, history or downloads. The panel runs this code, so a walk stops when the panel closes, and the tabs it opened stay open. Go slowly and start it from a button: a site can limit an account that opens many pages.
+
+### Change a site on every visit
+
+A second file, named in `visit` of `brand.json`, runs in each page of its sites when the page loads. It has the format of a personal page tool, without a card or capabilities:
+
+```html
+<!-- tansy {"name":"Leads on profiles","surface":"page","ui":false,"matches":["https://*.linkedin.com/*"]} -->
+<script>
+const { notes } = await tk.integration("harbor").call("notes.list");
+</script>
+```
+
+It becomes `page` in the package, and its sites `access.visits`. Tansy registers it with Chrome while the app is on and the person is signed in to at least one of its services, or agreed to an app without any. It needs **Allow User Scripts**, and **it works with the panel closed**. A new version replaces it. Signing out, turning the app off and removing it take it away, also from pages that are open.
+
+The script can use `tk.log`, `tk.store` and the operations that read. An operation that writes is refused, because the page around the script could press its buttons. Leave writes to the panel, which shares the same `tk.store`.
+
+## Services
+
+A service is an API the app signs in to. An app can use one, several or none. Harbor's package, with one, has `service`, `operations` and an optional `account` in `access`. Any other number goes in a list:
+
+```json
+"services": [
+  { "service": { "id": "harbor", "…": "…" }, "operations": {}, "account": {} },
+  { "service": { "id": "pier", "…": "…" }, "operations": {} }
+]
+```
+
+`brand.json` has the [same list](branded-extensions.md#several-services-or-none), with a file of actions for each. Both forms are format 1. Packages with the first form stay as they are.
+
+- **Several.** Each service has its own sign-in, tokens, account and operations. The first screen has a button for each, and the app opens after the first one. A service that is missing, or whose session ended, has a note over the app with **Connect**. Its operations answer `AUTH_EXPIRED` and the others work. The menu has **Disconnect** for each one. When a service connects, the app starts again so that it can load its data, unless it holds text that is not saved.
+- **None.** With `"services": []` there is no sign-in. The first screen says what the app can do and has one button, **Open**. No code of the app runs before the person presses it.
+
+Changing from one to the other keeps what the person has: the sign-in and account of every service that stays, and the app's data. A service that leaves is signed out.
+
+## Versions of Tansy
+
+A version of Tansy from before `pages`, `tabs`, `visit` or `services` refuses a package that has them. It keeps the copy it has, and cannot add the app for the first time.
 
 ## What the site serves
 
 | Address | Content |
 |---|---|
 | `/a/<share>` | The page with the button. `<share>` is 4 to 64 letters, digits, `_` or `-`. |
-| `/a/<share>/app.json` | The app, as `application/json`, without a redirect. Up to 800 KB. |
+| `/a/<share>/app.json` | The app, as `application/json`, without a redirect. Up to 800 KB. Or `{"format":1,"disabled":true}` to [turn it off](#turn-an-app-off). |
 
 `node <tansy>/scripts/brand.mjs <brand folder> --package <file>` writes `app.json` from a [brand folder](branded-extensions.md#add-a-brand). `readPackage` in `branded/app.ts` describes and checks the format. The script and Tansy both use it, so an app that Tansy would refuse is not written.
 
@@ -86,7 +147,7 @@ Send `tansy:open` straight from the click. Chrome opens a side panel only for a 
 
 ## Use an app
 
-1. **Sign in.** The screen names the app and says in one line what it can do. Tansy words that line from the access the app has.
+1. **Sign in**, or press **Open** when the app has no service. The screen names the app and says in one line what it can do. Tansy words that line from the access the app has.
 2. **Choose an account**, when the service has several.
 3. **Use it.** A write is sent when the user presses the app's own button, because the app is exactly the one the site published.
 
@@ -94,23 +155,38 @@ The menu has **Change workspace** (or the service's own word for it), **Make you
 
 Each window remembers what its panel shows, on every tab, since an app may work with other sites. A new window starts with the last choice made in any window.
 
-**Make your own version** saves a copy in the library under its own name and opens a chat to edit it. The copy follows Tansy's rules: it asks for access on Run and before every write. It calls the service with the sign-in of the app it comes from, so it needs no connector. When several apps use the same service, that is the last one copied. Editing it in chat needs an account or a model, as any other app does.
+**Make your own version** saves a copy in the library under its own name and opens a chat to edit it. The copy follows Tansy's rules: it asks for access on Run and before every write. It calls each service with the sign-in of the app it comes from, so it needs no connector. It is a copy of the panel, without the script for every visit. When several apps use the same service, that is the last one copied. Editing it in chat needs an account or a model, as any other app does.
 
 **Remove** signs out and deletes the app and its data from Chrome. The registration of the client at the service stays, as after **Sign out**. A copy stays in the library and answers `AUTH_EXPIRED` until the user opens the link and signs in again.
 
 ## Updates
 
-Tansy asks the site for the app each time the panel opens it, and uses the copy it keeps when the site does not answer. A new version that adds a capability, an operation or a host waits: the first screen says what it adds, and the app opens after **Allow and continue**. When nobody is signed in there is no such screen, because the sign-in screen describes the new version.
+Tansy asks the site for the app each time the panel opens it, every five minutes while the panel stays open, and when the panel comes back into view. It uses the copy it keeps when the site does not answer. A site that takes longer than 2.5 seconds does not hold the app back: the new version arrives while the person uses the old one.
+
+An open panel takes a new version by starting the app again, with nothing to press. It waits while there is:
+
+- text the person typed that the app has not cleared, or an open dialog
+- a call without an answer
+- a tab the app opened
+- activity in the last minute, or in the last two seconds when the person has not touched the app yet
+
+A new version that adds a service, a capability, an operation, a site or a host waits for the next time the app opens. The first screen says what it adds, and the app opens after **Allow and continue**. When nobody is signed in there is no such screen, because the first screen describes the new version.
+
+## Turn an app off
+
+The site answers `{"format":1,"disabled":true}` at `/a/<share>/app.json`, with status 200 and as `application/json`. Tansy then does not open the app and deletes the code it keeps, including the script for every visit. The panel says that the app is turned off, and the rest of Tansy goes on. An open panel notices within five minutes. When it holds text that is not saved, it stays in view with a note, and Tansy already refuses its calls.
+
+- **Any other answer changes nothing.** With a network error, a 404 or a 5xx, Tansy uses the copy it keeps.
+- **The sign-in and the app's data stay** until the person chooses **Remove**. They work again when the site serves the app at the same link. Access that was already agreed to is not asked for again.
+- **A person's own version goes on.** It is theirs, and calls the service while its sign-in lasts. To stop every call, the service has to refuse them.
 
 ## What keeps apps apart
 
 - `shared/linked-worker.ts` answers messages from the site's own top page only. It checks the origin again after Chrome does.
 - `shared/linked.ts` downloads only from that site, without cookies, redirects or referrer, and keeps each app under its own prefix in `chrome.storage.local`: the app, its sign-in, its account and its data.
-- A panel page can reach only the app named in its own address. It never receives a token. The app runs in the sandbox, where `fetch`, `XMLHttpRequest` and sockets are blocked. Images and links to other sites still work, as in a branded extension.
+- A panel page can reach only the app named in its own address. It never receives a token. Tokens of two services never mix: each has its own record and goes only to its own origin. The app runs in the sandbox, where `fetch`, `XMLHttpRequest` and sockets are blocked. The panel blocks pop-ups and the app must bundle its images.
 - `chrome.storage.local` is closed to content scripts and user scripts in every build of Tansy.
 
 ## Test
 
-`pnpm test:links` builds the full Tansy and the store build into `build/test-links`, for a local site with the fictional brand, and takes both through the same steps in a real Chrome. `node tests/links.mjs store` or `full` runs one. The service and its sign-in window are fakes. Set `SHOTS=<folder>` to save screenshots.
-
-The test cannot press Chrome's permission prompt. It checks that the prompt is asked for, stands in for a denial, and allows the sites through Chrome's settings page. From there on the permissions are Chrome's own.
+`pnpm test:links` builds unified Tansy and the legacy fixture under `build/test-links` for a local test site. Both run in Chrome against a fictional business and simulated service. The tests cover the limited SDK, storage boundaries, blocked external images and pop-ups, and preservation of the signed-in session after upgrading. They also cover pages, tabs and the script for every visit, with **Allow User Scripts** off and on; new versions and the end of an app in an open panel; and apps with two services or none, including an update from a package with one. Each journey has its own Chrome and they run at the same time. Name one to run it alone, such as `node tests/links.mjs updates`. The legacy flow simulates the optional host permission prompt. Set `SHOTS=<folder>` to save screenshots.

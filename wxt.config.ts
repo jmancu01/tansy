@@ -1,8 +1,11 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "wxt";
+import { trim } from "./extension/trim";
 // Unset turns links off.
 import { site } from "./scripts/site.mjs";
+
+const store = process.env.TANSY_STORE_OUT;
 
 // The sandbox, onboarding page and SDK run in separate documents or script
 // worlds. Preserve their relative URLs and keep build-only sources private.
@@ -47,13 +50,18 @@ const icons = Object.fromEntries(
 
 export default defineConfig({
   // The extension to load in Chrome: build/chrome. The connector bundles sit next to it in build/host.
-  outDir: "build",
-  outDirTemplate: process.env.TANSY_OUT ?? "chrome",
+  outDir: store || "build",
+  outDirTemplate: store ? "store" : (process.env.TANSY_OUT ?? "chrome"),
+  ...(store ? { zip: { artifactTemplate: "store-{{version}}.zip" } } : {}),
   vite: () => ({ define: { __SITE__: JSON.stringify(site) } }),
   modules: ["@wxt-dev/module-react"],
   hooks: {
     // The panel of a business's app is the one its own extension has.
     "entrypoints:found"(_wxt, found) {
+      if (store) {
+        const scan = found.findIndex(({ name }) => name === "watch-scan");
+        if (scan !== -1) found.splice(scan, 1);
+      }
       found.push({
         name: "linked",
         type: "unlisted-page",
@@ -61,6 +69,26 @@ export default defineConfig({
       });
     },
     "build:publicAssets"(_wxt, files) {
+      if (site) {
+        // Linked apps get a smaller SDK and a stricter document policy than personal tools.
+        const dir = resolve(".wxt/linked");
+        mkdirSync(dir, { recursive: true });
+        const read = (name: string) =>
+          readFileSync(resolve("extension", name), "utf8");
+        for (const [relativeDest, source] of Object.entries({
+          "linked-sdk.js": trim(read("sdk.js")),
+          "linked-sandbox.js":
+            read("isolate.js") + read("quiet.js") + trim(read("sandbox.js")),
+        })) {
+          const absoluteSrc = resolve(dir, relativeDest);
+          writeFileSync(absoluteSrc, source);
+          files.push({ relativeDest, absoluteSrc });
+        }
+        files.push({
+          relativeDest: "linked-sandbox.html",
+          absoluteSrc: resolve("extension/linked-sandbox.html"),
+        });
+      }
       // The connector that onboarding hands to the user. See extension/installer.js.
       for (const [relativeDest, source] of Object.entries({
         "host/main.mjs": "build/host/main.mjs",
@@ -81,7 +109,7 @@ export default defineConfig({
     name: "Tansy",
     description:
       "Change any website and build your own tools by chatting with Claude or Codex.",
-    key: readFileSync("extension-key.txt", "utf8").trim(),
+    ...(store ? {} : { key: readFileSync("extension-key.txt", "utf8").trim() }),
     minimum_chrome_version: "138",
     permissions: [
       "favicon",
@@ -136,7 +164,9 @@ export default defineConfig({
         ]),
       ),
     },
-    sandbox: { pages: ["sandbox.html"] },
+    sandbox: {
+      pages: ["sandbox.html", ...(site ? ["linked-sandbox.html"] : [])],
+    },
     content_security_policy: {
       sandbox:
         "sandbox allow-scripts allow-forms allow-modals allow-popups; script-src 'self' 'unsafe-inline' 'unsafe-eval'; object-src 'none';",

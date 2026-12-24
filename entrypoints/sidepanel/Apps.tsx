@@ -188,7 +188,7 @@ function LibraryList(
       },
     ]);
     // Businesses' apps, added from a link, open over the whole panel.
-    for (const { share, app, addedAt } of linked)
+    for (const { share, app, addedAt, disabled } of linked)
       rows.push([
         linkedKey(share),
         {
@@ -197,8 +197,8 @@ function LibraryList(
           surface: "panel",
           linked: true,
           name: app.name,
-          description: app.description,
-          html: app.html,
+          description: disabled ? "Turned off" : app.description,
+          html: [app.html, app.page].filter(Boolean).join("\n\n"),
           image: iconOf(app),
           updatedAt: addedAt,
         },

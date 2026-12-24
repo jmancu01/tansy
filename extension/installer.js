@@ -33,7 +33,10 @@ export async function buildInstaller(windows = false) {
     if (!response.ok) throw new Error('This build of Tansy is missing its connector.');
     return [path, await response.text()];
   }));
-  parts.unshift(['extension-key.txt', chrome.runtime.getManifest().key]);
+  // A Web Store upload has no development key. Register only the running extension.
+  const id = chrome.runtime.id;
+  if (!/^[a-p]{32}$/.test(id)) throw new Error('Invalid Chrome extension ID.');
+  parts.unshift(['extension-id.txt', id]);
   const script = windows ? windowsInstaller(parts) : `#!/bin/sh
 # Installs the Tansy connector for this copy of the extension.
 set -eu

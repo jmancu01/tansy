@@ -1,5 +1,6 @@
 import { parseTool } from "../extension/parse.js";
 import { READERS } from "../extension/readers.js";
+import { serviceName } from "../shared/integrations/describe";
 import type { Operation, Service } from "../shared/integrations/types";
 import {
   checkOperation,
@@ -18,7 +19,8 @@ export type Shell = {
   name: string;
   description: string;
   theme: Theme;
-  account?: string; // what the service calls each one, e.g. "workspace"
+  // `account` is what the service calls each one, e.g. "workspace".
+  services: { id: string; name: string; account?: string }[];
   createMore?: string; // only an extension of its own has it
   // Only in Tansy: the icon as an image address, and what the app can do.
   icon?: string;
@@ -30,7 +32,8 @@ export type App = {
   code: string;
   capabilities: string[];
   theme: Theme;
-  writes: string[];
+  writes: string[]; // as "<service>:<operation>"
+  pages?: boolean; // it needs Allow User Scripts for some of what it does
 };
 // How a service with several workspaces per person lists them, and the header
 // that names one in each call.
@@ -43,14 +46,22 @@ export type Account = {
   detail?: string; // tells apart accounts that share a name
   header: string;
 };
-// What the worker needs to answer the app.
-export type Access = {
-  name: string;
+// A service the app uses, with a sign-in and an account of its own.
+export type Connection = {
   service: Service;
   operations: Record<string, Operation>;
-  capabilities: string[];
   account?: Account;
 };
+// What the worker needs to answer the app. An app with one service can name it
+// here, as every package did at first. "services" holds any number, or none.
+export type Access = {
+  name: string;
+  capabilities: string[];
+  // As Chrome match patterns: where "pages" and "tabs" work, and where the
+  // package's own page script runs on every visit.
+  sites?: string[];
+  visits?: string[];
+} & (Connection | { services: Connection[] });
 export type Package = {
   format: 1;
   version: string;
@@ -61,8 +72,18 @@ export type Package = {
   icon: string; // SVG source
   theme: Theme;
   html: string;
+  page?: string; // a tool of surface "page", for every visit to a site
   access: Access;
 };
+
+export const connections = (access: Access): Connection[] =>
+  "services" in access ? access.services : [access];
+// The operation behind "api:<service>:<operation>".
+export function operationOf(access: Access, service: string, id: string) {
+  const { operations = {} } =
+    connections(access).find((one) => one.service.id === service) ?? {};
+  return Object.hasOwn(operations, id) ? operations[id] : undefined;
+}
 
 export const packageLimit = 800_000; // bytes of JSON
 
@@ -124,11 +145,83 @@ function checkAccount(
   };
 }
 
+export const everySite = "*://*/*";
+// The websites in the app's "matches". Chrome checks each address against them.
+function pageSites(matches: string[]) {
+  return matches.map((pattern) => {
+    if (pattern === "<all_urls>") return everySite;
+    check(
+      /^(\*|https?):\/\/(\*|(\*\.)?[a-z\d-]+(\.[a-z\d-]+)*)\/\S*$/.test(
+        pattern,
+      ),
+      `"${pattern}" is not a website pattern such as https://*.example.com/*.`,
+    );
+    return pattern;
+  });
+}
+
+// What the headers of the package say about pages, for `access`.
+export function pageAccess(html: string, page?: unknown) {
+  const { capabilities, matches } = parseTool(html);
+  const pages = capabilities.includes("pages");
+  check(
+    pages || !capabilities.includes("tabs"),
+    'The app asks for "tabs" without "pages".',
+  );
+  if (page === undefined) return pages ? { sites: pageSites(matches) } : {};
+  check(text(page, 200_000), "The page script takes up to 200 KB of HTML.");
+  const visit = parseTool(page);
+  check(
+    visit.surface === "page" && !visit.ui && !visit.capabilities.length,
+    'The page script needs "surface":"page", "ui":false and no capabilities.',
+  );
+  return {
+    ...(pages ? { sites: pageSites(matches) } : {}),
+    visits: pageSites(visit.matches),
+  };
+}
+
+function checkConnection(value: unknown): Connection {
+  check(record(value), "A service is missing.");
+  const { service } = value;
+  checkService(service);
+  check(service.oauth, "A business's app signs in with OAuth.");
+  check(record(value.operations), "The operations are missing.");
+  const operations: Record<string, Operation> = {};
+  for (const [key, operation] of Object.entries(value.operations)) {
+    checkOperation(operation);
+    check(operation.id === key, `Operation "${key}" has another id.`);
+    operations[key] = operation;
+  }
+  const account = checkAccount(value.account, operations);
+  return { service, operations, ...(account ? { account } : {}) };
+}
+function checkConnections(access: Record<string, unknown>) {
+  const { services } = access;
+  if (services === undefined) return checkConnection(access);
+  check(
+    Array.isArray(services) &&
+      services.length <= 10 &&
+      ["service", "operations", "account"].every(
+        (field) => access[field] === undefined,
+      ),
+    '"services" is a list of up to 10, instead of "service".',
+  );
+  const found = services.map(checkConnection);
+  check(
+    new Set(found.map(({ service }) => service.id)).size === found.length,
+    "Two services have the same id.",
+  );
+  return { services: found };
+}
+
 // Refuses an app that could not work or that asks for more than the panel of a
-// business gives: page readers and the listed actions of one service.
+// business gives: pages of the sites it names, page readers and the listed
+// actions of its services.
 export function readPackage(value: unknown) {
   check(record(value) && value.format === 1, "This is not a packaged app.");
-  const { id, name, description, version, site, icon, html, access } = value;
+  const { id, name, description, version, site, icon, html, page, access } =
+    value;
   check(
     typeof id === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(id),
     '"id" takes lowercase letters, digits and hyphens.',
@@ -148,37 +241,41 @@ export function readPackage(value: unknown) {
   const theme = checkTheme(value.theme);
 
   check(record(access), '"access" is missing.');
-  const { service } = access;
-  checkService(service);
-  check(service.oauth, "A business's app signs in with OAuth.");
-  check(record(access.operations), "The operations are missing.");
-  const operations: Record<string, Operation> = {};
-  for (const [key, operation] of Object.entries(access.operations)) {
-    checkOperation(operation);
-    check(operation.id === key, `Operation "${key}" has another id.`);
-    operations[key] = operation;
-  }
-  const account = checkAccount(access.account, operations);
+  const used = checkConnections(access);
 
   const app = parseTool(html);
   const readers: (keyof typeof READERS)[] = [];
+  const { sites, visits }: Pick<Access, "sites" | "visits"> = pageAccess(
+    html,
+    page,
+  );
+  const services = "services" in used ? used.services : [used];
+  const actions = new Set(
+    services.flatMap(({ service, operations }) =>
+      Object.keys(operations).map((action) => `api:${service.id}:${action}`),
+    ),
+  );
   for (const capability of app.capabilities) {
+    if (capability === "pages" || capability === "tabs") continue;
     const reader = capability.replace(/^read:/, "");
     if (capability === "read:" + reader && Object.hasOwn(READERS, reader))
       readers.push(reader as keyof typeof READERS);
     else
       check(
-        Object.keys(operations).some(
-          (action) => capability === `api:${service.id}:${action}`,
-        ),
-        `The app asks for "${capability}". The panel of a business gives only page readers and its listed actions.`,
+        actions.has(capability),
+        `The app asks for "${capability}". The panel of a business gives only pages, tabs, page readers and its listed actions.`,
       );
   }
   check(
     access.name === name &&
-      JSON.stringify(access.capabilities) === JSON.stringify(app.capabilities),
+      JSON.stringify(access.capabilities) ===
+        JSON.stringify(app.capabilities) &&
+      JSON.stringify([access.sites, access.visits]) ===
+        JSON.stringify([sites, visits]),
     '"access" does not match the app.',
   );
+  // Every package with one service has its fields in this order.
+  const { account, ...connection } = { account: undefined, ...used };
   const known: Package = {
     format: 1,
     version,
@@ -189,30 +286,40 @@ export function readPackage(value: unknown) {
     icon,
     theme,
     html,
+    ...(page === undefined ? {} : { page: page as string }),
     access: {
       name,
-      service,
-      operations,
+      ...connection,
       capabilities: app.capabilities,
+      ...(sites ? { sites } : {}),
+      ...(visits ? { visits } : {}),
       ...(account ? { account } : {}),
-    },
+    } as Access,
   };
   return {
     package: known,
     // The sites this app sends requests to or reads.
     hosts: [
       ...new Set([
-        ...[service.origin, service.oauth.token, service.oauth.register].map(
-          (url) => new URL(url).origin + "/*",
+        ...services.flatMap(({ service: { origin, oauth } }) =>
+          [origin, oauth!.token, oauth!.register].map(
+            (url) => new URL(url).origin + "/*",
+          ),
         ),
         ...readers.flatMap((reader) => READERS[reader].hosts),
+        ...(sites ?? []),
+        ...(visits ?? []),
       ]),
     ],
     shell: {
       name,
       description,
       theme,
-      ...(account ? { account: account.label } : {}),
+      services: services.map(({ service: { id }, account }) => ({
+        id,
+        name: serviceName(id),
+        ...(account ? { account: account.label } : {}),
+      })),
     } satisfies Shell,
     app: {
       name: app.name,
@@ -220,9 +327,12 @@ export function readPackage(value: unknown) {
       code: app.code,
       capabilities: app.capabilities,
       theme,
-      writes: Object.values(operations)
-        .filter((op) => op.effect === "write")
-        .map((op) => op.id),
+      writes: services.flatMap(({ service, operations }) =>
+        Object.values(operations)
+          .filter((op) => op.effect === "write")
+          .map((op) => `${service.id}:${op.id}`),
+      ),
+      ...(sites || visits ? { pages: true } : {}),
     } satisfies App,
   };
 }

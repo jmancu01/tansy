@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; form-action 'none'; base-uri 'none'">
+<link rel="stylesheet" href="ui/ui.css">
+<style>/* The scrollbar belongs to the root, and the mode is set on the body. */
+:root:has(body[data-mode=dark]) { color-scheme: dark; } :root:has(body[data-mode=auto]) { color-scheme: light dark; }
+body { margin: 0; padding: 16px; background: var(--surface); }</style>
+<body class="ui">
+<div id="root"></div>
+<script src="ui/ui.js"></script>
+<script src="linked-sdk.js"></script>
+<script src="linked-sandbox.js"></script>

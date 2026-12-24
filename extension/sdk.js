@@ -1,5 +1,5 @@
 // Runtime given to every tool, in the sandbox page, after ui/ui.js.
-// <full> The store build leaves out these parts: see store/trim.ts.
+// <full> The linked runtime leaves out these parts: see extension/trim.ts.
 // Also loaded into user-script worlds.
 // </full>
 globalThis.__tansySdk = (() => {
@@ -17,13 +17,16 @@ globalThis.__tansySdk = (() => {
     emit = (path, args) => (listeners[path] || []).forEach(fn => {
       try { fn(...args); } catch (e) { tk.log('error', e.message); }
     });
+    // </full>
     const proxy = path => new Proxy(function () {}, {
       get(_, p) {
         if (typeof p === 'symbol' || p === 'then') return undefined;
+        // <full>
         if (/\.on[A-Z]\w*$/.test(path)) {
           if (p === 'addListener') return fn => subscribe(path, fn);
           if (p === 'removeListener') return fn => { listeners[path] = (listeners[path] || []).filter(f => f !== fn); };
         }
+        // </full>
         return proxy(path ? `${path}.${p}` : p);
       },
       apply(_, __, args) {
@@ -33,12 +36,9 @@ globalThis.__tansySdk = (() => {
         return result;
       }
     });
-    // </full>
     const show = a => a instanceof Error ? a.message : typeof a === 'string' ? a : JSON.stringify(a);
     const tk = {
-      // <full>
       chrome: proxy(''),
-      // </full>
       log: (...a) => {
         const level = a.length > 1 && ['info', 'warn', 'error'].includes(a[0]) ? a.shift() : 'info';
         return call('log', { level, message: a.map(show).join(' ').slice(0, 2000) }).catch(() => {});
@@ -61,9 +61,7 @@ globalThis.__tansySdk = (() => {
       ai: (prompt, system) => call('ai', { prompt, system }),
       // </full>
       page: {
-        // <full>
         run: (code, opts = {}) => call('page.run', { code: String(code), ...opts }),
-        // </full>
         read: (name, opts = {}) => call('page.read', { ...opts, name })
       },
       // <full>

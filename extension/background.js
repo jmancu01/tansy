@@ -88,7 +88,7 @@ async function approve({ id, capabilities, updatedAt }) {
 }
 
 let sources; // Chrome injects a shared file only once per page, even across worlds.
-async function pageScripts(t, token) {
+export async function pageScripts(t, token) {
   sources ??= Promise.all(['ui/ui.js', 'ui/ui.css', 'sdk.js'].map(async file => {
     const response = await fetch(chrome.runtime.getURL(file));
     if (!response.ok) throw new Error('Could not load ' + file);
@@ -740,6 +740,7 @@ export function registerToolRuntime() {
   instances.clear();
   chrome.runtime.onUserScriptConnect?.addListener(connect);
   chrome.runtime.onUserScriptMessage?.addListener((m, sender, reply) => {
+    if (String(m?.token).startsWith('linked:')) return; // shared/linked-visits.ts answers
     answer(rpc(m?.token, m?.method, m?.params), reply);
     return true;
   });

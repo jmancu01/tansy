@@ -112,9 +112,9 @@ A business can have its own small Chrome extension, with its name, icon, colors,
 
 ## Apps from a link
 
-A site can also offer a business's app through a link that opens it inside Tansy, in the same panel and with the business's name and colors. Set `TANSY_SITE=<origin>` when you build Tansy to accept links from that site. See [apps from a link](docs/app-links.md).
+A site can also offer a business's app through a link that opens it inside Tansy, in the same panel and with the business's name and colors. Set `TANSY_SITE=<origin>` when you build Tansy to accept links from that site. The app can work with the websites it names and sign in to several services, once the person allows it. Tansy is the engine that runs the app, and the site only serves its code. See [apps from a link](docs/app-links.md).
 
-`TANSY_SITE=<origin> pnpm build:store` builds a small Tansy for the Chrome Web Store that only opens those apps. It has no access to other websites until the user signs in to an app.
+`pnpm build:store` packages personal tools, chat, the connector and linked apps together for the original Chrome Web Store item. It accepts links from `https://tansy-business.vercel.app` by default. See [release and review instructions](docs/web-store.md).
 
 ## Tansy Cloud (private preview)
 

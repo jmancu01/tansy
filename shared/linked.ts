@@ -1,16 +1,21 @@
+import { accountKey } from "../branded/accounts";
 import {
+  connections,
+  everySite,
+  operationOf,
   packageLimit,
   readPackage,
   type Access,
   type Package,
 } from "../branded/app";
-import { light, type Opened } from "../branded/messages";
+import { light, type Off, type Opened } from "../branded/messages";
+import { hasOpenTabs } from "../branded/pages";
 import { brandSession, type Area } from "../branded/session";
 import { describeCapability } from "../extension/capabilities.js";
 import { actionTitle, serviceName } from "./integrations/describe";
 import { json } from "./integrations/execute";
 import type { Operation } from "./integrations/types";
-import { canonical } from "./integrations/validate";
+import { canonical, record } from "./integrations/validate";
 
 // Apps of businesses, opened from a link on one site. Each is kept as the site
 // delivered it, apart from the library of apps the person makes and edits.
@@ -25,7 +30,12 @@ export const isShare = (value: unknown): value is string =>
 export type Linked = {
   share: string;
   addedAt: number;
-  app: Package; // what the person agreed to
+  rev?: string; // another one each time this is saved
+  // What the person agreed to. While the site has the app turned off this has
+  // no code: the rest says what comes back without asking again.
+  app: Package;
+  disabled?: true;
+  agreed?: true; // only for an app with no service, where no sign-in says it
   update?: { at: number; app: Package }; // waits for their approval
 };
 
@@ -88,67 +98,166 @@ export async function linkedSession(share: string) {
   if (!linked) throw Error("AUTH_EXPIRED");
   return sessionOf(linked);
 }
+const signsIn = ({ access }: Package) => connections(access).length > 0;
+// Whether the person agreed to what the app can do, and still does.
+export const isActive = async (linked: Linked) =>
+  signsIn(linked.app) ? sessionOf(linked).active() : !!linked.agreed;
+
+// Whether a version with more access has to wait for them.
+const hasSaid = async (linked: Linked) =>
+  (await isActive(linked)) || sessionOf(linked).asking();
+
+// For the app itself, in the panel and in pages. The person's own versions keep
+// using linkedSession.
+export async function panelSession(share: string, type?: string) {
+  const linked = await find(share);
+  if (!linked) throw Error("AUTH_EXPIRED");
+  if (linked.disabled && type !== "signOut") throw Error("APP_DISABLED");
+  if (!signsIn(linked.app) && !linked.agreed) throw Error("ACCESS_DENIED");
+  return sessionOf(linked);
+}
 
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 const list = (items: Iterable<string>) =>
   new Intl.ListFormat("en").format(new Set(items));
 
+const pagesOf = (pattern: string) => {
+  const host = pattern.split("/")[2]!.replace(/^\*\./, "");
+  return host === "*" ? "every website" : host;
+};
+
+const onItsOwn = "open those pages and go through them on its own";
+const everyVisit = (sites: string) => `change ${sites} on every visit`;
+
+const verbs = { read: "read", write: "change" };
+const dataOf = (doing: string, service: string) =>
+  `${doing} your ${serviceName(service)} data`;
+
 // Worded from what the app may do, never by the app.
-function describe({ service, operations, capabilities }: Access) {
-  const used = new Set(
-    capabilities.map(
-      (capability) => operations[capability.split(":")[2] ?? ""]?.effect,
-    ),
+function describe(access: Access) {
+  const { capabilities, sites, visits } = access;
+  const parts = connections(access).flatMap(({ service: { id } }) => {
+    const used = new Set(
+      capabilities.map((capability) => {
+        const [, service, action = ""] = capability.split(":");
+        return service === id && operationOf(access, id, action)?.effect;
+      }),
+    );
+    const doing = (["read", "write"] as const)
+      .filter((effect) => used.has(effect))
+      .map((effect) => verbs[effect]);
+    return doing.length ? [dataOf(doing.join(" and "), id)] : [];
+  });
+  parts.push(
+    ...capabilities
+      .filter((capability) => capability.startsWith("read:"))
+      .map((capability) => lower(describeCapability(capability)!)),
   );
-  const parts = capabilities
-    .filter((capability) => capability.startsWith("read:"))
-    .map((capability) => lower(describeCapability(capability)!));
-  const verbs = [used.has("read") && "read", used.has("write") && "change"];
-  const verb = verbs.filter(Boolean).join(" and ");
-  if (verb) parts.unshift(`${verb} your ${serviceName(service.id)} data`);
+  if (sites) parts.push(`read and change pages on ${list(sites.map(pagesOf))}`);
+  if (capabilities.includes("tabs")) parts.push(onItsOwn);
+  if (visits) parts.push(everyVisit(list(visits.map(pagesOf))));
   return parts.length ? `It can ${list(parts)}.` : "";
 }
 
-// Everything the person agrees to, each with its words.
-function scope({ service, operations, capabilities }: Access) {
-  const { origin, oauth } = service;
+// Everything the person agrees to, each with its words. A service they do not
+// have yet (`known`) is one thing to them, whatever its operations.
+function scope(access: Access, known?: string[]) {
+  const { capabilities, sites = [], visits = [] } = access;
+  const all = connections(access);
   // The effect is Tansy's to say; the title is only the app's name for it.
-  const titled = (op: Operation) =>
-    `${op.effect === "read" ? "read" : "change"} data with “${actionTitle(op)}”`;
+  const titled = (service: string, op: Operation) =>
+    known && !known.includes(service)
+      ? dataOf(verbs[op.effect], service)
+      : `${verbs[op.effect]} ${all.length > 1 ? serviceName(service) + " " : ""}data with “${actionTitle(op)}”`;
   return new Map<string, string>([
-    ...capabilities.map((capability): [string, string] => {
-      const operation = operations[capability.split(":")[2] ?? ""];
+    ...sites.map((pattern): [string, string] => [
+      "page " + pattern,
+      "read and change pages on " + pagesOf(pattern),
+    ]),
+    ...visits.map((pattern): [string, string] => [
+      "visit " + pattern,
+      everyVisit(pagesOf(pattern)),
+    ]),
+    ...capabilities.flatMap((capability): [string, string][] => {
+      // Its sites say it.
+      if (capability === "pages") return [];
+      if (capability === "tabs") return [[capability, onItsOwn]];
+      const [, service = "", action = ""] = capability.split(":");
+      const operation = operationOf(access, service, action);
       return [
-        capability,
-        operation
-          ? titled(operation)
-          : lower(describeCapability(capability) ?? capability),
+        [
+          capability,
+          operation
+            ? titled(service, operation)
+            : lower(describeCapability(capability) ?? capability),
+        ],
       ];
     }),
-    ...Object.values(operations).map((op): [string, string] => [
-      `${op.effect} ${op.method} ${op.path}`,
-      titled(op),
+    ...all.flatMap(({ service: { id, origin, oauth }, operations }) => [
+      ...Object.values(operations).map((op): [string, string] => [
+        `${id} ${op.effect} ${op.method} ${op.path}`,
+        titled(id, op),
+      ]),
+      ...[origin, oauth!.authorize, oauth!.token, oauth!.register].map(
+        (url): [string, string] => [
+          new URL(url).origin,
+          "connect to " + new URL(url).host,
+        ],
+      ),
     ]),
-    ...[origin, oauth!.authorize, oauth!.token, oauth!.register].map(
-      (url): [string, string] => [
-        new URL(url).origin,
-        "connect to " + new URL(url).host,
-      ],
-    ),
   ]);
 }
 function added(before: Access, after: Access) {
   const agreed = scope(before);
-  return [...scope(after)].flatMap(([key, words]) =>
-    agreed.has(key) ? [] : [words],
+  // Every website covers any other.
+  const covered = (key: string) =>
+    agreed.has(key) ||
+    (/^(page|visit) /.test(key) &&
+      agreed.has(key.split(" ")[0] + " " + everySite));
+  const known = connections(before).map(({ service }) => service.id);
+  return [...scope(after, known)].flatMap(([key, words]) =>
+    covered(key) ? [] : [words],
   );
 }
 
 const locked = <T>(share: string, work: () => Promise<T>) =>
   navigator.locks.request(recordKey(share), work) as Promise<T>;
 const save = (linked: Linked) =>
-  browser.storage.local.set({ [recordKey(linked.share)]: linked });
+  browser.storage.local.set({
+    [recordKey(linked.share)]: { ...linked, rev: crypto.randomUUID() },
+  });
 
+// Puts a version in the place of the one the person has. Every service in both
+// keeps its sign-in and its account, and the app keeps its data.
+async function replace(now: Linked, app: Package, agreed: boolean) {
+  const { share, addedAt } = now;
+  const session = sessionOf(now);
+  const saved = area(share);
+  const next = connections(app.access).map(({ service }) => service.id);
+  const before = connections(now.app.access).map(({ service }) => service.id);
+  const moved: string[] = [];
+  for (const id of before.filter((id) => next.includes(id))) {
+    const from = accountKey(now.app.access, id);
+    const to = accountKey(app.access, id);
+    const chosen = (await saved.get(from))[from];
+    if (from === to || chosen === undefined) continue;
+    await saved.set({ [to]: chosen });
+    moved.push(from);
+  }
+  await save({
+    share,
+    addedAt,
+    app,
+    ...(agreed && !signsIn(app) ? { agreed } : {}),
+  });
+  await saved.remove(moved);
+  for (const id of before.filter((id) => !next.includes(id)))
+    await session.signOut(id);
+  await release(now.app);
+}
+
+// The app as the site has it now, or nothing when the site turned it off. Only
+// that exact answer does: any failure throws, and the kept copy goes on.
 async function download(share: string) {
   const response = await fetch(`${site}/a/${share}/app.json`, {
     credentials: "omit",
@@ -162,7 +271,9 @@ async function download(share: string) {
     !response.headers.get("content-type")?.startsWith("application/json")
   )
     throw Error("The site answered " + response.status);
-  return readPackage(await json(response, packageLimit)).package;
+  const answer: unknown = await json(response, packageLimit);
+  if (record(answer) && answer.format === 1 && answer.disabled === true) return;
+  return readPackage(answer).package;
 }
 
 const downloads = new Map<string, Promise<void>>();
@@ -177,32 +288,40 @@ function refresh(share: string, install: boolean) {
       const now = await find(share);
       // Removed while the site answered.
       if (!now && !install) return;
-      if (!now) return save({ share, addedAt: Date.now(), app });
-      const waits =
-        added(now.app.access, app.access).length > 0 &&
-        (await sessionOf(now).signedIn());
-      if (!waits) {
-        await save({ share, addedAt: now.addedAt, app });
-        return release(now.app);
+      if (!app) {
+        if (!now) throw Error("APP_DISABLED");
+        if (now.disabled) return;
+        // The code goes. The sign-in and what the person saved are theirs, and
+        // stay until they remove the app.
+        const { page: _, ...known } = now.app;
+        const { update: __, ...rest } = now;
+        return save({ ...rest, app: { ...known, html: "" }, disabled: true });
       }
+      if (!now) return save({ share, addedAt: Date.now(), app });
+      if (!now.update && !now.disabled && canonical(now.app) === canonical(app))
+        return;
+      if (!(await hasSaid(now)) || !added(now.app.access, app.access).length)
+        return replace(now, app, await isActive(now));
       const same = canonical(now.update?.app) === canonical(app);
-      if (!same) await save({ ...now, update: { at: Date.now(), app } });
+      const { disabled, ...on } = now;
+      if (!same || disabled)
+        await save({ ...on, update: { at: Date.now(), app } });
     });
   })().finally(() => downloads.delete(share));
   downloads.set(share, work);
   return work;
 }
 
+const hostsOf = (app: Package) => (app.html ? readPackage(app).hosts : []);
+
 // The light build asks Chrome for an app's sites when the person signs in, and
 // gives back the ones no other app uses. Its own site is not among them.
 async function release(before: Package) {
   if (!light) return;
   const used = (await linkedApps()).flatMap(({ app, update }) =>
-    [app, ...(update ? [update.app] : [])].flatMap(
-      (app) => readPackage(app).hosts,
-    ),
+    [app, ...(update ? [update.app] : [])].flatMap(hostsOf),
   );
-  const origins = readPackage(before).hosts.filter(
+  const origins = hostsOf(before).filter(
     (host) => host !== site + "/*" && !used.includes(host),
   );
   if (origins.length) await browser.permissions.remove({ origins });
@@ -214,31 +333,46 @@ export async function install(share: string) {
   try {
     await refresh(share, true);
   } catch (error) {
+    if (error instanceof Error && error.message === "APP_DISABLED") throw error;
     console.warn("Tansy could not add the app of this link.", error);
     throw Error("This app is not available right now.");
   }
 }
 
 // What the panel shows. The kept copy serves when the site is slow or away.
-export async function openLinked(share: string): Promise<Opened> {
+export async function openLinked(share: string): Promise<Opened | Off> {
   if (await find(share))
     await Promise.race([
       refresh(share, false).catch((error) => console.warn(error)),
       new Promise((resolve) => setTimeout(resolve, 2500)),
     ]);
-  else await install(share);
+  else
+    try {
+      await install(share);
+    } catch (error) {
+      if ((error as Error).message === "APP_DISABLED") return { off: true };
+      throw error;
+    }
   let linked = await find(share);
   if (!linked) throw Error("This app was removed.");
-  // Nobody is signed in, so the sign-in screen asks for all of it.
-  if (linked.update && !(await sessionOf(linked).signedIn())) {
-    await approve(share, linked.update.at);
+  // Nobody is signed in, so the first screen asks for all of it.
+  if (linked.update && !(await hasSaid(linked))) {
+    await approve(share, linked.update.at, false);
     linked = (await find(share))!;
   }
-  const { app, update } = linked;
-  const { shell, app: tool, hosts } = readPackage(app);
+  const { app, update, rev } = linked;
+  if (linked.disabled) {
+    const { name, theme } = app;
+    return { off: true, rev, shell: { name, theme, icon: iconOf(app) } };
+  }
+  // Turned on again with more access: there is no older code, and the screen
+  // that asks for it runs none.
+  const { shell, app: tool, hosts } = readPackage(app.html ? app : update!.app);
   return {
+    rev,
     shell: { ...shell, icon: iconOf(app), can: describe(app.access) },
     app: tool,
+    ...(!signsIn(app) && !linked.agreed ? { ask: true } : {}),
     ...(light ? { hosts, others: (await linkedApps()).length > 1 } : {}),
     ...(update
       ? {
@@ -254,13 +388,24 @@ export async function openLinked(share: string): Promise<Opened> {
 export const iconOf = ({ icon }: Package) =>
   "data:image/svg+xml," + encodeURIComponent(icon);
 
+// Asks the site again, for a panel that stays open.
+export const check = (share: string) => refresh(share, false);
+export const working = (share: string) => hasOpenTabs(share);
+
 // `at` names the version whose access was on screen.
-export const approve = (share: string, at: number) =>
+export const approve = (share: string, at: number, agreed = true) =>
   locked(share, async () => {
     const linked = await find(share);
     if (linked?.update?.at !== at) return;
-    await save({ share, addedAt: linked.addedAt, app: linked.update.app });
-    await release(linked.app);
+    await replace(linked, linked.update.app, agreed);
+  });
+
+// The first screen of an app with no sign-in. `rev` is the version it described.
+export const agree = (share: string, rev?: string) =>
+  locked(share, async () => {
+    const linked = await find(share);
+    if (!linked || linked.disabled || linked.rev !== rev) return;
+    await save({ ...linked, agreed: true });
   });
 
 // Which app a window's panel shows. Each window keeps its own choice, and a new

@@ -80,7 +80,7 @@ try {
   assert.equal(await app.ev(text("connection")), "Docks · 0 sent");
   assert.deepEqual(
     await panel.ev(
-      "['choose','change'].map(id=>document.getElementById(id).hidden)",
+      "['choose','change'].map(id=>document.getElementById(id)?.hidden ?? true)",
     ),
     [true, true],
   );
@@ -178,11 +178,11 @@ try {
   );
   assert.equal(await frames(), 0);
   await shoot("expired");
-  assert.equal(
+  assert.deepEqual(
     await panel.ev(
       "chrome.runtime.sendMessage({type:'signedIn'}).then(r=>r.result)",
     ),
-    false,
+    [],
   );
 
   // What the app saved is still there after signing in again.

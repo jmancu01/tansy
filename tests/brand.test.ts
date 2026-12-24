@@ -11,11 +11,18 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { accounts } from "../branded/accounts";
-import { packageLimit, readPackage } from "../branded/app";
+import type { Area } from "../branded/session";
+import { connections, packageLimit, readPackage } from "../branded/app";
 import { appCalls } from "../branded/calls";
 import { loadBrand, packBrand, readBrand } from "../branded/load";
 
 const harbor = resolve("tests/fixtures/brands/harbor");
+type Links = Parameters<typeof appCalls>[0]["links"];
+type Link = Links extends Map<string, infer One> ? One : never;
+const one = (
+  execute: Link["runtime"]["execute"],
+  link: Partial<Link> = {},
+): Link => ({ runtime: { execute }, headers: async () => ({}), ...link });
 
 test("a brand gets only the sites its service and its app need", () => {
   const { hosts } = loadBrand(harbor);
@@ -64,12 +71,19 @@ test("a brand that could not work is refused before the build", () => {
       /signs in with OAuth/,
     );
     writeFileSync(join(folder, "brand.json"), JSON.stringify(brand));
-    for (const capability of ["tabs", "pages", "api:harbor:notes.delete"]) {
+    for (const capability of [
+      "history",
+      "network",
+      "api:harbor:notes.delete",
+    ]) {
       writeFileSync(
         join(folder, "notes.html"),
         `<!-- tansy {"name":"Notes","capabilities":["${capability}"]} -->`,
       );
-      assert.throws(() => loadBrand(folder), /gives only page readers/);
+      assert.throws(
+        () => loadBrand(folder),
+        /gives only pages, tabs, page readers/,
+      );
     }
   } finally {
     rmSync(folder, { recursive: true, force: true });
@@ -130,12 +144,13 @@ test("a packaged app that asks for too much or does not add up is refused", () =
   }, /has another id/);
   // The sign-in screen words what `access` says, so it has to be the app's.
   refuses((app) => app.access.capabilities.pop(), /does not match/);
+  refuses((app) => (app.access.services = []), /instead of "service"/);
   refuses((app) => (app.access.name = "Other"), /does not match/);
-  for (const capability of ["tabs", "pages", "api:other:notes.list"])
+  for (const capability of ["history", "network", "api:other:notes.list"])
     refuses((app) => {
       app.html = app.html.replace('"read:maps"', `"${capability}"`);
       app.access.capabilities[0] = capability;
-    }, /gives only page readers/);
+    }, /gives only pages, tabs, page readers/);
   // What the reader does not know goes no further.
   const extra = { ...good, key: "x", access: { ...good.access, more: 1 } };
   assert.deepEqual(readPackage(extra).package, good);
@@ -149,12 +164,15 @@ test("the app reaches only its own data and its declared actions", async () => {
   const sent: unknown[] = [];
   const app = appCalls({
     access,
-    runtime: {
-      async execute(operation, input) {
-        sent.push([(operation as { id: string }).id, input]);
-        return { id: "1" };
-      },
-    },
+    links: new Map([
+      [
+        "harbor",
+        one(async (operation, input) => {
+          sent.push([(operation as { id: string }).id, input]);
+          return { id: "1" };
+        }),
+      ],
+    ]),
     storage: {
       get: async (key: string) => ({ [key]: saved[key] }),
       set: async (items: object) => void Object.assign(saved, items),
@@ -164,7 +182,8 @@ test("the app reaches only its own data and its declared actions", async () => {
       getKeys: async () => Object.keys(saved),
     } as unknown as typeof browser.storage.local,
     readPage: async (name) => ({ name }),
-    headers: async () => ({}),
+    runPage: async () => assert.fail(),
+    useTabs: async () => assert.fail(),
   });
 
   const input = { body: { text: "Hi" } };
@@ -184,6 +203,7 @@ test("the app reaches only its own data and its declared actions", async () => {
     ["integration", { integrationId: "harbor", operationId: "notes.delete" }],
     ["integration", { integrationId: "other", operationId: "notes.create" }],
     ["page.read", { name: "other" }],
+    ["page.run", { code: "1" }],
     ["chrome", { path: "tabs.query", args: [] }],
     ["fetch", { url: "https://api.harbor.example" }],
     ["signOut", {}],
@@ -208,14 +228,237 @@ test("an app reads only the tab the person is looking at", async () => {
   const asked: unknown[][] = [];
   const app = appCalls({
     access,
-    runtime: { execute: async () => ({}) },
+    links: new Map([["harbor", one(async () => ({}))]]),
     storage: {} as typeof browser.storage.local,
     readPage: async (...args: unknown[]) => void asked.push(args),
-    headers: async () => ({}),
+    runPage: async () => assert.fail(),
+    useTabs: async () => assert.fail(),
   });
   await app.call("page.read", { name: "maps", tabId: 7 });
   assert.deepEqual(asked, [["maps"]]);
   await assert.rejects(app.call("page.read", { name: "mail" }), /cannot use/);
+});
+
+test("an app runs code only on the sites its package names", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "brand-"));
+  try {
+    cpSync(harbor, folder, { recursive: true });
+    const file = join(folder, "notes.html");
+    const html = readFileSync(file, "utf8");
+    const load = (matches?: string[]) => {
+      writeFileSync(
+        file,
+        html.replace(
+          '"capabilities":["read:maps",',
+          `${matches ? `"matches":${JSON.stringify(matches)},` : ""}"capabilities":["pages",`,
+        ),
+      );
+      return loadBrand(folder);
+    };
+    const sites = ["https://*.linkedin.com/*", "https://www.google.com/maps/*"];
+    const { access, hosts } = load(sites);
+    assert.deepEqual(access.sites, sites);
+    assert.deepEqual(hosts.slice(2), sites);
+    const packed = JSON.parse(packBrand(folder));
+    assert.deepEqual(readPackage(packed).package, packed);
+    // What the person agrees to is what the app's own header says.
+    packed.access.sites.pop();
+    assert.throws(() => readPackage(packed), /does not match/);
+    delete packed.access.sites;
+    assert.throws(() => readPackage(packed), /does not match/);
+
+    // Any website, as in Tansy.
+    assert.deepEqual(load().access.sites, ["*://*/*"]);
+    for (const wrong of [
+      "linkedin.com",
+      "file:///*",
+      "chrome://*/*",
+      "https://*",
+    ])
+      assert.throws(() => load([wrong]), /not a website pattern/);
+
+    const ran: unknown[][] = [];
+    const app = appCalls({
+      access,
+      links: new Map([["harbor", one(async () => ({}))]]),
+      storage: {} as typeof browser.storage.local,
+      readPage: async () => null,
+      runPage: async (...args: unknown[]) => void ran.push(args),
+      useTabs: async () => assert.fail(),
+    });
+    // Never the page's own world, and another tab only with "tabs".
+    await app.call("page.run", { code: "1", world: "MAIN" });
+    assert.deepEqual(ran, [[sites, "1"]]);
+    await assert.rejects(
+      app.call("page.run", { code: "1", tabId: 7 }),
+      /"tabs"/,
+    );
+    await assert.rejects(app.call("chrome", { path: "tabs.query" }), /"tabs"/);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("a page script runs on its own sites and leaves writes to the panel", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "brand-"));
+  try {
+    cpSync(harbor, folder, { recursive: true });
+    const load = (header: object) => {
+      writeFileSync(
+        join(folder, "visit.html"),
+        `<!-- tansy ${JSON.stringify(header)} --><script>tk.log("hi")</script>`,
+      );
+      return loadBrand(folder);
+    };
+    writeFileSync(
+      join(folder, "brand.json"),
+      JSON.stringify({ ...readBrand(harbor), visit: "visit.html" }),
+    );
+    const good = {
+      name: "Visit",
+      surface: "page",
+      ui: false,
+      matches: ["https://*.people.example/*"],
+    };
+    const { access, app: tool } = load(good);
+    assert.deepEqual(access.visits, good.matches);
+    assert.equal(access.sites, undefined);
+    assert.equal(tool.pages, true);
+    const packed = JSON.parse(packBrand(folder));
+    assert.deepEqual(readPackage(packed).package, packed);
+    delete packed.access.visits;
+    assert.throws(() => readPackage(packed), /does not match/);
+    for (const wrong of [
+      { surface: "panel" },
+      { ui: true },
+      { capabilities: ["tabs"] },
+    ])
+      assert.throws(() => load({ ...good, ...wrong }), /page script needs/);
+
+    const app = appCalls({
+      access,
+      links: new Map([["harbor", one(async () => ({ done: true }))]]),
+      storage: { get: async () => ({}) } as unknown as Area,
+      readPage: async () => assert.fail(),
+      runPage: async () => assert.fail(),
+      useTabs: async () => assert.fail(),
+    });
+    const call = (operationId: string) =>
+      app.callFromPage("integration", { integrationId: "harbor", operationId });
+    assert.deepEqual(await call("notes.list"), { done: true });
+    await assert.rejects(call("notes.create"), /page script cannot/);
+    for (const method of ["page.run", "page.read", "chrome", "store.clear", 7])
+      await assert.rejects(app.callFromPage(method, {}), /page script cannot/);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("an app can use several services, or none", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "brand-"));
+  try {
+    cpSync(harbor, folder, { recursive: true });
+    const { service, account, ...brand } = readBrand(harbor) as Record<
+      string,
+      any
+    >;
+    const pier = {
+      id: "pier-crm",
+      origin: "https://api.pier.example",
+      auth: "oauth",
+      oauth: {
+        authorize: "https://pier.example/authorize",
+        token: "https://pier.example/token",
+        register: "https://pier.example/register",
+        scopes: [],
+      },
+    };
+    const write = (services: unknown, capabilities: string[]) => {
+      writeFileSync(
+        join(folder, "brand.json"),
+        JSON.stringify({ ...brand, services }),
+      );
+      writeFileSync(
+        join(folder, "notes.html"),
+        `<!-- tansy ${JSON.stringify({ name: "Notes", surface: "panel", matches: ["https://pages.example/*"], capabilities })} --><script>1</script>`,
+      );
+      return loadBrand(folder);
+    };
+    const both = [
+      { service, account, actions: "actions.json" },
+      { service: pier, actions: "actions.json" },
+    ];
+    // Operations may share an id: the service tells them apart.
+    const asked = ["api:harbor:notes.create", "api:pier-crm:notes.list"];
+    const { access, app, shell, hosts } = write(both, asked);
+    assert.deepEqual(
+      connections(access).map(({ service }) => service.id),
+      ["harbor", "pier-crm"],
+    );
+    assert.deepEqual(shell.services, [
+      { id: "harbor", name: "Harbor", account: "team" },
+      { id: "pier-crm", name: "Pier Crm" },
+    ]);
+    assert.deepEqual(app.writes, [
+      "harbor:notes.create",
+      "pier-crm:notes.create",
+    ]);
+    assert.deepEqual(hosts, [
+      "https://api.harbor.example/*",
+      "https://login.harbor.example/*",
+      "https://api.pier.example/*",
+      "https://pier.example/*",
+    ]);
+    const packed = JSON.parse(packBrand(folder));
+    assert.deepEqual(readPackage(packed).package, packed);
+
+    // Each call goes to its own service, and one that fails is only that one.
+    const sent: string[] = [];
+    const calls = appCalls({
+      access,
+      links: new Map([
+        ["harbor", one(async () => Promise.reject(Error("AUTH_EXPIRED")))],
+        [
+          "pier-crm",
+          one(async (operation) => {
+            sent.push((operation as { id: string }).id);
+            return {};
+          }),
+        ],
+      ]),
+      storage: {} as Area,
+      readPage: async () => null,
+      runPage: async () => null,
+      useTabs: async () => null,
+    });
+    const call = (integrationId: string, operationId: string) =>
+      calls.call("integration", { integrationId, operationId, input: {} });
+    await assert.rejects(call("harbor", "notes.create"), /AUTH_EXPIRED/);
+    await call("pier-crm", "notes.list");
+    assert.deepEqual(sent, ["notes.list"]);
+    // Declared for the other service only.
+    await assert.rejects(call("harbor", "notes.list"), /cannot use/);
+    await assert.rejects(call("pier-crm", "notes.create"), /cannot use/);
+
+    assert.throws(() => write([both[0], both[0]], []), /same id/);
+    assert.throws(
+      () => write(both, ["api:third:notes.list"]),
+      /gives only pages/,
+    );
+    assert.throws(() => write({}, []), /"services" must be a list/);
+    assert.throws(
+      () => write([{ service: pier, actions: "../x.json" }], []),
+      /name of a JSON file/,
+    );
+
+    const none = write([], ["pages"]);
+    assert.deepEqual(connections(none.access), []);
+    assert.deepEqual(none.hosts, ["https://pages.example/*"]);
+    assert.deepEqual(none.shell.services, []);
+    assert.throws(() => write([], asked), /gives only pages/);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test("a person with several teams chooses one, and one is never asked", async () => {
@@ -241,13 +484,23 @@ test("a person with several teams chooses one, and one is never asked", async ()
       return {};
     },
   };
-  const account = accounts({ access, runtime, storage });
+  const connection = connections(access)[0]!;
+  const account = accounts({ connection, key: "account", runtime, storage });
   const app = appCalls({
     access,
-    runtime,
+    links: new Map([
+      [
+        "harbor",
+        one(runtime.execute, {
+          account: connection.account,
+          headers: account.headers,
+        }),
+      ],
+    ]),
     storage,
     readPage: async () => null,
-    headers: account.headers,
+    runPage: async () => null,
+    useTabs: async () => assert.fail(),
   });
   const notes = () =>
     app.call("integration", {

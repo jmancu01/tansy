@@ -13,7 +13,7 @@ addEventListener('message', async ({ source, data }) => {
     const p = pending.get(data.seq);
     pending.delete(data.seq);
     data.ok ? p?.resolve(data.result) : p?.reject(new Error(data.error));
-  // <full> The store build leaves this out: see store/trim.ts.
+  // <full> The linked runtime leaves this out: see extension/trim.ts.
   } else if (data.type === 'event') {
     emit?.(data.path, data.args);
   } else if (data.type === 'check') {

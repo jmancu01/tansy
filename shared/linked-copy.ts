@@ -2,18 +2,20 @@ import { command } from "../entrypoints/sidepanel/tool-store";
 import { withHeader } from "../extension/parse.js";
 import { readHtmlApps } from "./catalog";
 import { adopt, disconnect, integrations } from "./integrations/store";
+import { connections } from "../branded/app";
 import { find, removeLinked, show } from "./linked";
 
 // What an app opened from a link has to do with the library of the full Tansy.
 // The light build has no library.
 
 // The person's own version is an ordinary app of the library, with Tansy's
-// rules. It calls the service through the sign-in of the app it comes from.
+// rules. It calls the services through the sign-ins of the app it comes from.
 export async function copyLinked(share: string, windowId: number) {
   const linked = await find(share);
   if (!linked) throw Error("This app was removed.");
+  if (!linked.app.html) throw Error("This app is turned off.");
   const { name, theme, html, access } = linked.app;
-  await adopt(share, access.service, access.operations);
+  await adopt(share, connections(access));
   const { id } = await command<{ id: string }>("save", {
     html: withHeader(html, { name: "My " + name, theme }),
   });

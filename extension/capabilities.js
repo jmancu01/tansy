@@ -2,7 +2,7 @@ import { READERS } from './readers.js';
 
 // What a tool can ask for. Each key is a chrome.* namespace or a special power.
 export const CAPABILITIES = {
-  // <full> The store build leaves these out: see store/trim.ts.
+  // <full> The linked runtime leaves these out: see extension/trim.ts.
   tabs: 'See, open, close and screenshot tabs',
   windows: 'Manage browser windows',
   tabGroups: 'Manage tab groups',
