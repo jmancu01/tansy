@@ -3,11 +3,12 @@
 // `read` runs inside the page: it cannot use anything defined outside its own body.
 // Keep it an arrow function: Chrome cannot inject the text of a method.
 // It checks the address again, because a tab can move on after it was chosen.
-const MAPS = ['https://www.google.com/*', 'https://www.google.com.ar/*'];
+// Add none for a business: a fix here waits for a store release, and an older Tansy
+// refuses an app that asks for a reader it does not have. The app brings that code.
 export const READERS = {
   maps: {
     label: 'Read the business open in Google Maps',
-    hosts: MAPS,
+    hosts: ['https://www.google.com/*', 'https://www.google.com.ar/*'],
     read: async () => {
       const maps = () => /^www\.google\.(com|com\.ar)$/.test(location.hostname) && location.pathname.startsWith('/maps/');
       // Beside a search, the results are a main region too, with a heading of their own.
@@ -30,79 +31,19 @@ export const READERS = {
         phone: place.querySelector('[data-item-id^="phone:tel:"]')?.dataset.itemId.slice(10) || ''
       };
     }
-  },
-  'maps-results': {
-    label: 'Read the results of a Google Maps search and open them in a background tab',
-    hosts: MAPS,
-    read: async more => {
-      if (!/^www\.google\.(com|com\.ar)$/.test(location.hostname) || !location.pathname.startsWith('/maps/')) return null;
-      const feed = document.querySelector('[role="main"] [role="feed"]');
-      if (!feed) return null;
-      const places = () => {
-        const found = new Map();
-        for (const link of feed.querySelectorAll('a[href*="/maps/place/"][aria-label]')) {
-          const id = /!1s(0x[0-9a-f]+:0x[0-9a-f]+)/i.exec(decodeURIComponent(link.href))?.[1];
-          // An advertiser can also be one of the results.
-          if (id && !found.has(id)) found.set(id, { id, name: link.getAttribute('aria-label').trim() });
-        }
-        return [...found.values()];
-      };
-      const before = places().length;
-      if (more) {
-        feed.scrollTop = feed.scrollHeight;
-        for (let wait = 0; wait < 40 && places().length === before; wait++) await new Promise(done => setTimeout(done, 100));
-      }
-      const now = places();
-      return { places: now, more: !more || now.length > before };
-    },
-    open: openPlaces
   }
-};
-
-// Goes through listings in one tab behind the person's own, and closes it. The app gives
-// Google's id of each place and never an address, so this opens nothing but listings.
-async function openPlaces(ids) {
-  if (!Array.isArray(ids) || !ids.length || ids.length > 10 || !ids.every(id => /^0x[0-9a-f]{1,16}:0x[0-9a-f]{1,16}$/i.test(id)))
-    throw new Error('"open" takes 1 to 10 ids of places.');
-  const { id: tabId } = await chrome.tabs.create({ url: 'about:blank', active: false });
-  const found = [];
-  try {
-    for (const id of ids) {
-      const url = 'https://www.google.com/maps/place//data=!4m2!3m1!1s' + id;
-      await chrome.tabs.update(tabId, { url });
-      found.push(await listingIn(tabId, id));
-    }
-  } finally {
-    await chrome.tabs.remove(tabId).catch(() => {});
-  }
-  return found;
-}
-
-async function listingIn(tabId, id) {
-  for (const end = Date.now() + 10_000; Date.now() < end; await new Promise(done => setTimeout(done, 100))) {
-    // The tab still shows the page before, or nothing yet.
-    const here = await inject(tabId, id => decodeURIComponent(location.href).toLowerCase().includes('!1s' + id.toLowerCase()), [id]);
-    if (here) return inject(tabId, READERS.maps.read);
-    if (!await chrome.tabs.get(tabId).catch(() => null)) return null;
-  }
-  return null;
-}
-
-// Fails only when the tab closed or left for a page Chrome protects.
-const inject = async (tabId, func, args) => {
-  const [answer] = await chrome.scripting.executeScript({ target: { tabId }, func, world: 'ISOLATED', ...(args && { args }) }).catch(() => []);
-  return answer?.result ?? null;
 };
 
 // Reads the given tab, or the active one. Null when it is not a page of that reader.
-export async function readPage(name, tabId, { more, open } = {}) {
+export async function readPage(name, tabId) {
   if (!Object.hasOwn(READERS, name)) throw new Error(`Unknown page reader "${name}"`);
   const reader = READERS[name];
-  if (open !== undefined && reader.open) return reader.open(open);
   // Chrome matches the address, and only for sites the extension can access.
   // That needs no "tabs" permission and keeps the reader out of every other tab.
   const tabs = await chrome.tabs.query({ url: reader.hosts, ...(tabId == null && { active: true, lastFocusedWindow: true }) });
   const tab = tabId == null ? tabs[0] : tabs.find(t => t.id === tabId);
   if (!tab) return null;
-  return inject(tab.id, reader.read, reader.open && [more === true]);
+  // Fails only when the tab closed or left for a page Chrome protects.
+  const [answer] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: reader.read, world: 'ISOLATED' }).catch(() => []);
+  return answer?.result ?? null;
 }

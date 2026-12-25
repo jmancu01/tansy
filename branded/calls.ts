@@ -15,11 +15,7 @@ type Deps = {
     typeof browser.storage.local,
     "get" | "set" | "remove" | "getKeys"
   >;
-  readPage: (
-    name: string,
-    tabId: undefined,
-    options: { more?: unknown; open?: unknown },
-  ) => Promise<unknown>;
+  readPage: (name: string) => Promise<unknown>;
   runPage: (sites: string[], code: string, tabId?: number) => Promise<unknown>;
   useTabs: (
     sites: string[],
@@ -106,9 +102,9 @@ export function appCalls({
         }
         case "page.read": {
           // Always the tab the person is looking at: the app cannot pick another.
-          const { name, more, open } = args;
+          const { name } = args;
           need("read:" + name);
-          return readPage(String(name), undefined, { more, open });
+          return readPage(String(name));
         }
         case "page.run":
           // The tab the person is looking at or, with "tabs", the one it names.

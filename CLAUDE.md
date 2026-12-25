@@ -2,6 +2,10 @@
 
 Build the single WXT extension with `pnpm build`. Load `build/chrome` in Chrome; `extension/` holds source files and has no manifest. The React panel and worker live in `entrypoints/`. Keep the browser agent's MCP session separate from restricted HTML generation. Both use the host in `host/`. The loopback service in `bridge/` only synchronizes HTML files and logs.
 
+## What belongs here
+
+Tansy is the engine and is published in the Chrome Web Store, so a change here reaches people only after a release and Google's review. Apps of businesses are packages that the private Tansy for Business serves, and they update on their own. Put what one business needs, such as code that reads a website, in its app. See [where new code goes](docs/app-links.md#where-new-code-goes) before changing Tansy for an app.
+
 ## Writing a tool
 
 Save one HTML file in `tools/`. Follow the tool format and SDK in `extension/prompt.js`. Pair the folder in Settings. While `node bridge/tansy.mjs serve` is running, a new file appears in the library. The user starts it with Run and approves any capabilities. Edits to running tools reload automatically within the approved scope.
