@@ -186,6 +186,24 @@ export const granted = {
   token_type: "bearer",
 };
 
+// The parts of a Google Maps page the readers use. A click on a result opens the
+// listing beside the results, whose own heading comes first.
+export const mapsListing = ({
+  name,
+  website,
+  phone,
+}) => `<div role="main" aria-label="${name}"><h1>${name}</h1>
+${website ? `<a data-item-id="authority" href="${website}">Website</a>` : ""}
+${phone ? `<button data-item-id="phone:tel:${phone}">Call</button>` : ""}
+<button data-item-id="oloc">Plus code</button></div>`;
+export const mapsResults = (places) =>
+  `<div role="main"><h1>Results</h1><div role="feed">${places
+    .map(
+      ({ id, name }) =>
+        `<div role="article"><a aria-label="${name}" href="https://www.google.com/maps/place/x/data=!4m7!3m6!1s${id}">${name}</a></div>`,
+    )
+    .join("")}</div></div>`;
+
 // Opens a tab that shows `html` at `url` without using the network.
 export async function servePage(chrome, url, html) {
   const { targetId } = await chrome.cdp("Target.createTarget", {
@@ -214,4 +232,45 @@ export async function servePage(chrome, url, html) {
     `location.href === ${JSON.stringify(new URL(url).href)} && document.readyState === "complete"`,
   );
   return tab;
+}
+
+// Answers every Google Maps address in the browser, also in tabs the extension opens.
+// The search shows `size` places at first and the next ones when it is scrolled.
+// Returns the ids of the places opened, in order.
+export async function serveMaps(chrome, places, { size = 7 } = {}) {
+  const opened = [];
+  const search = `<!doctype html><title>Search</title>${mapsResults(places)}<script>
+    const cards = [...document.querySelectorAll("[role=article]")], feed = document.querySelector("[role=feed]");
+    feed.style = "height:200px;overflow:auto";
+    for (const card of cards) card.style.height = "80px";
+    let shown = ${size};
+    const show = () => feed.replaceChildren(...cards.slice(0, shown));
+    feed.onscroll = () => { if (feed.scrollTop && shown < cards.length) setTimeout(() => { shown += ${size}; show(); }, 50); };
+    show();
+  </script>`;
+  chrome.on(({ method, params, sessionId }) => {
+    if (method !== "Fetch.requestPaused" || sessionId) return;
+    const id = /!1s(0x\w+:0x\w+)/.exec(
+      decodeURIComponent(params.request.url),
+    )?.[1];
+    if (id) opened.push(id);
+    const place = places.find((place) => place.id === id);
+    const html = id
+      ? "<!doctype html>" + (place && !place.broken ? mapsListing(place) : "")
+      : search;
+    void chrome.cdp("Fetch.fulfillRequest", {
+      requestId: params.requestId,
+      responseCode: 200,
+      responseHeaders: [
+        { name: "content-type", value: "text/html; charset=utf-8" },
+      ],
+      body: Buffer.from(html).toString("base64"),
+    });
+  });
+  await chrome.cdp("Fetch.enable", {
+    patterns: [
+      { urlPattern: "https://www.google.com/maps/*", resourceType: "Document" },
+    ],
+  });
+  return opened;
 }

@@ -38,7 +38,7 @@ The site provides HTML and JavaScript. The following steps describe how the exte
 | `log` | Writes a line to the worker's console | Text of up to 2,000 characters |
 | `store.get`, `store.set`, `store.remove` | The app's own saved values | The name is text and gets this app's prefix, so no other data can be named |
 | `integration` | One operation of one of the app's services | The app declared it, and the input fits its schema. The worker builds the address from the stored origin and route, adds the sign-in of that service and checks the answer |
-| `page.read` | One page reader of the package (`extension/readers.js`) | The app declared it. The reader's code is in the package and runs only on its own sites |
+| `page.read` | One page reader of the package (`extension/readers.js`) | The app declared it. The reader's code is in the package and runs only on its own sites. `maps-results` can also open places by their Google id, up to 10 at a time, in a background tab that it closes |
 | `page.run` | The app's own code, in the page of the active tab or of the tab it names | The app declared `pages`, and `tabs` to name one. The tab shows one of the app's sites and **Allow User Scripts** is on |
 | `chrome` | `tabs.query`, `tabs.get`, `tabs.create`, `tabs.update` and `tabs.remove`, and nothing else of Chrome | The app declared `tabs`. Every address is on one of its sites. See [Go through pages](#go-through-pages) |
 
@@ -65,7 +65,7 @@ An app can read and change any website. It declares `pages`, and its sites in `m
 
 Chrome reports no error of the code itself: when it throws, the answer is `null`. Catch errors inside the code and return them.
 
-`page.read("maps")` needs no switch, so prefer it for Google Maps.
+`page.read("maps")` and `page.read("maps-results")` need no switch, so prefer them for Google Maps.
 
 ### Go through pages
 

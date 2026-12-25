@@ -17,6 +17,8 @@ import {
   click,
   granted,
   registered,
+  mapsListing,
+  mapsResults,
   servePage,
   signedOut,
   start,
@@ -50,9 +52,16 @@ const connected =
   "document.getElementById('connection')?.dataset.tone === 'ok'";
 const note = "Acme Dental\nhttps://www.acmedental.example/\n+15125550100";
 const place = "https://www.google.com/maps/place/Acme+Dental/";
-const maps = `<!doctype html><title>Acme Dental</title><h1>Acme Dental</h1>
-<a data-item-id="authority" href="https://www.acmedental.example/">Website</a>
-<button data-item-id="phone:tel:+15125550100">Call</button>`;
+const listing = {
+  id: "0x1a:0x2b",
+  name: "Acme Dental",
+  website: "https://www.acmedental.example/",
+  phone: "+15125550100",
+};
+const maps =
+  "<!doctype html><title>Acme Dental</title>" +
+  mapsResults([listing]) +
+  mapsListing(listing);
 
 const session = await start(harbor, answers);
 try {

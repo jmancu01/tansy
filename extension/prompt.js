@@ -38,6 +38,7 @@ Inside <script> (already an async function body, so top-level await works):
 - await tk.ai(prompt, system) -> string. Capability "ai".
 - await tk.page.run(codeString, {tabId?, world?:"MAIN"}) runs code in a tab (the active one by default) and returns the value of its last expression. For panel and background tools. Capability "pages".
 - await tk.page.read("maps", {tabId?}) returns {name, website, phone} for the business open in Google Maps (the active tab by default; website and phone may be ""), or null when no business is open. Use it for this instead of tk.page.run. Capability "read:maps".
+- await tk.page.read("maps-results", {more?: true}) returns {places: [{id, name}], more} for the Google Maps search in the active tab, or null when there is none. Maps loads a few results at a time: more: true scrolls for the next ones, and the answer's more is false once there are no others. For the website and phone, await tk.page.read("maps-results", {open: ids}) opens up to 10 places in a background tab, in about a second each, and returns {name, website, phone} or null for each. Start it from a button, go through long lists in small groups and let the user stop. Capability "read:maps-results".
 
 ${uiGuide(icons)}
 

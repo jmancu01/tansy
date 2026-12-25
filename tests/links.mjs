@@ -27,6 +27,7 @@ import {
   find,
   granted,
   registered,
+  mapsListing,
   servePage,
   signedOut,
   text,
@@ -611,7 +612,7 @@ async function journey(light) {
     const maps = await servePage(
       chrome,
       "https://www.google.com/maps/place/Acme/",
-      "<!doctype html><h1>Acme Dental</h1>",
+      "<!doctype html>" + mapsListing({ name: "Acme Dental" }),
     );
     assert.deepEqual(
       await worker.ev(`chrome.tabs.query({url:"https://www.google.com/*"}).then(async ([tab])=>{
