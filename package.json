@@ -23,7 +23,7 @@
     "build:sdk": "esbuild scripts/ai-sdk.js --bundle --format=esm --target=chrome138 --minify --legal-comments=eof --define:process.env.NODE_ENV=\\\"production\\\" --outfile=extension/vendor/ai-sdk.js",
     "prepare": "pnpm build:sdk",
     "test:extension": "pnpm build && node tests/welcome.mjs && node tests/ui.mjs && node tests/e2e.mjs",
-    "board": "vercel --scope gettansy board",
+    "board": "node scripts/board.mjs",
     "test:ui": "pnpm build && node tests/ui.mjs && node tests/shifts.mjs",
     "test:brand": "node --import tsx --test tests/brand.test.ts && node tests/brand.mjs",
     "test:links": "node tests/links.mjs",
