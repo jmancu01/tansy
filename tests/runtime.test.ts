@@ -733,25 +733,66 @@ test("After worker restart, RPC caches only app metadata and checks grants on ev
   assert.equal(reads, 1);
 });
 
-// Runs the reader as Chrome does: from its text, inside a page.
-function readMaps(address: string, elements: RecordMap) {
-  const document = {
-    querySelector: (query: string) => elements[query] ?? null,
+// Runs a reader as Chrome does: from its text, inside a page. Time passes at once,
+// and `later` changes the page after a number of waits.
+type Main = { label?: string; feed?: RecordMap[]; items?: RecordMap };
+function inMaps(
+  reader: keyof typeof READERS,
+  address: string,
+  mains: Main[],
+  { more = false, later = {} as Record<number, () => void> } = {},
+) {
+  let waits = 0;
+  const location = new URL(address);
+  const node = ({ label, feed, items = {} }: Main) => {
+    const list = feed && {
+      scrollTop: 0,
+      scrollHeight: 100,
+      querySelectorAll: () =>
+        feed.map(({ href, name }) => ({ href, getAttribute: () => name })),
+    };
+    return {
+      getAttribute: () => label,
+      querySelector: (query: string) => {
+        if (query === '[role="feed"]') return list ?? null;
+        if (query === "[data-item-id]") return Object.values(items)[0] ?? null;
+        return items[query] ?? null;
+      },
+    };
   };
-  return new Function(
+  const document = {
+    querySelectorAll: () => mains.filter((main) => main.label).map(node),
+    querySelector: () =>
+      mains
+        .map(node)
+        .find((main) => main.querySelector('[role="feed"]'))
+        ?.querySelector('[role="feed"]') ?? null,
+  };
+  const answer = new Function(
     "location",
     "document",
-    `return (${READERS.maps.read})()`,
-  )(new URL(address), document);
+    "setTimeout",
+    `return (${READERS[reader].read})(${more})`,
+  )(location, document, (done: () => void) => {
+    later[++waits]?.();
+    queueMicrotask(done);
+  });
+  return Promise.resolve(answer).then((read) => ({ read, waits }));
 }
 
 const place = "https://www.google.com/maps/place/Sample+Studio/@1,2,17z";
-const listing = {
-  h1: { innerText: " Sample Studio " },
+const plusCode = { '[data-item-id="oloc"]': {} };
+const website = {
   'a[data-item-id="authority"]': { href: "https://sample.example/" },
+};
+const phone = {
   '[data-item-id^="phone:tel:"]': {
     dataset: { itemId: "phone:tel:+15550100" },
   },
+};
+const listing: Main = {
+  label: " Sample Studio ",
+  items: { ...website, ...phone, ...plusCode },
 };
 const business = {
   name: "Sample Studio",
@@ -759,26 +800,153 @@ const business = {
   phone: "+15550100",
 };
 
-test("The Maps reader returns a listing and nothing from any other page", () => {
-  assert.deepEqual(readMaps(place, listing), business);
+test("The Maps reader returns a listing and nothing from any other page", async () => {
+  const read = async (address: string, mains: Main[]) =>
+    (await inMaps("maps", address, mains)).read;
+  assert.deepEqual(await read(place, [listing]), business);
+  // The results stay beside the listing, with or without a name of their own.
+  for (const label of [undefined, "Results for studio"])
+    assert.deepEqual(await read(place, [{ label, feed: [] }, listing]), {
+      ...business,
+    });
   assert.deepEqual(
-    readMaps(place.replace(".com", ".com.ar"), { h1: listing.h1 }),
+    await read(place.replace(".com", ".com.ar"), [
+      { label: "Sample Studio", items: plusCode },
+    ]),
     { name: "Sample Studio", website: "", phone: "" },
   );
-  assert.equal(readMaps(place, {}), null);
+  assert.equal(await read(place, []), null);
+  assert.equal(await read(place, [{ label: "Results", feed: [] }]), null);
+  // The address follows a click on a result a moment later.
+  const search = "https://www.google.com/maps/search/studio";
+  assert.deepEqual(await read(search, [{ feed: [] }, listing]), business);
+  assert.equal(await read(search, [{ feed: [] }]), null);
   for (const other of [
-    "https://www.google.com/maps/search/studio",
     "https://www.google.com/search?q=/maps/place/",
     "https://maps.example/maps/place/Sample",
     "https://www.google.com.example/maps/place/Sample",
   ])
-    assert.equal(readMaps(other, listing), null);
+    assert.equal(await read(other, [listing]), null);
   // The addresses Chrome grants are the ones the reader accepts.
   for (const host of READERS.maps.hosts)
     assert.deepEqual(
-      readMaps(host.replace("*", "maps/place/Sample"), listing),
+      await read(host.replace("*", "maps/place/Sample"), [listing]),
       business,
     );
+});
+
+test("The Maps reader waits for the website and phone of a listing", async () => {
+  // Maps shows the name and an empty phone first, then the rest.
+  const items: RecordMap = { '[data-item-id="phone:"]': {} };
+  const slow = await inMaps("maps", place, [{ ...listing, items }], {
+    later: {
+      5: () => {
+        delete items['[data-item-id="phone:"]'];
+        Object.assign(items, listing.items);
+      },
+    },
+  });
+  assert.deepEqual(slow, { read: business, waits: 5 });
+  // A business that serves an area has no plus code, so its details have to do.
+  const area = await inMaps("maps", place, [
+    { ...listing, items: { ...website, ...phone } },
+  ]);
+  assert.deepEqual(area.read, business);
+  assert(area.waits > 10 && area.waits < 30);
+});
+
+const ids = ["0x1a:0x2b", "0x3c:0x4d", "0x5e:0x6f"];
+const card = (id: string, name: string) => ({
+  name,
+  href: `https://www.google.com/maps/place/x/data=!4m7!3m6!1s${encodeURIComponent(id)}!8m2`,
+});
+
+test("The results reader lists a search once each and loads more", async () => {
+  const search = "https://www.google.com/maps/search/studio/@1,2,13z";
+  const feed = [
+    card(ids[0]!, " First "),
+    card(ids[1]!, "Second"),
+    card(ids[0]!, "First"), // the same business, as an advertiser
+    { name: "No id", href: "https://www.google.com/maps/place/x/" },
+  ];
+  const first = [
+    { id: ids[0], name: "First" },
+    { id: ids[1], name: "Second" },
+  ];
+  assert.deepEqual((await inMaps("maps-results", search, [{ feed }])).read, {
+    places: first,
+    more: true,
+  });
+  const next = await inMaps("maps-results", search, [{ feed }], {
+    more: true,
+    later: { 3: () => feed.push(card(ids[2]!, "Third")) },
+  });
+  assert.deepEqual(next.read, {
+    places: [...first, { id: ids[2], name: "Third" }],
+    more: true,
+  });
+  const end = await inMaps("maps-results", search, [{ feed }], { more: true });
+  assert.equal(end.read.more, false);
+  assert.equal((await inMaps("maps-results", place, [listing])).read, null);
+  assert.equal(
+    (await inMaps("maps-results", "https://maps.example/maps/", [{ feed }]))
+      .read,
+    null,
+  );
+});
+
+test("Places open one after another in a background tab that is closed", async () => {
+  const { chrome } = setup();
+  const did: unknown[] = [];
+  let url = "";
+  const location = () => ({ href: url });
+  Object.assign(chrome, {
+    tabs: {
+      create: async (options: RecordMap) => (did.push(options), { id: 7 }),
+      update: async (_id: number, change: RecordMap) =>
+        void did.push((url = change.url)),
+      get: async () => ({ id: 7 }),
+      remove: async (id: number) => void did.push(["closed", id]),
+    },
+    scripting: {
+      async executeScript({ func, args, target }: RecordMap) {
+        assert.equal(target.tabId, 7);
+        if (func !== READERS.maps.read)
+          return [
+            {
+              result: new Function("location", `return ${func}`)(location())(
+                ...args,
+              ),
+            },
+          ];
+        if (url.endsWith(ids[1]!)) throw Error("The page crashed.");
+        return [{ result: { ...business, name: url.slice(-9) } }];
+      },
+    },
+  });
+  assert.deepEqual(await readPage("maps-results", undefined, { open: ids }), [
+    { ...business, name: ids[0] },
+    null,
+    { ...business, name: ids[2] },
+  ]);
+  const base = "https://www.google.com/maps/place//data=!4m2!3m1!1s";
+  assert.deepEqual(did, [
+    { url: "about:blank", active: false },
+    ...ids.map((id) => base + id),
+    ["closed", 7],
+  ]);
+  // Only ids, never an address, and a few at a time.
+  did.length = 0;
+  for (const open of [
+    [],
+    "0x1a:0x2b",
+    ["https://bank.example/"],
+    [ids[0] + "/../../"],
+    Array(11).fill(ids[0]),
+    null,
+  ])
+    await assert.rejects(readPage("maps-results", undefined, { open }), /ids/);
+  assert.deepEqual(did, []);
 });
 
 test("An app reads only the pages of the reader it declares", async () => {
@@ -851,6 +1019,11 @@ test("An app reads only the pages of the reader it declares", async () => {
   const plain = await start("plain", ["pages"]);
   await assert.rejects(plain("page.read", { name: "maps" }), /"read:maps"/);
   await assert.rejects(readPage("other"), /Unknown page reader/);
+  // Reading one listing does not cover opening others.
+  await assert.rejects(
+    rpc("page.read", { name: "maps-results", open: ["0x1:0x2"] }),
+    /"read:maps-results"/,
+  );
 });
 
 test("Checking an SDK app inspects syntax, permissions and runtime without launching it", async () => {
