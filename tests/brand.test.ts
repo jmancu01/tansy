@@ -234,12 +234,9 @@ test("an app reads only the tab the person is looking at", async () => {
     runPage: async () => assert.fail(),
     useTabs: async () => assert.fail(),
   });
-  await app.call("page.read", { name: "maps", tabId: 7, more: true });
-  assert.deepEqual(asked, [
-    ["maps", undefined, { more: true, open: undefined }],
-  ]);
-  for (const name of ["mail", "maps-results"])
-    await assert.rejects(app.call("page.read", { name }), /cannot use/);
+  await app.call("page.read", { name: "maps", tabId: 7 });
+  assert.deepEqual(asked, [["maps"]]);
+  await assert.rejects(app.call("page.read", { name: "mail" }), /cannot use/);
 });
 
 test("an app runs code only on the sites its package names", async () => {

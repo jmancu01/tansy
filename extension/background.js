@@ -491,7 +491,7 @@ async function authenticatedCall(token, method, params = {}) {
     }
     case 'page.read': {
       need(readerCapability(params.name));
-      return readPage(params.name, params.tabId, params);
+      return readPage(params.name, params.tabId);
     }
     default: throw new Error('Unknown method ' + method);
   }

@@ -70,7 +70,7 @@ The manifest asks for `sidePanel`, `storage`, `scripting` and `identity`, and fo
 
 - the API of each service
 - the addresses that register the client and exchange the sign-in
-- the sites of each page reader the app declares. `read:maps` and `read:maps-results` add `www.google.com` and `www.google.com.ar`
+- the sites of each page reader the app declares. `read:maps` adds `www.google.com` and `www.google.com.ar`
 
 ## Sign-in
 

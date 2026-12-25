@@ -9,6 +9,12 @@ A site can offer a business's app through a link. The link opens the app in Tans
 
 A change to an app is a new package on the service. The extension stays the same, so the Chrome Web Store reviews nothing. Only a change to the engine, such as a new method for apps, needs a new version of the extension.
 
+### Where new code goes
+
+**What one business needs goes in its app**, including the code that reads or goes through a website. The app declares [`pages`, and `tabs`](#work-with-pages) to open pages in the background. A site can change any day. A fix in the app reaches everyone in minutes, while a fix in Tansy waits for a release and Google's review.
+
+Change Tansy only for something that no app can do with the [methods it has](#what-a-linked-app-can-do) and that any business could use. Say so before writing it, because it has a cost: Tansy is published in the Chrome Web Store, and an app that needs the new version cannot be added by anyone who has an older one.
+
 ## Build Tansy for a site
 
 ```sh
@@ -38,7 +44,7 @@ The site provides HTML and JavaScript. The following steps describe how the exte
 | `log` | Writes a line to the worker's console | Text of up to 2,000 characters |
 | `store.get`, `store.set`, `store.remove` | The app's own saved values | The name is text and gets this app's prefix, so no other data can be named |
 | `integration` | One operation of one of the app's services | The app declared it, and the input fits its schema. The worker builds the address from the stored origin and route, adds the sign-in of that service and checks the answer |
-| `page.read` | One page reader of the package (`extension/readers.js`) | The app declared it. The reader's code is in the package and runs only on its own sites. `maps-results` can also open places by their Google id, up to 10 at a time, in a background tab that it closes |
+| `page.read` | One page reader of the package (`extension/readers.js`) | The app declared it. The reader's code is in the package and runs only on its own sites |
 | `page.run` | The app's own code, in the page of the active tab or of the tab it names | The app declared `pages`, and `tabs` to name one. The tab shows one of the app's sites and **Allow User Scripts** is on |
 | `chrome` | `tabs.query`, `tabs.get`, `tabs.create`, `tabs.update` and `tabs.remove`, and nothing else of Chrome | The app declared `tabs`. Every address is on one of its sites. See [Go through pages](#go-through-pages) |
 
@@ -65,7 +71,7 @@ An app can read and change any website. It declares `pages`, and its sites in `m
 
 Chrome reports no error of the code itself: when it throws, the answer is `null`. Catch errors inside the code and return them.
 
-`page.read("maps")` and `page.read("maps-results")` need no switch, so prefer them for Google Maps.
+`page.read("maps")` is the only reader that ships with Tansy. It needs no switch and gives the name, website and phone of the open business, and nothing else. Do not add readers: an app that needs more from Google Maps, or from any other site, brings its own code.
 
 ### Go through pages
 
