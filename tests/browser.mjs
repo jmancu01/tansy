@@ -1245,7 +1245,8 @@ try {
   }
   const restarted = await context.newPage();
   await restarted.goto("chrome-extension://" + id + "/sidepanel.html");
-  await restarted.locator("#msg").waitFor();
+  // Without the bridge, the setup takes the place of the empty composer.
+  await restarted.getByRole("button", { name: "Menu", exact: true }).waitFor();
   await restarted.waitForFunction(
     async () =>
       (await chrome.userScripts.getWorldConfigurations()).some(
