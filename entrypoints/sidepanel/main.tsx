@@ -40,6 +40,7 @@ import {
 import { pageFromTab, type ToolContext } from "./tools";
 
 import { ChatView, Head, providerName, type ComposerDraft } from "./Chat";
+import { Recents } from "./Recents";
 import { AppsView } from "./Apps";
 import { AppPanel } from "./AppPanel";
 import { getSettings, saveSettings } from "../../extension/connect.js";
@@ -151,6 +152,8 @@ function Root({
   const drafts = useRef(new Map<string, ComposerDraft>());
   // Counts the chats shown, to tell whether the person moved on.
   const visits = useRef(0);
+  // The chats of each app that Undo brought back.
+  const links = useRef(new Map<string, Record<string, string[]>>());
   const composerKey = draftKey(location, state.draftApp, state.active);
   // An open app brings its own chat. Closing it returns to the tab's chat, so
   // that one is not replaced meanwhile.
@@ -770,6 +773,9 @@ function Root({
         chats: id ? chats.filter((c) => c.id === id) : chats,
         order: chats.map((c) => c.id),
       });
+      // An app can come back before the chats about it.
+      for (const [key, chats] of links.current)
+        if (appsRef.current[key]) await request({ type: "relink", key, chats });
       const now = current.current;
       // Back on screen too, unless something else was opened, chosen or written.
       const reopen =
@@ -917,6 +923,9 @@ function Root({
 
   const chat = state.chats.find((c) => c.id === state.active);
   const scope = apps[chat?.appKeys[0] ?? state.draftApp ?? ""];
+  const waiting = [...progress]
+    .filter(([, p]) => p.approvals.length || p.questions.length)
+    .map(([id]) => id);
   const back = () => setView({ screen: "chat" });
 
   // Bind controls to the chat shown when the user acted, even if the view
@@ -1017,6 +1026,18 @@ function Root({
         scripts={scripts}
       >
         {screen()}
+        {/* Outside the chat, so replacing the one on screen leaves it open. */}
+        {view.screen === "chat" && (
+          <Recents
+            state={state}
+            waiting={waiting}
+            open={openChat}
+            remove={(id) => removeChats(id)}
+            clear={() => removeChats()}
+            openApps={() => setView({ screen: "apps" })}
+            openSettings={() => setView({ screen: "settings" })}
+          />
+        )}
       </HealthProvider>
     </LibraryProvider>
   );
@@ -1029,6 +1050,7 @@ function Root({
     const about = current.current.chats.filter((c) => c.appKeys.includes(key));
     const chats = Object.fromEntries(about.map((c) => [c.id, c.appKeys]));
     return async () => {
+      links.current.set(key, chats);
       if (about.length) await request({ type: "relink", key, chats });
     };
   }
@@ -1126,9 +1148,7 @@ function Root({
               drafts: drafts.current,
               writing: live?.writing ?? "",
               approval: live?.approvals[0],
-              waiting: [...progress]
-                .filter(([, p]) => p.approvals.length || p.questions.length)
-                .map(([id]) => id),
+              waiting,
               answer,
               connectors,
               setConnectors,
@@ -1165,8 +1185,6 @@ function Root({
             details={details}
             setDetails={setDetails}
             appPanel={scope && appPanel(scope)}
-            removeChat={(id) => removeChats(id)}
-            clearChats={() => removeChats()}
             openChat={openChat}
             newChat={() => openChat(undefined, viewer)}
             talking={talking}

@@ -4,7 +4,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useRef,
   useMemo,
   useState,
@@ -15,10 +14,10 @@ import { toolIcon } from "../../extension/tool-icons.js";
 import { describeAccess } from "../../shared/integrations/describe";
 import { integrations } from "../../shared/integrations/store";
 import type { Integration } from "../../shared/integrations/types";
-import { I } from "../../extension/kit.js";
 
 import { AppUndo } from "./AppUndo";
 import { BackButton, Head, Icon } from "./Chat";
+import { useToasts, type Tell } from "./Toasts";
 import { loadToolUI } from "./tool-ui";
 import { ServiceIcon } from "./integrations/ServiceIcon";
 import { parseTool, previewable } from "../../extension/parse.js";
@@ -57,9 +56,8 @@ type Actions = Inventory & {
   // Something went wrong. It stays until the user closes it.
   report: (error: unknown) => void;
   // Something happened. With `undo` the message offers to take it back.
-  tell: (message: string, undo?: () => unknown) => void;
+  tell: Tell;
 };
-type Notice = { message: string; error?: boolean; undo?: () => unknown };
 const Library = createContext<Actions | null>(null);
 export const useLibrary = () => useContext(Library)!;
 
@@ -163,104 +161,6 @@ function PermissionDialog({
 
 // Frames stay mounted when the user returns to chat. Only explicit Stop,
 // deletion, or closing the panel should discard a running panel tool.
-function Toast({
-  notice,
-  close,
-  report,
-}: {
-  notice?: Notice;
-  close: () => void;
-  report: (error: unknown) => void;
-}) {
-  const host = useRef<HTMLDivElement>(null);
-  const [held, setHeld] = useState(false);
-  // Keep the last message mounted so the toast can leave instead of vanishing.
-  const last = useRef(notice);
-  if (notice) last.current = notice;
-  const shown = last.current;
-  useLayoutEffect(() => {
-    if (!notice) return;
-    setHeld(false);
-    // A menu can be open in the top layer. Showing the toast again puts it above.
-    host.current?.hidePopover();
-    host.current?.showPopover();
-  }, [notice]);
-  useEffect(() => {
-    if (!notice || notice.error || held) return;
-    let id: ReturnType<typeof setTimeout>;
-    const wait = () => {
-      clearTimeout(id);
-      if (!document.hidden) id = setTimeout(close, notice.undo ? 6000 : 4000);
-    };
-    wait();
-    document.addEventListener("visibilitychange", wait);
-    return () => {
-      clearTimeout(id);
-      document.removeEventListener("visibilitychange", wait);
-    };
-  }, [notice, held]);
-  async function undo() {
-    close();
-    try {
-      await last.current!.undo!();
-    } catch (error) {
-      report(error);
-    }
-  }
-  // The toast leaves before the keyboard can walk to it. Text being written
-  // keeps its own undo.
-  useEffect(() => {
-    if (!notice?.undo) return;
-    const key = (e: KeyboardEvent) => {
-      const field = e.target as HTMLInputElement;
-      if (
-        !(e.metaKey || e.ctrlKey) ||
-        e.shiftKey ||
-        e.altKey ||
-        e.key.toLowerCase() !== "z" ||
-        field.isContentEditable ||
-        (/^(INPUT|TEXTAREA)$/.test(field.tagName) && field.value)
-      )
-        return;
-      e.preventDefault();
-      void undo();
-    };
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [notice]);
-  return (
-    <div id="toasts" ref={host} popover="manual">
-      {shown && (
-        <div
-          role={shown.error ? "alert" : "status"}
-          className={notice ? "toast" : "toast gone"}
-          inert={!notice}
-          onPointerEnter={() => setHeld(true)}
-          onPointerLeave={() => setHeld(false)}
-          onFocus={() => setHeld(true)}
-          onBlur={() => setHeld(false)}
-        >
-          <span>{shown.message}</span>
-          {shown.undo && (
-            <button
-              type="button"
-              aria-keyshortcuts="Control+Z Meta+Z"
-              onClick={() => void undo()}
-            >
-              Undo
-            </button>
-          )}
-          {shown.error && (
-            <button type="button" aria-label="Close message" onClick={close}>
-              <Icon html={I.x} />
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function LibraryProvider({
   children,
   edit,
@@ -298,19 +198,7 @@ export function LibraryProvider({
     resolve: (allow: boolean) => void;
   } | null>(null);
   const inFlight = useRef(new Set<string>());
-  const [notice, setNotice] = useState<Notice>();
-  const report = useCallback(
-    (e: unknown) =>
-      setNotice({
-        message: e instanceof Error ? e.message : String(e),
-        error: true,
-      }),
-    [],
-  );
-  const tell = useCallback(
-    (message: string, undo?: () => unknown) => setNotice({ message, undo }),
-    [],
-  );
+  const { toasts, tell, report } = useToasts();
   const revision = useRef(0);
   const refresh = useCallback(async () => {
     const id = ++revision.current;
@@ -432,7 +320,7 @@ export function LibraryProvider({
       await putBack();
       await relink();
       if (open) await latest.current.run(key, false, true);
-    });
+    }, { many: "apps deleted" });
   }
   const latest = useRef({ run, viewer, setViewer, onFailure });
   latest.current = { run, viewer, setViewer, onFailure };
@@ -530,7 +418,7 @@ export function LibraryProvider({
           answer={(allow) => answer(approval, allow)}
         />
       )}
-      <Toast notice={notice} close={() => setNotice(undefined)} report={report} />
+      {toasts}
     </Library.Provider>
   );
 }
