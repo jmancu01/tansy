@@ -73,6 +73,8 @@ export type State = Selection & {
   // The installed connector's version. An older one would drop images.
   host?: number;
   error?: string;
+  // What gets an offline account working again. Without it, only trying again.
+  fix?: "setup" | "signin";
 };
 export const initial: State = {
   access: "full",
@@ -114,7 +116,8 @@ export type Action =
       queued?: string;
       target?: Pending["target"];
     }
-  | { type: "connecting" | "offline" };
+  | { type: "connecting" }
+  | { type: "offline"; message?: string; fix?: State["fix"] };
 
 function validPending(item: Pending | null): item is Pending {
   return (
@@ -308,13 +311,13 @@ export function reducer(
   if (owner && !state.running.has(owner)) return state;
   switch (action.type) {
     case "connecting":
-      return { ...state, status: "connecting", error: undefined };
+      return { ...state, status: "connecting", error: undefined, fix: undefined };
     case "offline":
       return {
         ...state,
         status: "offline",
-        error:
-          "Connector disconnected. Open Setup and permissions in Settings.",
+        error: action.message ?? "Tansy can’t reach its connector.",
+        fix: action.fix,
       };
     case "status":
       if (action.provider !== state.provider) return state;
@@ -326,8 +329,9 @@ export function reducer(
         error: action.signedIn
           ? undefined
           : action.provider === "codex"
-            ? "Run codex login in Terminal, then reconnect."
-            : "Sign in with claude auth login in Terminal, then reconnect.",
+            ? "Codex is signed out."
+            : "Claude Code is signed out.",
+        fix: action.signedIn ? undefined : "signin",
       };
     case "open": {
       const chat = state.chats.find((c) => c.id === action.id);

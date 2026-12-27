@@ -1,7 +1,6 @@
 import { CornerDownLeft, Plug } from "lucide-react";
 import { connectCommand, commandName } from "./integrations/command";
 import { Proposal } from "./integrations/Proposal";
-import type { Integration } from "../../shared/integrations/types";
 import { ContextPicker, References, SiteLinks } from "./Context";
 import type { Reference } from "../../shared/chat/references";
 import type { Connection } from "../../shared/chat/client";
@@ -24,6 +23,7 @@ import {
   Connectors,
   label,
   type Settings,
+  type Solve,
   type Sources,
   apiMark,
 } from "./settings";
@@ -258,12 +258,10 @@ function Parts({
   parts,
   live,
   account,
-  review,
 }: {
   parts: Part[];
   live: boolean;
   account: string;
-  review: (proposal: Integration) => void;
 }) {
   const groups: (string | ToolPart[] | ToolPart)[] = [];
   for (const part of parts) {
@@ -284,7 +282,7 @@ function Parts({
         account={account}
       />
     ) : typeof group === "object" ? (
-      <Proposal key={i} detail={group.detail} review={review} />
+      <Proposal key={i} detail={group.detail} />
     ) : (
       <div key={i} className="say" data-ui="response">
         <Reply text={group} />
@@ -436,7 +434,7 @@ export function ChatView({
   storageError,
   send,
   stop,
-  reconnect,
+  solve: solution,
   setProvider,
   openApps,
   details,
@@ -470,7 +468,8 @@ export function ChatView({
     references?: Reference[],
   ) => Promise<boolean>;
   stop: () => void;
-  reconnect: () => void;
+  // How to get the account in use working again, while it is offline.
+  solve?: Solve;
   setProvider: (choice: Selection) => void;
   options: {
     settings: Settings;
@@ -489,7 +488,7 @@ export function ChatView({
     waiting: string[];
     answer: (call: Approval, answer: "chat" | "once" | "deny") => void;
     settingsView: () => void;
-    connect: (start: string | Integration) => void;
+    connect: (start: string) => void;
   };
   openApps: () => void;
   details: boolean;
@@ -508,6 +507,7 @@ export function ChatView({
   const docked = !!viewer;
   const status =
     options.chatConnection === "ready" ? state.status : "connecting";
+  const solve = status === "offline" ? solution : undefined;
   const chat = state.chats.find((c) => c.id === state.active);
   const busy = !!chat && running.has(chat.id);
   const target = chat && running.get(chat.id);
@@ -812,10 +812,10 @@ export function ChatView({
       )}
       {error && (
         <div className="err" role="alert">
-          <p>{error}</p>
-          {status === "offline" && (
-            <button className="btn small press" onClick={reconnect}>
-              Reconnect
+          <p>{solve?.message ?? error}</p>
+          {solve && (
+            <button className="btn small press" onClick={solve.run}>
+              {solve.label}
             </button>
           )}
         </div>
@@ -1313,7 +1313,6 @@ export function ChatView({
                             parts={m.parts}
                             live={live}
                             account={chat.account ?? chat.provider}
-                            review={options.connect}
                           />
                           {live && options.writing && (
                             <Writing text={options.writing} skin={skin} />
@@ -1584,6 +1583,7 @@ export function ChatView({
         value={state}
         choose={setProvider}
         openSettings={options.settingsView}
+        solve={solve}
       />
     </>
   );

@@ -16,18 +16,16 @@ export function IntegrationsList({
   return <Connections open={open} allowNew={false} />;
 }
 
-// Existing personal apps keep their approved operations. A saved proposal
-// cannot be used to introduce a new provider or change a destination.
+// Existing personal apps keep their approved operations. Nothing here can
+// introduce a new provider or change a destination.
 export function IntegrationSetup({
   start,
-  proposed,
   backTitle,
   back,
   done,
 }: {
   start: string | Integration;
   name?: string;
-  proposed?: boolean;
   backTitle: string;
   back: () => void;
   done: () => void;
@@ -42,7 +40,7 @@ export function IntegrationSetup({
       />
       <main id="view">
         <div className="plain settings api-settings">
-          {typeof start === "string" || proposed ? (
+          {typeof start === "string" ? (
             <p>Open the app from its original link to connect.</p>
           ) : (
             <form

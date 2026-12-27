@@ -332,6 +332,166 @@ try {
   console.log(
     "Cloud setup, tools, consent, streaming, stop and offline restart passed.",
   );
+
+  // Removing a saved connection can be undone, and never over a newer one.
+  const control = (name) =>
+    restored.getByRole("button", { name, exact: true });
+  const openSettings = async () => {
+    await control("Menu").click();
+    await restored.locator("#recents").getByTitle("Settings").click();
+  };
+  const settings = () =>
+    restored.evaluate(
+      async () => (await chrome.storage.local.get("settings")).settings,
+    );
+  const change = (values) =>
+    restored.evaluate(async (values) => {
+      const { settings } = await chrome.storage.local.get("settings");
+      await chrome.storage.local.set({ settings: { ...settings, ...values } });
+    }, values);
+  const until = async (matches) => {
+    for (let i = 0; i < 100; i++) {
+      const now = await settings();
+      if (matches(now)) return now;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error("Unexpected settings: " + matches);
+  };
+  await openSettings();
+  const connected = await settings();
+  await control("Remove Tansy Cloud").click();
+  await until((s) => !s.cloud && s.provider === "claude-code");
+  await control("Undo").click();
+  assert.deepEqual(await until((s) => s.cloud), connected);
+  await control("Remove Tansy Cloud").click();
+  await until((s) => !s.cloud);
+  const newer = { url: "https://new.example/api/agent", token: "n".repeat(40) };
+  await change({ cloud: newer });
+  await control("Undo").click();
+  await restored.getByText(/^Not restored/).waitFor();
+  assert.deepEqual((await settings()).cloud, newer);
+  await control("Close message").click();
+
+  // An OpenAI-compatible key goes back to the account used before it.
+  await change({
+    provider: "openai",
+    apiProvider: "openai",
+    apiKey: "sk-example",
+    apiModel: "example-model",
+    baseUrl: "",
+    lastNative: { provider: "claude", account: "claude", model: "example" },
+  });
+  await control("Remove API key").click();
+  const removed = await until((s) => !s.apiKey);
+  assert.equal(removed.provider, "claude-code");
+  assert.equal(removed.model, "example");
+  // A choice made since the removal stays. Only the key comes back.
+  await change({ provider: "codex", account: "codex", model: "" });
+  await control("Undo").click();
+  assert.equal((await until((s) => s.apiKey)).provider, "codex");
+
+  // The folder asks in place, with no native dialog.
+  restored.on("dialog", () => assert.fail("Unexpected native dialog"));
+  await change({ bridgeToken: "fixture-only" });
+  await control("Disconnect folder").click();
+  await control("Cancel").click();
+  assert.equal((await settings()).bridgeToken, "fixture-only");
+  await control("Disconnect folder").click();
+  await control("Disconnect").click();
+  await until((s) => !s.bridgeToken);
+
+  // Without a connector, the chat and its model menu lead to setup.
+  await restored.getByTitle("Back to chat").click();
+  await restored
+    .locator(".err")
+    .getByRole("button", { name: "Open setup" })
+    .waitFor();
+  await control("AI provider").click();
+  const opened = context.waitForEvent("page");
+  await restored
+    .locator("#models")
+    .getByRole("button", { name: "Open setup" })
+    .click();
+  assert.match((await opened).url(), /welcome\.html#connect-codex$/);
+
+  // A proposal says what to do and offers no button that cannot do it.
+  const operation = (name) => ({
+    id: name,
+    method: "GET",
+    path: "/" + name,
+    effect: "read",
+    input: { type: "object", properties: {}, additionalProperties: false },
+    output: {},
+  });
+  const proposed = (id, names) => ({
+    kind: "tool",
+    name: "integration_proposed",
+    detail: JSON.stringify({
+      id,
+      origin: `https://api.${id}.example`,
+      auth: "none",
+      operations: Object.fromEntries(names.map((n) => [n, operation(n)])),
+      actions: names.length,
+    }),
+  });
+  const store = await context.newPage();
+  await store.goto("chrome-extension://" + id + "/ui/index.html");
+  await restored.close();
+  await store.evaluate(
+    (values) => chrome.storage.local.set(values),
+    {
+      integrations: {
+        directory: {
+          id: "directory",
+          origin: "https://api.directory.example",
+          auth: "none",
+          operations: { entries: operation("entries") },
+        },
+      },
+      chats: [
+        {
+          id: "proposals",
+          provider: "claude",
+          access: "full",
+          appKeys: [],
+          title: "Proposals",
+          updatedAt: Date.now(),
+          messages: [
+            { role: "user", text: "Connect them" },
+            {
+              role: "assistant",
+              parts: [
+                proposed("harbor", ["notes"]),
+                proposed("directory", ["entries", "people"]),
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  );
+  const devtools = await context.newCDPSession(store);
+  await devtools.send("ServiceWorker.enable");
+  await devtools.send("ServiceWorker.stopAllWorkers");
+  await store.goto("chrome-extension://" + id + "/sidepanel.html");
+  const proposals = store.locator(".proposal");
+  await proposals.nth(1).waitFor();
+  assert.match(await proposals.nth(0).innerText(), /open its app from the original link/);
+  assert.match(await proposals.nth(1).innerText(), /1 new action not added[\s\S]*Connected/);
+  assert.equal(await proposals.getByRole("button").count(), 0);
+
+  // A failed first read leaves a way to try again.
+  await store.addInitScript(() => {
+    if (sessionStorage.getItem("broken"))
+      chrome.storage.local.get = () => Promise.reject(new Error("Unreadable"));
+  });
+  await store.evaluate(() => sessionStorage.setItem("broken", "1"));
+  await store.reload();
+  await store.getByText("Unreadable").waitFor();
+  await store.evaluate(() => sessionStorage.removeItem("broken"));
+  await store.getByRole("button", { name: "Try again" }).click();
+  await store.locator("#msg").waitFor();
+  console.log("Removing, undoing and recovering connections passed.");
 } finally {
   await context?.close();
   server.close();

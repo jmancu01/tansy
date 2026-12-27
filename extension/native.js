@@ -31,7 +31,7 @@ export function native(request, { signal, onEvent } = {}) {
     };
     // Signing in to a service waits for the user, like a turn does.
     const long = request.type === 'complete' || request.type === 'signin' || request.service?.auth === 'oauth';
-    const timer = setTimeout(() => finish(new Error('The local agent did not answer in time.')), long ? 660_000 : 35_000);
+    const timer = setTimeout(() => finish(Object.assign(new Error('The local agent did not answer in time.'), { timeout: true })), long ? 660_000 : 35_000);
     signal?.addEventListener('abort', abort, { once: true });
     try {
       port = chrome.runtime.connectNative('com.tansy.bridge');
