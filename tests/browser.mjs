@@ -561,6 +561,70 @@ try {
   await done();
   console.log("Queue reorder, edit, clear and both send-now controls passed.");
 
+  // An app error in the chat can be fixed during a later reply. The fix waits
+  // in the queue once, and what the user is writing stays.
+  await button("New chat").click();
+  await send("Hi");
+  await panel.getByText("Hello 🌊", { exact: true }).waitFor();
+  await done();
+  const [{ id: broken }] = await waitForChats(
+    ([chat]) =>
+      chat.messages[0].text === "Hi" &&
+      chat.messages.length === 2 &&
+      !chat.interrupted,
+  );
+  await panel.evaluate(async (id) => {
+    const port = chrome.runtime.connect({ name: "tansy-chat" });
+    await new Promise((resolve, reject) => {
+      port.onMessage.addListener((m) => {
+        if (m.type !== "ack") return;
+        if (m.error) reject(new Error(m.error));
+        else resolve();
+      });
+      port.postMessage({
+        token: "fix",
+        command: { type: "toolError", id, text: "total is not defined" },
+      });
+    });
+    port.disconnect();
+  }, broken);
+  const fix = panel.locator("#messages").getByRole("button", { name: "Fix it" });
+  await fix.waitFor();
+  await send("Wait after reload");
+  await panel.getByText("Still running").waitFor();
+  await message.fill("Still writing");
+  await panel.locator("input[data-attach]").setInputFiles({
+    name: "page.png",
+    mimeType: "image/png",
+    buffer: await panel.screenshot(),
+  });
+  const attached = panel.locator("#ask .thumb");
+  await attached.waitFor();
+  assert.equal(await panel.locator("#messages button:disabled").count(), 0);
+  await fix.dblclick();
+  await pending.getByText("Fix this app error: total is not defined").waitFor();
+  await fix.waitFor({ state: "detached" });
+  assert.equal(await pending.locator("li").count(), 1);
+  assert.equal(await message.inputValue(), "Still writing");
+  assert.equal(await attached.count(), 1);
+  await button("Stop response").click();
+  await button("Resume queue").click();
+  await pending.waitFor({ state: "detached" });
+  const [fixed] = await waitForChats(
+    ([chat]) => !chat.interrupted && chat.messages.length === 7,
+  );
+  assert.equal(
+    fixed.messages[5].text,
+    "Fix this app error: total is not defined",
+  );
+  assert.equal(fixed.messages[5].images, undefined);
+  assert.equal(await message.inputValue(), "Still writing");
+  assert.equal(await attached.count(), 1);
+  await fix.waitFor();
+  await message.fill("");
+  await button("Remove image 1").click();
+  console.log("Fix it queues once during a reply and keeps the draft.");
+
   const shortsHidden = (hidden) =>
     site.waitForFunction(
       (hidden) =>
