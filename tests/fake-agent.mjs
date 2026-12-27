@@ -25,6 +25,12 @@ if (process.argv.includes('--input-format')) {
   process.exit(0);
 }
 for await (const c of process.stdin) input += c;
+// The title of a chat runs beside its first turn, so it stays out of the log.
+if (process.argv[process.argv.indexOf('--model') + 1] === 'haiku') {
+  const title = input.match(/<message>\n([\s\S]*)\n<\/message>/)[1];
+  out({ type: 'result', subtype: 'success', is_error: false, result: title });
+  process.exit(0);
+}
 if (process.env.TANSY_FAKE_LOG) fs.writeFileSync(process.env.TANSY_FAKE_LOG, input);
 const ask = input.split('\n').filter(Boolean).at(-1) === 'Reply to the last user message only.' ? input.split('### user').at(-1) : input;
 const tool = (name, css) => `Here is a tool that does it.\n\n\`\`\`html\n<!-- tansy {"name":"${name}","description":"d","surface":"page","ui":false,"matches":["http://127.0.0.1/*"]} -->\n<script>\nconst s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.documentElement.append(s); tk.onCleanup(() => s.remove());\n</script>\n\`\`\``;

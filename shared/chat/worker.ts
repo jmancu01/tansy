@@ -19,10 +19,14 @@ import {
 } from "../../entrypoints/sidepanel/state";
 import { historyWriter } from "../../entrypoints/sidepanel/history";
 import { grantKey } from "../../entrypoints/sidepanel/builder";
-import { decide } from "../../extension/ai.js";
+import { decide, getSettings, infer } from "../../extension/ai.js";
 import { execute } from "./execute";
+import { generate } from "./generation";
 import type { ToolContext } from "../../entrypoints/sidepanel/tools";
-import { appKey, catalogKey, type Catalog } from "../catalog";
+import { appKey, catalogKey, readCatalog, type Catalog } from "../catalog";
+import { applied } from "./settings";
+import { nameChat } from "./title";
+import type { Settings } from "../../entrypoints/sidepanel/settings";
 
 type Port = ReturnType<typeof browser.runtime.connect>;
 type Job = {
@@ -40,6 +44,7 @@ export function registerChats() {
   const jobs = new Map<string, Job>();
   const panels = new Set<Port>();
   const grants = new Map<string, Set<string>>();
+  const naming = new Set<string>();
   let write = historyWriter([]);
   let failed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -127,6 +132,47 @@ export function registerChats() {
     badge();
   }
 
+  // Runs beside the first turn, on the account of the chat. A chat that could
+  // not be named, or is older than this, gets its title with its next message.
+  async function name(chat: Chat, item: Pending) {
+    const { id } = chat;
+    if (chat.named || naming.has(id) || !item.text.trim()) return;
+    naming.add(id);
+    try {
+      const settings = applied((await getSettings()) as Settings, chat);
+      const key = chat.appKeys[0];
+      const app = key
+        ? (await readCatalog()).find((a) => appKey(a) === key)?.name
+        : undefined;
+      const first = chat.messages.find((m) => m.role === "user" && m.text);
+      const title = await nameChat(
+        settings,
+        {
+          text: first?.role === "user" ? first.text : item.text,
+          site: item.target?.url ? new URL(item.target.url).host : undefined,
+          app,
+        },
+        (settings, prompt, system) => {
+          const signal = AbortSignal.timeout(45000);
+          // An API key answers in the same page as the turns of its chats.
+          return chat.api && chat.api !== "cloud"
+            ? generate(settings, system, [{ role: "user", content: prompt }], {
+                signal,
+                onEvent() {},
+              })
+            : infer({ settings, signal }, { prompt, system });
+        },
+      );
+      const previous = state.chats;
+      if (!title || !previous.some((c) => c.id === id)) return;
+      state = reducer(state, { type: "name", id, title });
+      sync(undefined, previous);
+      await flush();
+    } finally {
+      naming.delete(id);
+    }
+  }
+
   function update(id: string, job: Job) {
     if (jobs.get(id) !== job) return;
     broadcast({ type: "live", id, live: job.live });
@@ -195,6 +241,7 @@ export function registerChats() {
       // Persist the claim before any side effect or handoff to a provider.
       await flush();
       signal.throwIfAborted();
+      void name(chat, item).catch(console.warn);
       await execute({
         chat,
         item,
@@ -390,7 +437,14 @@ export function registerChats() {
       return;
     // An idle worker may outlive the last panel (and a history import).
     // Never rehydrate over a running job, an in-flight write or a failed save.
-    if (!panels.size && !jobs.size && !pendingWrites && !failed && !timer)
+    if (
+      !panels.size &&
+      !jobs.size &&
+      !naming.size &&
+      !pendingWrites &&
+      !failed &&
+      !timer
+    )
       ready = undefined;
     ready ??= restore();
     panels.add(panel);

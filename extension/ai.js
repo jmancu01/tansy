@@ -39,8 +39,10 @@ function viaApi(settings, system, messages, { signal, onError }) {
   if (provider === 'anthropic') {
     if (!settings.apiKey) throw new Error('Add your Anthropic API key in Settings.');
     const anthropic = createAnthropic({ apiKey: settings.apiKey, headers: { 'anthropic-dangerous-direct-browser-access': 'true' } });
-    model = anthropic(settings.apiModel || settings.model || DEFAULT_MODEL);
-    options = { maxOutputTokens: 16000, providerOptions: { anthropic: { effort: 'medium', fallbacks: 'default' } } };
+    const name = settings.apiModel || settings.model || DEFAULT_MODEL;
+    model = anthropic(name);
+    // Haiku has no server-side fallback for a refusal.
+    options = { maxOutputTokens: 16000, providerOptions: { anthropic: { effort: 'medium', ...(/haiku/.test(name) ? {} : { fallbacks: 'default' }) } } };
   } else if (provider === 'openai') {
     const name = settings.apiModel || settings.model;
     if (!settings.apiKey || !name) throw new Error('Add an API key and a model name in Settings.');

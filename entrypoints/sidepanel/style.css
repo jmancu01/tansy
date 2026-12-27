@@ -709,14 +709,8 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
   .pick button:hover { background: var(--fill); }
 }
 
-#past li button small {
-  display:block;
-  color:var(--ink-2);
-  font-size:12px;
-  padding-bottom:4px;
-}
 .queue li small { max-width:30%; }
-.queue li small, .next-tab, .turn-host, #past li button small {
+.queue li small, .next-tab, .turn-host {
   overflow:hidden;
   white-space:nowrap;
   text-overflow:ellipsis;

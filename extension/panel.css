@@ -3,7 +3,6 @@ body{margin:0;height:100vh;overflow:hidden;display:flex;flex-direction:column;ba
 #view{flex:1;min-height:0;display:flex;flex-direction:column}
 .ui #warn{align-items:center;margin:0 var(--s2) var(--s2)}#warn>span{flex:1}
 
-.ui #recents{max-height:60vh}
 .join,.page{flex:1;overflow:auto;display:flex;flex-direction:column;gap:var(--s4);padding:var(--s2) var(--s3) var(--s5)}
 .join{padding-top:var(--s5)}.join::before,.join::after{content:"";margin:auto}.join>h2,.join>p{padding:0 var(--s1)}
 .page>h2{margin:var(--s2) var(--s1) calc(var(--s2) - var(--s4));font-size:var(--t-m)}

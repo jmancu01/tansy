@@ -32,6 +32,16 @@ else if (args[0] === "login") {
   assert(args.includes("read-only") && args.includes("--ignore-user-config"));
   assert(!args.includes("--dangerously-bypass-approvals-and-sandbox"));
   const input = await text(process.stdin);
+  const message = input.match(/<message>\n([\s\S]*)\n<\/message>/)?.[1];
+  if (message !== undefined) {
+    assert.equal(args[args.indexOf("-m") + 1], "gpt-6-luna");
+    write({
+      type: "item.completed",
+      item: { type: "agent_message", text: message },
+    });
+    write({ type: "turn.completed" });
+    process.exit(0);
+  }
   const app = JSON.parse(input.split("\n\n---\n\n").at(-1));
   assert.equal(app.results.find((r) => r.id === "shorts").failed, 2);
   assert.deepEqual(Object.keys(app).sort(), [

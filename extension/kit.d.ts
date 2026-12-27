@@ -2,6 +2,7 @@ export const I: Record<
   | "gear"
   | "more"
   | "retry"
+  | "search"
   | "plug"
   | "check"
   | "chip"

@@ -5,11 +5,21 @@ import { text } from "node:stream/consumers";
 import { connectMcp, textOf } from "./mcp-client.mjs";
 
 const args = process.argv.slice(2);
+const titles = { "Tell me your name please": "Title: **Asking for a name**" };
 const write = (e) => console.log(JSON.stringify(e));
 if (args[0] === "--version") {
   console.log("Test CLI");
 } else if (args[0] === "auth") {
   write({ loggedIn: true, email: "never-forward-this@example.com" });
+} else if (args[args.indexOf("--model") + 1] === "haiku") {
+  // The title of a chat: no tools, and the message only as text to name.
+  assert.equal(args[args.indexOf("--tools") + 1], "");
+  const [, message] = (await text(process.stdin)).match(
+    /<message>\n([\s\S]*)\n<\/message>/,
+  );
+  assert(!message.includes("<tansy-context>"));
+  const result = message === "Fail" ? "" : (titles[message] ?? message);
+  write({ type: "result", subtype: "success", is_error: false, result });
 } else {
   assert(args.includes("--dangerously-skip-permissions"));
   assert(!args.includes("--restricted") && !args.includes("--tools"));
