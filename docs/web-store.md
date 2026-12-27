@@ -16,7 +16,7 @@ To create something of your own, connect Claude Code or Codex and describe what 
 
 You can also open an app shared by a business from its link. Review what it can do, and sign in to its services if it has any, to use it beside the page. With your approval, it can also open and change pages of the sites it names. You can make a personal copy and review its access separately.
 
-Website changes require Allow User Scripts in Chrome's extension settings. Local agent setup requires a separate connector on macOS or Windows and a signed-in agent. You can also use a supported API key to generate HTML tools. Provider fees may apply.
+Website changes require Allow User Scripts in Chrome's extension settings. Using Claude Code or Codex requires a small companion on macOS or Windows and a signed-in agent. You can also use a supported API key to generate HTML tools. Provider fees may apply.
 
 Tansy can access websites to perform the tasks you request. A connected agent or provider can receive chat text, attachments, website content and tool results. Only connect services and run tools you trust.
 
@@ -45,7 +45,7 @@ Tansy lets people run and customize browser tools in Chrome, including personal 
 
 ## Code running in Chrome
 
-The extension packages its worker, user interface, API bridge, templates and SDK. Its purpose includes running user scripts. Users can author tools in chat with a model or import them. Page tools use chrome.userScripts after the user enables that feature. Panel and background tools run in sandboxed frames with an API bridge. The configured site can supply [linked apps](app-links.md) containing HTML and JavaScript. They run in a separate sandbox with a limited SDK. Their code reaches a web page only through chrome.userScripts, after the user enables that feature, and only on the sites the app declares. The code in the sandbox has no access to extension APIs. It can ask the extension for five tab actions (query, get, create, update and remove), which packaged code checks and carries out on the declared sites. The site can also turn an app off. The extension checks the declared operations and mediates service requests. The optional native connector runs outside Chrome and connects to a local agent.
+The extension packages its worker, user interface, API bridge, templates and SDK. Its purpose includes running user scripts. Users can author tools in chat with a model or import them. Page tools use chrome.userScripts after the user enables that feature. Panel and background tools run in sandboxed frames with an API bridge. The configured site can supply [linked apps](app-links.md) containing HTML and JavaScript. They run in a separate sandbox with a limited SDK. Their code reaches a web page only through chrome.userScripts, after the user enables that feature, and only on the sites the app declares. The code in the sandbox has no access to extension APIs. It can ask the extension for five tab actions (query, get, create, update and remove), which packaged code checks and carries out on the declared sites. The site can also turn an app off. The extension checks the declared operations and mediates service requests. The optional companion runs outside Chrome and connects to a local agent.
 
 ## Permission justifications
 
