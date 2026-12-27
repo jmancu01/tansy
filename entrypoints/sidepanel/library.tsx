@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useMemo,
   useState,
@@ -53,8 +54,12 @@ type Actions = Inventory & {
   stop: (id: string) => Promise<boolean>;
   edit: (id: string) => void;
   remove: (app: CatalogApp) => Promise<void>;
+  // Something went wrong. It stays until the user closes it.
   report: (error: unknown) => void;
+  // Something happened. With `undo` the message offers to take it back.
+  tell: (message: string, undo?: () => unknown) => void;
 };
+type Notice = { message: string; error?: boolean; undo?: () => unknown };
 const Library = createContext<Actions | null>(null);
 export const useLibrary = () => useContext(Library)!;
 
@@ -158,6 +163,81 @@ function PermissionDialog({
 
 // Frames stay mounted when the user returns to chat. Only explicit Stop,
 // deletion, or closing the panel should discard a running panel tool.
+function Toast({
+  notice,
+  close,
+  report,
+}: {
+  notice?: Notice;
+  close: () => void;
+  report: (error: unknown) => void;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const [held, setHeld] = useState(false);
+  // Keep the last message mounted so the toast can leave instead of vanishing.
+  const last = useRef(notice);
+  if (notice) last.current = notice;
+  const shown = last.current;
+  useLayoutEffect(() => {
+    if (!notice) return;
+    setHeld(false);
+    // A menu can be open in the top layer. Showing the toast again puts it above.
+    host.current?.hidePopover();
+    host.current?.showPopover();
+  }, [notice]);
+  useEffect(() => {
+    if (!notice || notice.error || held) return;
+    let id: ReturnType<typeof setTimeout>;
+    const wait = () => {
+      clearTimeout(id);
+      if (!document.hidden) id = setTimeout(close, notice.undo ? 6000 : 4000);
+    };
+    wait();
+    document.addEventListener("visibilitychange", wait);
+    return () => {
+      clearTimeout(id);
+      document.removeEventListener("visibilitychange", wait);
+    };
+  }, [notice, held]);
+  return (
+    <div id="toasts" ref={host} popover="manual">
+      {shown && (
+        <div
+          role={shown.error ? "alert" : "status"}
+          className={notice ? "toast" : "toast gone"}
+          inert={!notice}
+          onPointerEnter={() => setHeld(true)}
+          onPointerLeave={() => setHeld(false)}
+          onFocus={() => setHeld(true)}
+          onBlur={() => setHeld(false)}
+        >
+          <span>{shown.message}</span>
+          {shown.undo && (
+            <button
+              type="button"
+              onClick={async () => {
+                close();
+                try {
+                  await shown.undo!();
+                } catch (error) {
+                  report(error);
+                }
+              }}
+            >
+              Undo
+            </button>
+          )}
+          {shown.error && (
+            <button type="button" aria-label="Close message" onClick={close}>
+              <Icon html={I.x} />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function LibraryProvider({
   children,
   edit,
@@ -192,17 +272,19 @@ export function LibraryProvider({
     resolve: (allow: boolean) => void;
   } | null>(null);
   const inFlight = useRef(new Set<string>());
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<Notice>();
   const report = useCallback(
-    (e: unknown) => setNotice(e instanceof Error ? e.message : String(e)),
+    (e: unknown) =>
+      setNotice({
+        message: e instanceof Error ? e.message : String(e),
+        error: true,
+      }),
     [],
   );
-  useEffect(() => {
-    if (notice) {
-      const id = setTimeout(() => setNotice(""), 5000);
-      return () => clearTimeout(id);
-    }
-  }, [notice]);
+  const tell = useCallback(
+    (message: string, undo?: () => unknown) => setNotice({ message, undo }),
+    [],
+  );
   const revision = useRef(0);
   const refresh = useCallback(async () => {
     const id = ++revision.current;
@@ -276,9 +358,9 @@ export function LibraryProvider({
         frame.hidden = !show;
         if (show) setViewer(id);
       } else if (result.surface === "page" && !result.tabs)
-        report("On. Open or reload a matching website.");
+        tell("On. Open or reload a matching website.");
       else if (result.surface === "background")
-        report("Running in the background.");
+        tell("Running in the background.");
       return true;
     } catch (e) {
       report(e);
@@ -372,12 +454,9 @@ export function LibraryProvider({
       opener?.focus({ preventScroll: true });
     };
   }, [viewer]);
-  // Keep the last message mounted so the toast can leave instead of vanishing.
-  const lastNotice = useRef(notice);
-  if (notice) lastNotice.current = notice;
   return (
     <Library.Provider
-      value={{ apps, running, viewer, run, stop, edit, remove, report }}
+      value={{ apps, running, viewer, run, stop, edit, remove, report, tell }}
     >
       {children}
       <section
@@ -410,13 +489,7 @@ export function LibraryProvider({
           answer={(allow) => answer(approval, allow)}
         />
       )}
-      {lastNotice.current && (
-        <div id="toasts">
-          <div role="alert" className={notice ? "toast" : "toast gone"}>
-            {lastNotice.current}
-          </div>
-        </div>
-      )}
+      <Toast notice={notice} close={() => setNotice(undefined)} report={report} />
     </Library.Provider>
   );
 }
