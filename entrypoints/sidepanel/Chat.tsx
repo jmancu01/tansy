@@ -1,4 +1,4 @@
-import { CornerDownLeft, Plug } from "lucide-react";
+import { Check, CornerDownLeft, Play, Plug } from "lucide-react";
 import { connectCommand, commandName } from "./integrations/command";
 import { Proposal } from "./integrations/Proposal";
 import { ContextPicker, References, SiteLinks } from "./Context";
@@ -15,8 +15,9 @@ import {
 import { RepairNotice } from "./AppHealth";
 import { Blank, Note } from "./Blank";
 import { AppUndo } from "./AppUndo";
+import { flushSync } from "react-dom";
 import Markdown from "react-markdown";
-import { Queue, type Queued } from "./Queue";
+import { keys, Queue, type Queued } from "./Queue";
 import { when } from "./history";
 import { claudeMark, gptMark, I } from "../../extension/kit.js";
 import {
@@ -351,7 +352,7 @@ function Code({ children }: { children?: ReactNode }) {
 }
 
 // Elements chosen with the picker, as chips in the composer and in sent messages.
-function Picks({
+export function Picks({
   picks,
   windowId,
   remove,
@@ -409,6 +410,10 @@ function Picks({
   );
 }
 
+// How much of a scrolling element is left under what it shows.
+const below = (el: HTMLElement) =>
+  el.scrollHeight - el.scrollTop - el.clientHeight;
+
 const fixPrompt = (error: string) => "Fix this app error: " + error;
 
 export function targetHost(url?: string) {
@@ -426,6 +431,9 @@ export type ComposerDraft = {
   images: Image[];
   attachment: boolean;
   connectors: string[];
+  // The queued message this text edits, as it was, and its picks.
+  edit?: Queued;
+  picks?: Picked[];
 };
 
 export function ChatView({
@@ -458,6 +466,11 @@ export function ChatView({
     move: (id: string, to: number) => void;
     clear: () => Promise<(() => unknown) | undefined>;
     sendNow: (id: string) => void;
+    // The message in a composer, which waits there until its edit ends.
+    held?: string;
+    paused: boolean;
+    hold: (id?: string) => Promise<boolean>;
+    update: (item: Queued) => Promise<boolean>;
   };
   app?: CatalogApp;
   scripts: boolean;
@@ -516,7 +529,11 @@ export function ChatView({
   const queueing = busy || queue.items.length > 0;
   const restricted = state.access === "restricted";
   const optionalPage = restricted || state.api === "cloud";
-  const saved = options.drafts.get(options.composerKey);
+  // An edit has its own draft, so what was being written waits untouched.
+  const editKey = "edit:" + state.active;
+  const [editing, setEditing] = useState(options.drafts.get(editKey)?.edit);
+  const [saving, setSaving] = useState(false);
+  const saved = options.drafts.get(editing ? editKey : options.composerKey);
   const [draft, setDraft] = useState(saved?.text ?? options.prefill);
   const [choosing, setChoosing] = useState(false);
   const [references, setReferences] = useState<Reference[]>(
@@ -568,19 +585,23 @@ export function ChatView({
   const follow = useRef(true);
   const [away, setAway] = useState(false);
   const [images, setImages] = useState<Image[]>(saved?.images ?? []);
+  const [picks, setPicks] = useState<Picked[]>((editing && saved?.picks) || []);
   useLayoutEffect(() => {
-    options.drafts.set(options.composerKey, {
+    options.drafts.set(editing ? editKey : options.composerKey, {
       text: draft,
       images,
       references,
       attachment: options.attachment,
       connectors: options.connectors,
+      ...(editing && { edit: editing, picks }),
     });
   }, [
     options.composerKey,
     draft,
     images,
     references,
+    editing,
+    picks,
     options.attachment,
     options.connectors,
     options.drafts,
@@ -643,14 +664,16 @@ export function ChatView({
   }, [chat, options.writing, approval, talking]);
   useEffect(() => {
     const el = log.current;
-    if (!el || !el.firstElementChild) return;
+    if (!el) return;
     const observer = new ResizeObserver(() => {
       if (follow.current) el.scrollTop = el.scrollHeight;
+      // The end can come on screen, or leave it, without a scroll event.
+      else setAway(below(el) >= 60);
     });
     observer.observe(el);
-    observer.observe(el.firstElementChild);
+    for (const part of el.children) observer.observe(part);
     return () => observer.disconnect();
-  }, [state.active, talking, docked]);
+  }, [state.active, talking, docked, queue.items.length > 0]);
   useEffect(() => {
     follow.current = true;
     // Removing the chat on screen leaves the menu open, with its focus.
@@ -658,11 +681,12 @@ export function ChatView({
     if (!busy || document.activeElement === document.body)
       input.current?.focus();
   }, [busy, state.active]);
-  const [picks, setPicks] = useState<Picked[]>([]);
   const [picking, setPicking] = useState<PickSession | null>(null);
   const [pickError, setPickError] = useState("");
   useEffect(() => {
-    setPicks([]);
+    aside.current = [];
+    // An edited message keeps its own page.
+    if (!editing) setPicks([]);
     setPickError("");
   }, [page?.tabId, page?.url]);
   async function togglePick() {
@@ -721,6 +745,7 @@ export function ChatView({
   const [dismissed, dismiss] = useState("");
   const connect =
     picking ||
+    editing ||
     images.length ||
     picks.length ||
     references.length ||
@@ -729,14 +754,22 @@ export function ChatView({
       : connectCommand(draft);
   const suggestConnect = connect === "";
   const setup = connect !== undefined && (restricted || !connect);
-  const canSubmit = !picking && written && (setup || status === "ready");
+  const canSubmit =
+    !picking &&
+    written &&
+    (editing
+      ? !saving && options.chatConnection === "ready"
+      : setup || status === "ready");
   const submitLabel = setup
     ? "Connect an API"
-    : queueing
-      ? "Queue message"
-      : "Send message";
+    : editing
+      ? "Update queued message"
+      : queueing
+        ? "Queue message"
+        : "Send message";
   async function submit(now = false) {
     if (!canSubmit) return;
+    if (editing) return void finishEdit(editing);
     if (setup) {
       if (!restricted) return setDraft(commandName + " ");
       setDraft("");
@@ -784,16 +817,87 @@ export function ChatView({
     setReferences((list) => [...(m.references ?? []), ...list]);
     input.current?.focus();
   }
+  // The picks of the draft that waits. The rest of it is in `options.drafts`.
+  const aside = useRef<Picked[]>([]);
+  function write(d?: Partial<ComposerDraft>) {
+    setDraft(d?.text ?? "");
+    setImages(d?.images ?? []);
+    setReferences(d?.references ?? []);
+    setPicks(d?.picks ?? []);
+    setFileError("");
+    input.current?.focus();
+  }
   async function edit(item: Queued) {
-    if (!fits(item.images)) return;
-    // A row can already be running by the time the edit reaches the worker.
-    if (!(await queue.remove(item.id))) return;
-    compose(item);
-    setPicks(
-      item.target?.tabId === page?.tabId && item.target?.url === page?.url
-        ? item.picks
-        : [],
-    );
+    // The message can already be running by the time this reaches the worker.
+    if (editing || !(await queue.hold(item.id))) return;
+    const { text, images, references = [], picks: chosen } = item;
+    const opened = { text, images, references, picks: chosen, edit: item };
+    // The panel may show another chat by now. The edit waits in this one.
+    options.drafts.set(editKey, {
+      ...opened,
+      attachment: options.attachment,
+      connectors: options.connectors,
+    });
+    aside.current = picks;
+    setTalking(true);
+    setEditing(item);
+    write(opened);
+  }
+  function closeEdit() {
+    options.drafts.delete(editKey);
+    setEditing(undefined);
+    const draft = options.drafts.get(options.composerKey);
+    write(draft && { ...draft, picks: aside.current });
+  }
+  async function finishEdit(item: Queued) {
+    setSaving(true);
+    const updated = await queue.update({
+      ...item,
+      text: draft.trim(),
+      images,
+      picks,
+      references: references.length ? references : undefined,
+    });
+    if (updated) closeEdit();
+    setSaving(false);
+  }
+  const queued = queue.items.some((item) => item.id === editing?.id);
+  useEffect(() => {
+    if (!editing || saving || options.chatConnection !== "ready") return;
+    // A new connection to the worker, which forgets what this panel holds.
+    if (queued) {
+      if (queue.held !== editing.id) void queue.hold(editing.id);
+      return;
+    }
+    // Removed or sent from another window. What was changed is not lost.
+    const changed =
+      draft !== editing.text ||
+      images.length !== editing.images.length ||
+      references.length !== (editing.references?.length ?? 0);
+    closeEdit();
+    if (!changed) return;
+    compose({ text: draft, images, references });
+    tell("That message left the queue. Your edit is in the composer");
+  }, [editing, saving, queued, queue.held, options.chatConnection]);
+  const locked = editing && "Finish editing the queued message first";
+  // Elements belong to the page the message goes to.
+  const elsewhere =
+    editing &&
+    (editing.target?.tabId !== page?.tabId ||
+      editing.target?.url !== page?.url);
+  // After Stop, the button that takes its place ignores the clicks that were
+  // still meant for it.
+  const stopped = useRef(0);
+  useLayoutEffect(() => {
+    if (!busy && stopped.current === Infinity)
+      stopped.current = performance.now() + 500;
+  }, [busy]);
+  // Shows more or less of the queue below what is on screen, which stays put.
+  function unfold(change: () => void) {
+    follow.current = false;
+    flushSync(change);
+    // Following the end again would move the messages, even by a little.
+    if (log.current) follow.current = below(log.current) < 1;
   }
   const skin = "tansy";
   const filled = !!chat?.messages.length;
@@ -880,27 +984,7 @@ export function ChatView({
         void submit();
       }}
     >
-      <Queue
-        items={queue.items}
-        busy={busy}
-        host={page?.host}
-        remove={(id) =>
-          void queue.remove(id).then(
-            (undo) =>
-              undo &&
-              tell("Message removed", undo, { many: "messages removed" }),
-          )
-        }
-        edit={edit}
-        sendNow={queue.sendNow}
-        move={queue.move}
-        clear={() =>
-          void queue
-            .clear()
-            .then((undo) => undo && tell("Queue cleared", undo))
-        }
-      />
-      {!restricted && page && target && target.tabId !== page.tabId && (
+      {!editing && !restricted && page && target && target.tabId !== page.tabId && (
         <p className="next-tab" title={page.url}>
           This message goes to {page.host}
         </p>
@@ -950,19 +1034,21 @@ export function ChatView({
         aria-describedby={suggestConnect ? "connect-help" : undefined}
         aria-label="Message"
         placeholder={
-          queueing
-            ? "Queue a follow-up…"
-            : picks.length
-              ? picks.length > 1 || picks[0]?.all
-                ? "What should happen to these?"
-                : "What should change here?"
-              : docked
-                ? "Ask or change anything…"
-                : app
-                  ? "What should change in this app?"
-                  : filled
-                    ? "Reply…"
-                    : "Ask about this page or build an app…"
+          editing
+            ? "Edit the queued message…"
+            : queueing
+              ? "Queue a follow-up…"
+              : picks.length
+                ? picks.length > 1 || picks[0]?.all
+                  ? "What should happen to these?"
+                  : "What should change here?"
+                : docked
+                  ? "Ask or change anything…"
+                  : app
+                    ? "What should change in this app?"
+                    : filled
+                      ? "Reply…"
+                      : "Ask about this page or build an app…"
         }
         value={draft}
         onChange={(e) => {
@@ -998,11 +1084,16 @@ export function ChatView({
             e.preventDefault();
             void submit(e.metaKey || e.ctrlKey);
           }
-          // Up in an empty box takes back the last queued message.
+          // Up in an empty box, or with Alt in any, edits the last queued message.
           const last = queue.items.at(-1);
-          if (e.key === "ArrowUp" && !draft && !images.length && last) {
+          if (
+            e.key === "ArrowUp" &&
+            (e.altKey || (!draft && !images.length)) &&
+            last &&
+            !editing
+          ) {
             e.preventDefault();
-            edit(last);
+            void edit(last);
           }
         }}
       />
@@ -1048,7 +1139,7 @@ export function ChatView({
               <em>{options.connectors.length}</em>
             )}
           </button>
-          {optionalPage && (docked || (scripts && page)) && (
+          {!editing && optionalPage && (docked || (scripts && page)) && (
             <button
               type="button"
               className="ctx"
@@ -1118,21 +1209,29 @@ export function ChatView({
             <Icon html={I.down} />
           </button>
         </span>
-        <span id="go">
-          {busy && written && (
+        <span
+          id="go"
+          onClickCapture={(e) => {
+            if (busy || !e.detail || !(performance.now() < stopped.current))
+              return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
+          {busy && (written || editing) && (
             <button
               type="submit"
               className="go press add-queue"
               data-part="send"
               title={
-                setup
+                setup || editing
                   ? submitLabel
                   : "Add to queue (Enter). ⌘ Enter sends it now"
               }
-              aria-label={setup ? submitLabel : "Add to queue"}
+              aria-label={setup || editing ? submitLabel : "Add to queue"}
               disabled={!canSubmit}
             >
-              <Icon html={I.up} />
+              {editing ? <Check size={18} /> : <Icon html={I.up} />}
             </button>
           )}
           {busy ? (
@@ -1142,9 +1241,23 @@ export function ChatView({
               data-part="send"
               title="Stop response"
               aria-label="Stop response"
-              onClick={stop}
+              onClick={(e) => {
+                stopped.current = e.detail ? Infinity : 0;
+                stop();
+              }}
             >
               <Icon html={I.stop} />
+            </button>
+          ) : queue.paused && !written && !editing && !picking ? (
+            <button
+              type="button"
+              className="go press resume"
+              data-part="send"
+              title={`Resume the queue (${keys.sendNext})`}
+              onClick={() => queue.sendNow(queue.items[0]!.id)}
+            >
+              <Play size={14} />
+              Resume
             </button>
           ) : (
             <button
@@ -1155,7 +1268,7 @@ export function ChatView({
               aria-label={submitLabel}
               disabled={!canSubmit}
             >
-              <Icon html={I.up} />
+              {editing ? <Check size={18} /> : <Icon html={I.up} />}
             </button>
           )}
         </span>
@@ -1275,6 +1388,17 @@ export function ChatView({
         data-docked={docked || undefined}
         hidden={!!app && details && !docked}
         onKeyDown={(e) => {
+          const next = queue.items[0];
+          if (
+            next &&
+            e.key === "Enter" &&
+            e.shiftKey &&
+            (e.metaKey || e.ctrlKey)
+          ) {
+            e.preventDefault();
+            if (!e.repeat && next.id !== queue.held) queue.sendNow(next.id);
+            return;
+          }
           if (docked && e.key === "Escape" && !e.defaultPrevented)
             setTalking(false);
         }}
@@ -1291,8 +1415,17 @@ export function ChatView({
                     onClick={() => setTalking(!talking)}
                   >
                     <Icon html={I.down} />
+                    {/* The queue folds with the conversation, so it is counted here. */}
                     <span className={busy && !talking ? "shine" : undefined}>
-                      {busy && !talking ? "Working…" : chat.title}
+                      {talking || !(busy || queue.items.length)
+                        ? chat.title
+                        : [
+                            busy ? "Working…" : queue.paused && "Paused",
+                            queue.items.length > 0 &&
+                              `${queue.items.length} queued`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                     </span>
                   </button>
                   <button
@@ -1312,9 +1445,7 @@ export function ChatView({
                   data-ui="thread"
                   ref={log}
                   onScroll={(e) => {
-                    const m = e.currentTarget;
-                    follow.current =
-                      m.scrollHeight - m.scrollTop - m.clientHeight < 60;
+                    follow.current = below(e.currentTarget) < 60;
                     setAway(!follow.current);
                   }}
                 >
@@ -1347,8 +1478,11 @@ export function ChatView({
                                 type="button"
                                 className="ib"
                                 aria-label="Edit and send again"
-                                title="Edit and send again"
-                                onClick={() => fits(m.images) && compose(m)}
+                                title={locked ?? "Edit and send again"}
+                                aria-disabled={!!editing || undefined}
+                                onClick={() =>
+                                  !editing && fits(m.images) && compose(m)
+                                }
                               >
                                 <Icon html={I.edit} />
                               </button>
@@ -1487,6 +1621,38 @@ export function ChatView({
                       );
                     })}
                   </div>
+                  <Queue
+                    items={queue.items}
+                    busy={busy}
+                    paused={queue.paused}
+                    host={page?.host}
+                    windowId={windowId}
+                    held={queue.held}
+                    editing={editing?.id}
+                    locked={locked}
+                    unfold={unfold}
+                    remove={(id) =>
+                      void queue.remove(id).then(
+                        (undo) =>
+                          undo &&
+                          tell("Message removed", undo, {
+                            many: "messages removed",
+                          }),
+                      )
+                    }
+                    edit={(item) => void edit(item)}
+                    cancel={() => {
+                      closeEdit();
+                      void queue.hold();
+                    }}
+                    sendNow={queue.sendNow}
+                    move={queue.move}
+                    clear={() =>
+                      void queue
+                        .clear()
+                        .then((undo) => undo && tell("Queue cleared", undo))
+                    }
+                  />
                 </div>
               )}
               <div className="foot">
@@ -1621,11 +1787,13 @@ export function ChatView({
                 <button
                   type="button"
                   title={
-                    scripts
-                      ? "Select an element on the page"
-                      : "Turn on Allow User Scripts to select elements"
+                    elsewhere
+                      ? "Open the page of the queued message to select elements"
+                      : scripts
+                        ? "Select an element on the page"
+                        : "Turn on Allow User Scripts to select elements"
                   }
-                  disabled={!scripts}
+                  disabled={!scripts || elsewhere}
                   onClick={() => {
                     close("more");
                     if (optionalPage) options.setAttachment(true);
@@ -1639,7 +1807,7 @@ export function ChatView({
                 </button>
               </li>
             </ul>
-            {provider === "claude" && !state.api && menuOpens > 0 && (
+            {provider === "claude" && !state.api && !editing && menuOpens > 0 && (
               <Connectors
                 key={menuOpens}
                 account={state.account ?? "claude"}
