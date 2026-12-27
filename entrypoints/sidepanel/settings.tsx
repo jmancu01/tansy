@@ -1,4 +1,5 @@
 import { IntegrationsList } from "./integrations/Integrations";
+import { Confirm } from "./integrations/Connections";
 import type { Integration } from "../../shared/integrations/types";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -149,13 +150,21 @@ export function useAccounts() {
 }
 export type Sources = ReturnType<typeof useAccounts>;
 type Choose = (choice: Selection, settings?: Settings) => void;
+// The one action that gets an offline account working, and what to read beside it.
+export type Solve = { message?: string; label: string; run: () => void };
+// What a saved connection keeps in the settings.
+const keyFields = ["apiKey", "apiModel", "apiProvider", "baseUrl"] as const;
+export type Saved = "cloud" | (typeof keyFields)[number];
 export function ModelMenu({
   sources,
   settings,
   value,
   choose,
   openSettings,
+  solve,
 }: {
+  // Given while the account in use is offline: the open menu covers the alert that offers it.
+  solve?: Solve;
   sources: Sources;
   settings: Settings;
   value: Selection;
@@ -227,7 +236,23 @@ export function ModelMenu({
           }}
         />
       </div>
+      {solve && (
+        <div className="solve">
+          <p>{solve.message}</p>
+          <button
+            type="button"
+            className="btn small press"
+            onClick={() => {
+              document.getElementById("models")?.hidePopover();
+              solve.run();
+            }}
+          >
+            {solve.label}
+          </button>
+        </div>
+      )}
       {!signedIn.length && !apis.length ? (
+        !solve &&
         <p>{sources.loading ? "Checking accounts…" : "Nothing connected."}</p>
       ) : (
         !groups.length && !keys.length && <p>No matches.</p>
@@ -425,15 +450,18 @@ export function SettingsView({
   settings,
   sources,
   choose,
+  disconnect,
   back,
 }: {
   openIntegration: (start: string | Integration) => void;
   settings: Settings;
   sources: Sources;
   choose: Choose;
+  // Removes a saved connection and returns how to put it back.
+  disconnect: (fields: readonly Saved[]) => () => Promise<void>;
   back: () => void;
 }) {
-  const { report } = useLibrary();
+  const { report, tell } = useLibrary();
   // The form being filled in: a provider, or the Gateway's shortcut for an OpenAI-compatible key.
   const [page, setPage] = useState<Selection["api"] | "gateway" | "add" | "pair">();
   const form = page === "add" || page === "pair" ? undefined : page;
@@ -441,6 +469,9 @@ export function SettingsView({
     form === "gateway" ? "openai" : form === "cloud" ? undefined : form;
   const [working, setWorking] = useState<AbortController>();
   const login = useRef<AbortController | null>(null);
+  // What waits for a confirmation: an account to remove, or the folder.
+  const [asking, setAsking] = useState<string>();
+  const [removing, setRemoving] = useState(false);
   useEffect(() => {
     void sources.refresh();
     return () => login.current?.abort();
@@ -479,13 +510,34 @@ export function SettingsView({
     }
   }
   async function remove(a: Account) {
-    if (!confirm("Remove " + (a.email || a.id) + " from Tansy?")) return;
+    setRemoving(true);
     try {
       await signOut(settings, a.id);
       choose({ provider: a.agent });
       void sources.refresh();
+      setAsking(undefined);
     } catch (e) {
       report(e);
+    } finally {
+      setRemoving(false);
+    }
+  }
+  async function unpair() {
+    setRemoving(true);
+    try {
+      await command("unpair");
+    } catch {
+      /* The folder server may already be offline. */
+    }
+    try {
+      const next = await getSettings();
+      delete next.bridgeToken;
+      await saveSettings(next);
+      setAsking(undefined);
+    } catch (e) {
+      report(e);
+    } finally {
+      setRemoving(false);
     }
   }
   const activeApi =
@@ -735,7 +787,7 @@ export function SettingsView({
                 </button>
                 {selected.api === "cloud" && (
                   <button type="button" className="remove" aria-label="Remove Tansy Cloud"
-                    onClick={() => choose(settings.lastNative ?? { provider: "claude" }, { ...settings, cloud: undefined })}>
+                    onClick={() => tell("Tansy Cloud removed.", disconnect(["cloud"]))}>
                     Remove
                   </button>
                 )}
@@ -766,18 +818,7 @@ export function SettingsView({
                   type="button"
                   className="remove"
                   aria-label="Remove API key"
-                  onClick={() =>
-                  choose(
-                    { provider: selected.provider },
-                    {
-                      ...settings,
-                      apiKey: undefined,
-                      apiModel: undefined,
-                      apiProvider: undefined,
-                      baseUrl: undefined,
-                    },
-                  )
-                }
+                  onClick={() => tell("API key removed.", disconnect(keyFields))}
                 >
                   Remove
                 </button>
@@ -813,10 +854,20 @@ export function SettingsView({
             {extra && (
               <button
                 className="item danger"
-                onClick={() => void remove(extra)}
+                disabled={removing}
+                onClick={() => setAsking(extra.id)}
               >
                 Remove account
               </button>
+            )}
+            {extra && asking === extra.id && (
+              <Confirm
+                question={`Remove ${extra.email || extra.id}? Tansy signs it out.`}
+                action="Remove"
+                busy={removing}
+                cancel={() => setAsking(undefined)}
+                confirm={() => void remove(extra)}
+              />
             )}
           </div>
           <IntegrationsList open={openIntegration} />
@@ -840,16 +891,8 @@ export function SettingsView({
               <button
                 type="button"
                 className="item"
-                onClick={async () => {
-                  try {
-                    await command("unpair");
-                  } catch {
-                    /* The folder server may already be offline. */
-                  }
-                  const next = await getSettings();
-                  delete next.bridgeToken;
-                  await saveSettings(next);
-                }}
+                disabled={removing}
+                onClick={() => setAsking("folder")}
               >
                 <span className="ico">
                   <Icon html={I.code} />
@@ -872,6 +915,15 @@ export function SettingsView({
                 </span>
                 <Icon html={I.right} />
               </button>
+            )}
+            {settings.bridgeToken && asking === "folder" && (
+              <Confirm
+                question="Disconnect the folder? Its files stop syncing."
+                action="Disconnect"
+                busy={removing}
+                cancel={() => setAsking(undefined)}
+                confirm={() => void unpair()}
+              />
             )}
           </div>
         </div>

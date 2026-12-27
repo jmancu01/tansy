@@ -39,18 +39,20 @@ import {
 } from "../../shared/chat/navigation";
 import { pageFromTab, type ToolContext } from "./tools";
 
-import { ChatView, type ComposerDraft } from "./Chat";
+import { ChatView, Head, providerName, type ComposerDraft } from "./Chat";
 import { AppsView } from "./Apps";
 import { AppPanel } from "./AppPanel";
 import { getSettings, saveSettings } from "../../extension/connect.js";
-import { nativeStatus } from "../../extension/ai.js";
+import { nativeStatus, signIn } from "../../extension/ai.js";
 import { type Approval } from "./builder";
 import {
   SettingsView,
   applied,
   fromSettings,
   useAccounts,
+  type Saved,
   type Settings,
+  type Solve,
 } from "./settings";
 import { showPanel } from "./linked";
 import { HealthProvider } from "./AppHealth";
@@ -184,19 +186,28 @@ function Root({
   appsRef.current = apps;
 
   const probe = useRef<AbortController | null>(null);
-  function connect() {
+  function connect(quiet = false) {
+    if (quiet && probe.current && !probe.current.signal.aborted) return;
     probe.current?.abort();
     const controller = new AbortController();
     probe.current = controller;
-    dispatch({ type: "connecting" });
+    if (!quiet) dispatch({ type: "connecting" });
     const { provider, account } = current.current;
     void nativeStatus(provider, account, controller.signal).then(
       (event) => {
-        if (!controller.signal.aborted) dispatch(event as Action);
+        if (controller.signal.aborted) return;
+        probe.current = null;
+        dispatch(event as Action);
       },
       (error) => {
-        if (!controller.signal.aborted)
-          dispatch({ type: "error", message: error.message });
+        if (controller.signal.aborted) return;
+        probe.current = null;
+        dispatch({
+          type: "offline",
+          message: error.offline ? undefined : error.message,
+          // Setup installs what is missing. A slow answer only needs another try.
+          fix: error.timeout ? undefined : "setup",
+        });
       },
     );
   }
@@ -204,6 +215,76 @@ function Root({
     if (!state.api) connect();
     return () => probe.current?.abort();
   }, [state.provider, state.account ?? state.provider, state.api]);
+
+  // The fix happens in another tab or in Terminal. Look again on the way back.
+  const offline = !state.api && state.status === "offline";
+  useEffect(() => {
+    if (!offline) return;
+    const check = () => {
+      if (!document.hidden) connect(true);
+    };
+    addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    browser.tabs.onActivated.addListener(check);
+    return () => {
+      removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+      browser.tabs.onActivated.removeListener(check);
+    };
+  }, [offline]);
+
+  const [signingIn, setSigningIn] = useState<{
+    account: Selection;
+    stop: AbortController;
+  }>();
+  async function login() {
+    const account = selection(current.current);
+    const stop = new AbortController();
+    signingIn?.stop.abort();
+    setSigningIn({ account, stop });
+    const here = () =>
+      !stop.signal.aborted && sameAccount(current.current, account);
+    try {
+      await signIn(
+        settings,
+        account.provider,
+        account.account ?? account.provider,
+        stop.signal,
+      );
+      void sources.refresh();
+      if (here() && current.current.status !== "ready") connect();
+    } catch (error) {
+      const { message, offline } = error as Error & { offline?: boolean };
+      if (here())
+        dispatch({
+          type: "offline",
+          message: offline ? undefined : message,
+          fix: offline ? "setup" : "signin",
+        });
+    } finally {
+      setSigningIn((now) => (now?.stop === stop ? undefined : now));
+    }
+  }
+  function solve(): Solve | undefined {
+    if (!offline) return;
+    const { error: message, provider, fix } = state;
+    if (signingIn && sameAccount(signingIn.account, state))
+      return {
+        message: `Finish signing in to ${providerName[provider]} in your browser.`,
+        label: "Cancel",
+        run: () => signingIn.stop.abort(),
+      };
+    if (fix === "signin")
+      return { message, label: "Sign in", run: () => void login() };
+    if (fix === "setup")
+      return {
+        message,
+        label: "Open setup",
+        run: () =>
+          void browser.tabs.create({ url: "welcome.html#connect-" + provider }),
+      };
+    return { message, label: "Reconnect", run: () => connect() };
+  }
 
   function choose(choice: Selection, next: Settings = settings) {
     // Account changes from Settings start a draft, leaving the running chat alone.
@@ -222,6 +303,67 @@ function Root({
     dispatch({ type: "provider", ...choice });
     setSettings(updated);
     void saveSettings(updated).catch(() => setStorageError(true));
+    return updated;
+  }
+  const sameChoice = (a: Selection, b: Selection) =>
+    sameAccount(a, b) && a.model === b.model;
+  // The account an Undo has just put back. The chat is already where it was.
+  const restored = useRef<Selection>(undefined);
+  // Removes a saved connection and goes back to the last account used. What it
+  // returns puts back only what nothing newer has replaced.
+  function disconnect(fields: readonly Saved[]) {
+    const before = settings;
+    const was = current.current;
+    const place = locationRef.current;
+    const rest = { ...before };
+    for (const field of fields) delete rest[field];
+    const left = fromSettings(
+      choose(before.lastNative ?? { provider: "claude" }, rest),
+    );
+    const after = current.current;
+    return async () => {
+      const now = (await getSettings()) as Settings;
+      if (fields.some((field) => now[field] !== undefined))
+        throw new Error("Not restored. A newer connection is already saved.");
+      const next = { ...now };
+      const put = <K extends keyof Settings>(key: K) => {
+        if (before[key] === undefined) delete next[key];
+        else next[key] = before[key];
+      };
+      fields.forEach(put);
+      const unchanged = sameChoice(fromSettings(now), left);
+      if (unchanged) {
+        (["provider", "account", "model", "native"] as const).forEach(put);
+        restored.current = fromSettings(next);
+      }
+      try {
+        await saveSettings(next);
+      } catch (error) {
+        restored.current = undefined;
+        throw error;
+      }
+      setSettings(next);
+      const s = current.current;
+      // A chat opened or started since then keeps its account.
+      if (
+        !unchanged ||
+        s.active ||
+        after.active ||
+        s.draftApp !== after.draftApp ||
+        !sameChoice(s, after)
+      )
+        return;
+      dispatch({ type: "provider", ...selection(was) });
+      const { tabId, host } = locationRef.current;
+      if (
+        place.tabId !== tabId ||
+        place.host !== host ||
+        !s.chats.some((c) => c.id === was.active)
+      )
+        return;
+      showChat(place, was.active, was.draftApp, was.access);
+      remember(place, { id: was.active, access: was.access });
+    };
   }
   useEffect(() => {
     let live = true;
@@ -288,7 +430,10 @@ function Root({
           (changes.settings.oldValue ?? {}) as Settings,
         );
         const after = fromSettings(prefs);
+        const own = restored.current && sameChoice(restored.current, after);
+        if (own) restored.current = undefined;
         if (
+          !own &&
           !current.current.running.has(current.current.active ?? "") &&
           prefs.provider &&
           (!sameAccount(before, after) || before.model !== after.model)
@@ -937,6 +1082,7 @@ function Root({
             settings={settings}
             sources={sources}
             choose={choose}
+            disconnect={disconnect}
             back={back}
           />
         );
@@ -946,7 +1092,6 @@ function Root({
         return (
           <IntegrationSetup
             start={view.start}
-            proposed={view.from === "chat" && typeof view.start !== "string"}
             backTitle={
               view.from === "chat" ? "Back to chat" : "Back to settings"
             }
@@ -1014,7 +1159,7 @@ function Root({
             }}
             queue={queue}
             stop={stop}
-            reconnect={connect}
+            solve={solve()}
             setProvider={choose}
             openApps={() => setView({ screen: "apps" })}
             details={details}
@@ -1091,11 +1236,23 @@ async function mount() {
     />,
   );
 }
-void showPanel(
-  () =>
-    void mount().catch((error) => {
-      const root = document.getElementById("root")!;
-      root.setAttribute("role", "alert");
-      root.textContent = "Could not open your app library. " + error.message;
-    }),
-);
+// Reads nothing: storage, the apps or the connector may be what failed.
+function failed(error: Error) {
+  createRoot(document.getElementById("root")!).render(
+    <>
+      <Head title="Tansy" left={null} />
+      <main id="view">
+        <div className="chat">
+          <div className="empty" role="alert">
+            <h1 className="greet">Tansy couldn’t open</h1>
+            <p className="hint">{error.message}</p>
+            <button className="btn press" onClick={() => location.reload()}>
+              Try again
+            </button>
+          </div>
+        </div>
+      </main>
+    </>,
+  );
+}
+void showPanel(() => void mount().catch(failed)).catch(failed);

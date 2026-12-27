@@ -375,3 +375,20 @@ test("Chats with something still to happen are not removed, and say why", () => 
   assert.equal(unfinished(running, state.chats), "A chat is running");
   assert.equal(reducer(running, { type: "remove", id: "idle" }), running);
 });
+
+test("An offline account keeps what fixes it until it answers again", () => {
+  const signedIn = (value: boolean) =>
+    ({ type: "status", provider: "claude", version: "1", signedIn: value }) as const;
+  let state = reducer(initial, { type: "offline", fix: "setup" });
+  assert.equal(state.status, "offline");
+  assert.equal(state.fix, "setup");
+  assert.ok(state.error);
+  state = reducer(state, signedIn(false));
+  assert.equal(state.fix, "signin");
+  state = reducer(state, { type: "offline", message: "Too slow." });
+  assert.equal(state.error, "Too slow.");
+  assert.equal(state.fix, undefined);
+  state = reducer(state, signedIn(true));
+  assert.equal(state.status, "ready");
+  assert.equal(state.error, undefined);
+});

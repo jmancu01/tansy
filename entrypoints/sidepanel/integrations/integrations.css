@@ -317,10 +317,11 @@
   font-weight: 500;
 }
 .proposal small {
+  display: block;
   color: var(--ink-2);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.proposal > :last-child {
+.proposal > small {
   flex: none;
 }

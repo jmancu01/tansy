@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, cpSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, cpSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
@@ -14,6 +14,8 @@ const id = extensionId(
   JSON.parse(readFileSync(join(extension, "manifest.json"))).key,
 );
 const profile = join(directory, "profile");
+const account = join(directory, "account");
+process.env.TANSY_FAKE_ACCOUNT = account;
 const config = {
   support: join(directory, "Tansy"),
   hosts: join(profile, "NativeMessagingHosts"),
@@ -992,7 +994,7 @@ try {
   console.log("Apps and HTML tools coexist across edits, stop and restart.");
   await restarted.getByRole("navigation", { name: "On this site" })
     .getByText("No Shorts v2", { exact: true }).click();
-  await restarted.getByRole("button", { name: "Reconnect" }).waitFor();
+  await restarted.locator(".err").getByRole("button", { name: "Open setup" }).waitFor();
   await restarted.getByRole("button", { name: "Redo to v3" }).click();
   await restarted.getByRole("button", { name: "Undo to v2" }).click();
   await restarted.getByRole("button", { name: "Redo to v3" }).waitFor();
@@ -1000,9 +1002,27 @@ try {
     () => getComputedStyle(document.querySelector(".short")).display === "none",
   );
   install(config);
-  await restarted.getByRole("button", { name: "Reconnect" }).click();
+  // Setup happens in another tab. Coming back is enough.
+  await offline.bringToFront();
+  await restarted.bringToFront();
   await restarted.locator(".ready").waitFor();
+  assert.equal(await restarted.locator(".err").count(), 0);
   console.log("Saved apps run after a restart without the bridge.");
+
+  writeFileSync(account, "out");
+  const signedOut = await context.newPage();
+  signedOut.setDefaultTimeout(8000);
+  await signedOut.goto("chrome-extension://" + id + "/sidepanel.html");
+  await signedOut.getByText("Claude Code is signed out.").first().waitFor();
+  // The open model menu covers the alert, so it offers the same way out.
+  await signedOut.getByRole("button", { name: "AI provider" }).click();
+  await signedOut.locator("#models").getByRole("button", { name: "Sign in" }).click();
+  await signedOut.locator(".ready").waitFor();
+  assert.equal(readFileSync(account, "utf8"), "in");
+  assert.equal(await signedOut.locator(".err").count(), 0);
+  await signedOut.close();
+  rmSync(account);
+  console.log("A signed-out account signs in from the chat.");
 
   await offline.bringToFront();
   // This fake Codex reports no account, so the model menu leaves it out. Choose it as saved settings would.
