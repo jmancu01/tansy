@@ -241,7 +241,7 @@ try {
   assert.match(await model.getAttribute("title"), /Wait for the reply/);
   // Nothing in a row or a sent message waits for the pointer.
   await panel.mouse.move(0, 0);
-  for (const name of ["Stop and send this now", "Edit queued message"])
+  for (const name of ["Stop and send next", "Edit queued message"])
     assert.equal(
       await pending
         .getByRole("button", { name })
@@ -292,10 +292,10 @@ try {
   await panel.keyboard.press("Escape");
   await runs.getByRole("button", { name: /^Wait ·/ }).click();
   await button("Stop response").click();
-  await button("Resume queue").waitFor();
+  await button("Resume").waitFor();
   await runs.getByRole("button", { name: /^Parallel wait ·/ }).waitFor();
   assert.equal(await runs.getByRole("button").count(), 1);
-  await button("Resume queue").click();
+  await button("Resume").click();
   await openRecent("Parallel wait");
   await button("Stop response").waitFor();
   const records = await waitForChats((chats) => {
@@ -320,13 +320,13 @@ try {
   await send("After failure");
   await pending.getByText("After failure").waitFor();
   await button("Stop response").click();
-  await button("Resume queue").click();
+  await button("Resume").click();
   await panel.getByText(/Fake failure detail/).waitFor();
-  await button("Resume queue").waitFor();
+  await button("Resume").waitFor();
   await panel.reload();
   await ready();
   await pending.getByText("After failure").waitFor();
-  await button("Resume queue").click();
+  await button("Resume").click();
   await panel.getByText("Resumed conversation").waitFor();
   await done();
   console.log(
@@ -348,10 +348,22 @@ try {
     await panel.locator(".turn-host").textContent(),
     new URL(siteUrl).host,
   );
-  assert.equal(
-    await pending.locator("li small").textContent(),
-    new URL(siteUrl).host,
-  );
+  // A queued message names its site only when another one is on screen.
+  assert.equal(await pending.locator("li small").count(), 0);
+  const elsewhere = await context.newPage();
+  await elsewhere.goto(siteUrl.replace("127.0.0.1", "localhost"));
+  await elsewhere.bringToFront();
+  await panel.locator(".empty #msg").waitFor();
+  await openRecent("Hold videos");
+  await pending
+    .locator("li small")
+    .getByText(new URL(siteUrl).host, { exact: true })
+    .waitFor();
+  await elsewhere.close();
+  await site.bringToFront();
+  // The panel is back on the first tab once the site needs no name.
+  await pending.locator("li small").waitFor({ state: "detached" });
+  await pending.getByText("Read the new tab").waitFor();
   await message.fill("Keep this draft");
   const flowTab = await context.newPage();
   await flowTab.goto(siteUrl + "flow");
@@ -426,10 +438,10 @@ try {
   await ready();
   await panel.getByText("Still running").waitFor();
   await button("Stop response").click();
-  await button("Resume queue").waitFor();
+  await button("Resume").waitFor();
   await site.goto(siteUrl + "?different=1");
   await site.bringToFront();
-  await button("Resume queue").click();
+  await button("Resume").click();
   await panel.getByText(/target tab closed or changed/).waitFor();
   assert.equal(await panel.getByText("New target is Videos").count(), 0);
   await site.goto(siteUrl);
@@ -502,7 +514,7 @@ try {
   await control.send("ServiceWorker.stopAllWorkers");
   await panel.getByText(/background session was interrupted/).waitFor();
   await pending.getByText("Deferred queued").waitFor();
-  await button("Resume queue").click();
+  await button("Resume").click();
   await panel.getByText(/^Deferred queued [a-f0-9-]+$/).waitFor();
   await done();
   await control.detach();
@@ -519,8 +531,7 @@ try {
   await pending
     .locator("li")
     .filter({ hasText: "Priority queued" })
-    .getByTitle("Stop and send this now")
-    .click();
+    .press("Control+Enter");
   await panel.getByText(/^Later queued [a-f0-9-]+$/).waitFor();
   await done();
   const priority = await panel.evaluate(
@@ -536,6 +547,35 @@ try {
   await send("Remove one");
   await pending.getByText("Remove one").waitFor();
   await send("Remove two");
+  await send("Remove three");
+  const rows = pending.locator("li");
+  await rows.nth(2).getByText("Remove three").waitFor();
+  // The queue is part of the composer and only names another site.
+  assert.equal(await panel.locator("#ask .queue").count(), 1);
+  assert.equal(await rows.locator("small").count(), 0);
+  // The rows around a removed one wait for the pointer to leave.
+  const removeOf = (name) =>
+    pending.getByRole("button", { name: "Remove queued message " + name });
+  const top = async (name) =>
+    (await rows.filter({ hasText: name }).boundingBox()).y;
+  await removeOf("Remove two").hover();
+  const places = [await top("Remove one"), await top("Remove three")];
+  await removeOf("Remove two").click();
+  await removeOf("Remove two").waitFor({ state: "detached" });
+  assert.deepEqual([await top("Remove one"), await top("Remove three")], places);
+  await panel.mouse.move(5, 200);
+  await rows.nth(2).waitFor({ state: "detached" });
+  await undo.click();
+  await rows.nth(1).getByText("Remove two").waitFor();
+  // With the keyboard, the next row takes the focus.
+  await rows.nth(1).press("Delete");
+  await removeOf("Remove two").waitFor({ state: "detached" });
+  assert.match(
+    await panel.evaluate(() => document.activeElement.ariaLabel),
+    /^2 of 2: Remove three/,
+  );
+  await undo.click();
+  await rows.nth(1).getByText("Remove two").waitFor();
   const clear = pending.getByRole("button", { name: "Clear", exact: true });
   await clear.click();
   await pending.waitFor({ state: "detached" });
@@ -543,10 +583,11 @@ try {
   await button("Stop response").click();
   await done();
   await undo.click();
-  await button("Resume queue").waitFor();
-  assert.deepEqual(await pending.locator("li > span").allInnerTexts(), [
+  await button("Resume").waitFor();
+  assert.deepEqual(await pending.locator("li > div > span").allInnerTexts(), [
     "Remove one",
     "Remove two",
+    "Remove three",
   ]);
   assert.match(await model.getAttribute("title"), /Send or clear the queue/);
   assert.ok(
@@ -558,6 +599,12 @@ try {
   await pending.waitFor({ state: "detached" });
   await send("Wait after reload");
   await panel.getByText("Still running").nth(1).waitFor();
+  await send("Button queued");
+  await pending.getByRole("button", { name: "Stop and send next" }).click();
+  await panel.getByText(/^Button queued [a-f0-9-]+$/).waitFor();
+  await done();
+  await send("Wait after reload");
+  await panel.getByText("Still running").nth(2).waitFor();
   await message.fill("Shortcut queued");
   await message.press("Control+Enter");
   await panel.getByText(/^Shortcut queued [a-f0-9-]+$/).waitFor();
@@ -611,7 +658,7 @@ try {
   assert.equal(await message.inputValue(), "Still writing");
   assert.equal(await attached.count(), 1);
   await button("Stop response").click();
-  await button("Resume queue").click();
+  await button("Resume").click();
   await pending.waitFor({ state: "detached" });
   const [fixed] = await waitForChats(
     ([chat]) => !chat.interrupted && chat.messages.length === 7,
@@ -681,7 +728,7 @@ try {
   await other.goto(siteUrl);
   await other.bringToFront();
   await links.getByText("Inspect details").click();
-  await panel.getByText(/Next message goes to/).waitFor();
+  await panel.getByText(/This message goes to/).waitFor();
   await site.evaluate(() => document.dispatchEvent(new Event("continue-test")));
   try {
     await panel
@@ -1096,6 +1143,10 @@ try {
   await restarted.getByRole("navigation", { name: "On this site" })
     .getByText("No Shorts v2", { exact: true }).click();
   await restarted.locator(".err").getByRole("button", { name: "Open setup" }).waitFor();
+  // The open menu covers that alert, so it offers the same way out.
+  await restarted.getByRole("button", { name: "AI provider" }).click();
+  await restarted.locator("#models").getByRole("button", { name: "Open setup" }).waitFor();
+  await restarted.keyboard.press("Escape");
   await restarted.getByRole("button", { name: "Redo to v3" }).click();
   await restarted.getByRole("button", { name: "Undo to v2" }).click();
   await restarted.getByRole("button", { name: "Redo to v3" }).waitFor();
@@ -1114,7 +1165,11 @@ try {
   const signedOut = await context.newPage();
   signedOut.setDefaultTimeout(8000);
   await signedOut.goto("chrome-extension://" + id + "/sidepanel.html");
-  await signedOut.getByText("Claude Code is signed out.").first().waitFor();
+  await signedOut.locator(".err").getByText("Claude Code is signed out.").waitFor();
+  // A new chat that cannot start gives its place to what it needs.
+  await signedOut.getByRole("button", { name: "New chat", exact: true }).click();
+  await signedOut.locator(".blank").getByRole("heading", { name: "Claude Code is signed out" }).waitFor();
+  assert.equal(await signedOut.locator("#msg").count(), 0);
   // A reply can only be tried again with a model that answers.
   await signedOut.getByRole("button", { name: "Menu" }).click();
   await signedOut.locator("#past").getByText("Hide shorts", { exact: true }).click();

@@ -326,6 +326,8 @@ export function sameAccount(a: Selection, b: Selection) {
     a.api === b.api
   );
 }
+const agentName = (provider: State["provider"]) =>
+  provider === "codex" ? "Codex" : "Claude Code";
 function focusApp(chat: Chat, key: string) {
   return [key, ...chat.appKeys.filter((other) => other !== key)];
 }
@@ -343,7 +345,7 @@ export function reducer(
       return {
         ...state,
         status: "offline",
-        error: action.message ?? "Tansy can’t reach its connector.",
+        error: action.message ?? agentName(state.provider) + " isn’t connected.",
         fix: action.fix,
       };
     case "status":
@@ -355,9 +357,7 @@ export function reducer(
         status: action.signedIn ? "ready" : "offline",
         error: action.signedIn
           ? undefined
-          : action.provider === "codex"
-            ? "Codex is signed out."
-            : "Claude Code is signed out.",
+          : agentName(action.provider) + " is signed out.",
         fix: action.signedIn ? undefined : "signin",
       };
     case "open": {

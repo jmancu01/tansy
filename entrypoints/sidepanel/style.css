@@ -299,13 +299,6 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.empty .hint {
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.empty .greet + .hint {
-  margin: 0 0 24px;
-}
 #viewer #stage {
   min-height: 0;
 }
@@ -672,7 +665,9 @@
 #models .search + * { margin-top: 6px; }
 #models .solve { display: flex; align-items: center; gap: 10px; padding: 4px 4px 8px 0; }
 #models .solve p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-#models .solve .btn { flex: none; }
+#models .solve button { flex: none; }
+/* The open menu covers part of this and offers the same way out. */
+body:has(#models:popover-open) .err:has([data-solve]) { visibility: hidden; }
 #models li > button .mark { display: flex; flex: none; width: 14px; }
 #models li > button .mark + span { margin-right: auto; }
 #models section + section, #models section + ul { margin-top: 4px; }
@@ -745,9 +740,7 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
   .pick button:hover { background: var(--fill); }
 }
 
-.queue li small { max-width:30%; }
-@media (max-width: 359px) { .queue li small { max-width:18%; } }
-.queue li small, .next-tab, .turn-host {
+.next-tab, .turn-host {
   overflow:hidden;
   white-space:nowrap;
   text-overflow:ellipsis;
@@ -758,28 +751,40 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
 .latest:active, .pick button:active { transform: scale(0.95); }
 .say pre code { padding: 0; border-radius: 0; background: none; font: inherit; }
 
-/* Queued follow-ups: quiet rows just above the composer, no card around them. */
-.queue { padding: 0 6px 6px; font-size: 13px; }
-.queue header { display: flex; align-items: center; gap: 12px; min-height: 28px; padding: 0 4px 0 10px; color: var(--ink-2); font-size: 12px; font-weight: 500; }
-.queue header span { flex: 1; }
-.queue header small { margin-left: 6px; font-weight: 400; font-variant-numeric: tabular-nums; }
-.queue header button { min-height: 24px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--ink-2); }
-.queue ol { max-height: min(160px, 26dvh); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.queue li { display: flex; align-items: center; gap: 2px; min-height: 36px; padding: 0 4px 0 10px; border-radius: 10px; transition: opacity 160ms ease, transform 220ms var(--out), background-color 150ms ease; }
-.queue li::before { content: ""; flex: none; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--mark); }
+/* Queued messages: the top of the composer, above the message being written. */
+.queue { --row: 34px; padding-bottom: var(--s2); border-bottom: 1px solid var(--line); }
+.queue header { display: flex; align-items: center; gap: var(--s1); padding-left: var(--s2); }
+.queue h2 { flex: 1; min-width: 0; font-size: var(--t-m); white-space: nowrap; }
+.queue h2 small { margin-left: 6px; font-weight: 400; font-variant-numeric: tabular-nums; }
+/* Half a row shows that there are more, and the edge fades until the last one. */
+.queue ol {
+  max-height: calc(var(--row) * 3.5); margin-top: var(--s1); overflow: auto; overscroll-behavior: contain; scrollbar-width: none;
+  mask: linear-gradient(transparent, #000 var(--above) calc(100% - var(--below)), transparent);
+  animation: queue-edges linear; animation-timeline: scroll(self);
+}
+@media (min-height: 700px) { .queue ol { max-height: calc(var(--row) * 4.5); } }
+#view[data-docked] .queue ol { max-height: calc(var(--row) * 2.5); }
+@property --above { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --below { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes queue-edges { 0% { --above: 0px; --below: 20px; } 10%, 90% { --above: 20px; --below: 20px; } 100% { --above: 20px; --below: 0px; } }
+.queue li { display: flex; align-items: center; min-height: var(--row); padding: 0 2px 0 var(--s2); border-radius: var(--r-m); transition: opacity 160ms ease, transform 220ms var(--out), background-color 150ms ease; }
 .queue li[draggable="true"] { cursor: grab; }
 .queue li[data-dragged] { background: var(--fill-press); cursor: grabbing; }
 .queue li:focus-visible { outline-offset: -2px; }
-.queue li img { width: 24px; height: 24px; margin-right: 6px; border-radius: 6px; object-fit: cover; }
-.queue li > span { flex: 1; min-width: 0; margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.queue li .ib { flex: none; width: 28px; height: 28px; color: var(--ink-2); }
+.queue li > i { flex: none; min-width: 22px; font-style: normal; font-size: var(--t-s); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.queue li > img { width: 26px; height: 26px; margin-right: var(--s2); object-fit: cover; }
+.queue li > div { flex: 1; min-width: 0; padding: 3px 0; line-height: 18px; }
+.queue li :is(span:not(.i), small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue li small { line-height: 16px; }
+.queue li .ib { width: 30px; height: 30px; color: var(--ink-2); }
+/* Their larger press area would make a short list scroll. */
+.queue li .ib::before { inset: 0; }
 .queue li .ib svg { width: 15px; height: 15px; }
 @starting-style { .queue li { opacity: 0; transform: translateY(8px); } }
 @media (hover: hover) and (pointer: fine) {
-  .queue li:hover, .queue li:focus-within { background: var(--fill); }
-  .queue li .ib:hover, .queue header button:hover { background: var(--fill); color: var(--ink); }
+  .queue li:not([aria-hidden]):hover { background: var(--fill); }
+  .queue li .ib:hover { color: var(--ink); }
 }
-.queue header button:active { background: var(--fill-press); }
 /* The queue button arrives beside Stop, so Stop never moves out of reach. */
 #go { display: flex; gap: 6px; }
 .add-queue { transition: opacity 140ms ease, transform 180ms var(--out); }
