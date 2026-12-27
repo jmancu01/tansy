@@ -9,7 +9,7 @@ import {
 } from "react";
 import { siteKey, type CatalogApp } from "../../shared/catalog";
 import { checkSdkApp } from "./tool-store";
-import type { App, Feature } from "../../shared/apps";
+import type { App } from "../../shared/apps";
 import {
   describeEvidence,
   healthKey,
@@ -19,6 +19,7 @@ import {
 import type { State } from "./state";
 import { I } from "../../extension/kit.js";
 import { Icon } from "./Chat";
+import { checked, fixError, needsRepair, problem } from "./app-state";
 import { useLibrary } from "./library";
 import {
   decision,
@@ -31,7 +32,7 @@ import {
 import "./health.css";
 
 type Item = { app: App; report?: Report; pref: Preference };
-type Choice = "yes" | "no" | "always";
+type Choice = "yes" | "no";
 type HealthState = {
   items: Item[];
   tabId?: number;
@@ -42,7 +43,7 @@ type HealthState = {
   editing?: string;
   drafting?: string;
   working?: string;
-  notice?: { appId: string; message: string };
+  notice?: { appId: string; message: string; tone?: "ok" | "danger" };
   choose: (item: Item, choice: Choice) => void;
   clear: () => void;
   stop: () => void;
@@ -72,13 +73,13 @@ export function HealthProvider({
   // A repair reloads the tab and uses the native host, so it waits for an
   // idle, connected native agent.
   const blocked = state.running.size
-    ? "Available when the current reply finishes."
+    ? "Available when the current reply finishes"
     : state.api
-      ? "Choose Claude Code or Codex to repair with AI."
+      ? "Choose Claude Code or Codex to fix this with AI"
       : state.status === "connecting"
         ? "Connecting to your AI…"
         : state.status !== "ready"
-          ? "Reconnect your AI to repair."
+          ? "Reconnect your AI to fix this"
           : undefined;
   const ready = scripts && !blocked && !working;
   const editing = state.chats.find((c) => c.id === state.active)?.appKeys[0];
@@ -160,7 +161,6 @@ export function HealthProvider({
         await setPreference(app, { dismissed: incident(report) });
         return;
       }
-      if (choice === "always") await setPreference(app, { mode: "always" });
       await repair(
         app,
         report,
@@ -171,14 +171,15 @@ export function HealthProvider({
       );
       setNotice({
         appId: app.id,
-        message: "Repair saved. Review the results or undo in Apps.",
+        message: "Fixed with AI",
+        tone: "ok",
       });
     } catch (error) {
       setNotice({
         appId: app.id,
-        message: controller.signal.aborted
-          ? "Repair cancelled."
-          : (error as Error).message,
+        ...(controller.signal.aborted
+          ? { message: "Fix cancelled" }
+          : { message: fixError(error as Error), tone: "danger" }),
       });
     } finally {
       task.current = null;
@@ -215,27 +216,11 @@ export function HealthProvider({
   );
 }
 
-export function FeatureStatus({
-  app,
-  feature,
-}: {
-  app: App;
-  feature: Feature;
-}) {
-  const report = useHealth().items.find(
-    (item) => item.app.id === app.id,
-  )?.report;
-  const result = report?.results.find((r) => r.id === feature.id);
-  if (!app.enabled) return null;
-  return (
-    <small className="feature-status" data-result={result?.status}>
-      {result
-        ? describeEvidence(result)
-        : feature.check
-          ? "Not checked on this page"
-          : "No local check"}
-    </small>
-  );
+// The app's report on the active tab, and whether AI is fixing it now.
+export function useReport(app: { id: string }) {
+  const { items, working } = useHealth();
+  const item = items.find((i) => i.app.id === app.id);
+  return { item, report: item?.report, fixing: working === app.id };
 }
 
 // The chat's own agent decides whether a failing check still matches what the
@@ -262,7 +247,7 @@ function RepairLine({
   app: App;
   text: string;
   label?: string;
-  open?: () => void;
+  open: () => void;
   dismiss: () => void;
 }) {
   const { edit } = useLibrary();
@@ -283,7 +268,7 @@ function RepairLine({
         aria-label={`Review ${app.name}`}
         onClick={() => {
           edit(siteKey(app.id));
-          open?.();
+          open();
         }}
       >
         Review
@@ -301,14 +286,62 @@ function RepairLine({
   );
 }
 
+const sharing = "Shares app code and check results with your AI and reloads this tab";
+
+function Notice() {
+  const { notice, clear } = useHealth();
+  const { message, tone } = notice!;
+  return (
+    <div data-ui="note" data-tone={tone} role="status">
+      <span className="health-text">{message}</span>
+      <button type="button" className="health-dismiss" onClick={clear}>
+        Dismiss
+      </button>
+    </div>
+  );
+}
+
+// In the app's settings: what is wrong and the one button that fixes it.
+export function AppRepair({ app, children }: { app: App; children: ReactNode }) {
+  const { ready, blocked, working, notice, choose, stop } = useHealth();
+  const { item, report, fixing } = useReport(app);
+  const failing = !fixing && needsRepair(report);
+  return (
+    <>
+      {notice?.appId === app.id && <Notice />}
+      {failing && <p>{problem(app, report!)}</p>}
+      <div data-ui="row">
+        {/* One element for both, so the focus stays when one turns into the other. */}
+        {(fixing || failing) && (
+          <button
+            type="button"
+            data-ui="button"
+            data-variant={failing ? "primary" : undefined}
+            aria-describedby={failing ? "fix-scope" : undefined}
+            disabled={failing && !ready}
+            onClick={() => (fixing ? stop() : choose(item!, "yes"))}
+          >
+            {fixing ? "Cancel" : "Fix with AI"}
+          </button>
+        )}
+        {children}
+      </div>
+      {failing && (
+        <small id="fix-scope">
+          {blocked ?? (working ? "Available when the other app is fixed" : sharing)}
+        </small>
+      )}
+    </>
+  );
+}
+
+// In the chat: the whole question in the app's own chat, one line elsewhere.
 export function RepairNotice({
-  app,
   fix,
   openSettings,
 }: {
-  app?: App;
-  fix?: (text: string) => void;
-  openSettings?: () => void;
+  fix: (text: string) => void;
+  openSettings: () => void;
 }) {
   const {
     items,
@@ -323,14 +356,13 @@ export function RepairNotice({
     clear,
     stop,
   } = useHealth();
-  const relevant = app ? items.filter((item) => item.app.id === app.id) : items;
-  const own = (i: Item) => !app && !!fix && siteKey(i.app.id) === editing;
-  // Its settings, its chat or a draft of one have room for every choice.
-  const full = (i: Item) =>
-    !!app || siteKey(i.app.id) === (editing ?? drafting);
-  const told = notice && relevant.find((i) => i.app.id === notice.appId);
-  if (told && !full(told))
-    return (
+  // Its chat or a draft of one has room for every choice.
+  const full = (i: Item) => siteKey(i.app.id) === (editing ?? drafting);
+  const told = notice && items.find((i) => i.app.id === notice.appId);
+  if (told)
+    return full(told) ? (
+      <Notice />
+    ) : (
       <RepairLine
         app={told.app}
         text={notice.message}
@@ -338,81 +370,57 @@ export function RepairNotice({
         dismiss={clear}
       />
     );
-  if (told)
-    return (
-      <div className="health-note" role="status">
-        {notice.message}{" "}
-        <button type="button" className="link" onClick={clear}>
-          Dismiss
-        </button>
-      </div>
-    );
   if (working) {
-    const current = relevant.find((item) => item.app.id === working);
+    const current = items.find((item) => item.app.id === working);
     return current ? (
-      <div
-        className={full(current) ? "health-note" : "health-line"}
-        role="status"
-      >
-        <span title={full(current) ? undefined : current.app.name}>
-          <span>Repairing {current.app.name}…</span>
-        </span>{" "}
-        <button type="button" className="link" onClick={stop}>
+      <div className="health-line" role="status">
+        <span title={current.app.name}>
+          <span>Fixing {current.app.name} with AI…</span>
+        </span>
+        <button type="button" data-ui="button" data-size="small" onClick={stop}>
           Cancel
         </button>
       </div>
     ) : null;
   }
-  // The chat asks after the reply, when its buttons can start. The app's
-  // settings keep showing the problem with the reason it has to wait.
-  if (busy && !app) return null;
-  const failing = relevant.filter(
-    (i) =>
-      i.report &&
-      i.report.failures >= 3 &&
-      (app || decision(i.report, i.pref) === "ask"),
+  // The chat asks after the reply, when its buttons can start.
+  if (busy) return null;
+  const failing = items.filter(
+    (i) => i.report && decision(i.report, i.pref) === "ask",
   );
   // What this chat is about goes before other apps on the page.
   const item = failing.find(full) ?? failing[0];
   if (!item?.report) return null;
-  const { report, pref } = item;
-  const failed = report.results.filter((r) => r.status === "failed");
-  const names = item.app.features
-    .filter((f) => failed.some((r) => r.id === f.id))
-    .map((f) => f.name);
-  const problem = report.runtimeError ? "Script error" : names.join(", ");
+  const { app, report } = item;
+  const label = app.name + " needs attention";
   if (!full(item))
     return (
       <RepairLine
-        app={item.app}
-        text={report.runtimeError ? problem : "Failed: " + problem}
-        label={`${item.app.name} needs attention`}
+        app={app}
+        text={problem(app, report)}
+        label={label}
         open={openSettings}
         dismiss={() => choose(item, "no")}
       />
     );
-  const title = (
-    <strong>
-      {item.app.name} · {problem}
-    </strong>
-  );
-  if (own(item))
-    return (
-      <div className="health-note" role="group" aria-label="Repair options">
-        {title}
-        <p>
-          Fails on this page. Ask the agent to fix the app, or to update the
-          check if your request changed this behavior?
-        </p>
+  // An existing chat has an agent that knows what was asked for. A draft of
+  // one does not, so its fix is the same as in the settings.
+  const own = siteKey(app.id) === editing;
+  return (
+    <div data-ui="note" data-tone="warn" role="group" aria-label={label}>
+      <div className="health-text">
+        <p>{problem(app, report)}</p>
         <div data-ui="row">
           <button
             type="button"
             data-ui="button"
             data-size="small"
             disabled={!ready}
-            onClick={() => fix!(fixRequest(item.app, report))}
+            onClick={() =>
+              own ? fix(fixRequest(app, report)) : choose(item, "yes")
+            }
           >
-            Fix it
+            Fix with AI
           </button>
           <button
             type="button"
@@ -421,127 +429,124 @@ export function RepairNotice({
             data-variant="ghost"
             onClick={() => choose(item, "no")}
           >
-            No
+            Dismiss
           </button>
         </div>
-        {blocked && <small>{blocked}</small>}
+        {(blocked || !own) && <small>{blocked ?? sharing}</small>}
       </div>
-    );
-  const ask = decision(report, pref) === "ask";
-  return (
-    <div className="health-note" role="group" aria-label="Repair options">
-      {title}
-      <p>
-        {ask ? "Repair with AI?" : "Needs attention."} This shares app code and
-        check results and reloads this tab.
-      </p>
-      <div data-ui="row">
-        <button
-          type="button"
-          data-ui="button"
-          data-size="small"
-          disabled={!ready}
-          onClick={() => choose(item, "yes")}
-        >
-          {ask ? "Yes" : "Repair with AI"}
-        </button>
-        {ask && (
-          <>
-            <button
-              type="button"
-              data-ui="button"
-              data-size="small"
-              data-variant="ghost"
-              onClick={() => choose(item, "no")}
-            >
-              No
-            </button>
-            <button
-              type="button"
-              data-ui="button"
-              data-size="small"
-              data-variant="ghost"
-              disabled={!ready}
-              onClick={() => choose(item, "always")}
-            >
-              Always for this app
-            </button>
-          </>
-        )}
-      </div>
-      {blocked && <small>{blocked}</small>}
     </div>
   );
 }
 
 export function RepairSettings({ app }: { app: App }) {
-  const { items, working } = useHealth();
-  const item = items.find((i) => i.app.id === app.id);
+  const { working } = useHealth();
+  const { item } = useReport(app);
   if (!item) return null;
+  const mode = item.pref.mode ?? "ask";
   return (
-    <>
-      <RepairNotice app={app} />
-      <label className="repair-setting">
-        AI repairs
-        <select
-          aria-label="AI repairs"
-          value={item.pref.mode ?? "ask"}
-          disabled={!!working}
-          onChange={(e) => {
-            void setPreference(app, {
-              mode: e.target.value as Preference["mode"],
-              dismissed: "",
-            });
-          }}
-        >
-          <option value="ask">Ask me</option>
-          <option value="always">Always for this app</option>
-          <option value="never">Manual only</option>
-        </select>
-      </label>
-      {item.pref.mode === "always" && (
-        <p className="note">
-          Automatic repairs share app code and check results with your AI and
-          reload the active tab while the panel is open.
-        </p>
-      )}
-    </>
+    <label data-ui="item">
+      <div>
+        <b>If it stops working</b>
+        {mode === "always" && (
+          <small id="repair-scope">
+            Shares app code and check results with your AI and reloads the
+            active tab while this panel is open
+          </small>
+        )}
+      </div>
+      <select
+        aria-label="If it stops working"
+        aria-describedby={mode === "always" ? "repair-scope" : undefined}
+        value={mode}
+        disabled={!!working}
+        onChange={(e) => {
+          void setPreference(app, {
+            mode: e.target.value as Preference["mode"],
+            dismissed: "",
+          });
+        }}
+      >
+        <option value="ask">Ask me</option>
+        <option value="always">Fix with AI</option>
+        <option value="never">Do nothing</option>
+      </select>
+    </label>
   );
 }
 
-export function CheckNow({ app }: { app: CatalogApp }) {
+// Checks an app now, and says what the last check covered.
+function useCheck(app: CatalogApp) {
   const { tabId, working } = useHealth();
-  const [state, setState] = useState("");
+  const { report } = useReport(app);
+  const [told, setTold] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => setState(""), [app.updatedAt, tabId]);
-  if (
-    app.kind === "site" &&
-    (!app.enabled || (!app.js && !app.features.some((f) => f.check)))
-  )
-    return null;
+  useEffect(() => setTold(""), [app.updatedAt, tabId]);
   async function run() {
     setBusy(true);
+    setTold("");
     try {
       if (app.kind === "html") {
-        setState(await checkSdkApp(app));
+        setTold(await checkSdkApp(app));
         return;
       }
       const reports = (await browser.runtime.sendMessage({
         to: "app-monitor",
         tabId,
       })) as Health;
-      if (reports?.[app.id]?.updatedAt !== app.updatedAt) throw new Error();
-      setState(reports[app.id]?.runtimeError ? "Script error" : "Checked now");
+      const next = reports?.[app.id];
+      if (next?.updatedAt !== app.updatedAt) throw new Error();
+      setTold("Checked now: " + checked(app, next).replace(/^./, (c) => c.toLowerCase()));
     } catch (e) {
-      setState(
+      setTold(
         app.kind === "html"
           ? (e as Error).message
-          : "Open or reload a matching page to check this app.",
+          : "Open or reload a matching page to check this app",
       );
     } finally {
       setBusy(false);
     }
   }
+  const last =
+    app.kind === "html"
+      ? ""
+      : report
+        ? checked(app, report)
+        : "Not checked on this page";
+  return {
+    run,
+    busy,
+    disabled: (app.kind === "site" && !tabId) || busy || !!working,
+    text: busy ? "Checking…" : told || last,
+  };
+}
+
+// A row of the app's settings.
+export function CheckRow({ app }: { app: CatalogApp }) {
+  const { run, busy, disabled, text } = useCheck(app);
+  return (
+    <button
+      type="button"
+      data-ui="item"
+      aria-label="Check now"
+      aria-describedby="check-result"
+      aria-busy={busy}
+      disabled={disabled}
+      onClick={() => void run()}
+    >
+      <div>
+        <b>Check now</b>
+        <small id="check-result" aria-live="polite">
+          {text}
+        </small>
+      </div>
+      <Icon html={I.retry} />
+    </button>
+  );
+}
+
+// In the code of a panel app, where the check is about that code.
+export function CheckCode({ app }: { app: CatalogApp }) {
+  const { run, disabled, text } = useCheck(app);
   return (
     <div data-ui="row">
       <button
@@ -549,12 +554,12 @@ export function CheckNow({ app }: { app: CatalogApp }) {
         data-ui="button"
         data-size="small"
         data-variant="ghost"
-        disabled={(app.kind === "site" && !tabId) || busy || !!working}
+        disabled={disabled}
         onClick={() => void run()}
       >
-        {app.surface === "panel" ? "Check code" : "Check now"}
+        Check code
       </button>
-      <small aria-live="polite">{state}</small>
+      <small aria-live="polite">{text}</small>
     </div>
   );
 }

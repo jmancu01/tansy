@@ -1,44 +1,37 @@
-.feature-status {
-  display: block;
-  color: var(--ink-2);
-  font-size: 12px;
-}
-.feature-status[data-result="failed"],
-.feature-status[data-result="invalid"] {
-  color: var(--danger);
-}
-.health-note {
-  background: var(--surface-2, #8881);
-  border-radius: 12px;
-  margin: 8px 0;
-  padding: 12px;
-  font-size: 13px;
-  line-height: 1.45;
-  text-align: start;
+/* A message fills the note and its way out stays at the end. */
+.health-text {
+  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
+  text-align: start;
 }
-.health-note p {
-  margin: 4px 0 8px;
+/* Above the composer. In the app's settings the card spaces it. */
+:is(.chat, .foot, .empty) [data-ui="note"]:has(> .health-text) {
+  margin-bottom: var(--s2);
 }
-.health-note [data-ui="row"] {
-  flex-wrap: wrap;
+.health-text > [data-ui="row"] {
+  margin-block: var(--s2) var(--s1);
+}
+.health-dismiss {
+  flex: none;
+  color: var(--ink-2);
 }
 .health-line {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin: 0 0 8px;
-  padding: 3px 4px 3px 12px;
-  border-radius: 12px;
-  background: var(--surface-2, #8881);
-  font-size: 13px;
+  gap: var(--s1);
+  margin: 0 0 var(--s2);
+  padding: 3px var(--s1) 3px var(--s3);
+  border-radius: var(--r-m);
+  background: var(--fill);
+  font-size: var(--t-m);
   text-align: start;
 }
 /* The name and the problem share the line, so neither pushes the other out. */
 .health-line > span {
   display: flex;
   flex: 1;
-  gap: 8px;
+  gap: var(--s2);
   min-width: 0;
 }
 .health-line > span > * {
@@ -49,17 +42,4 @@
 }
 .health-line button {
   flex: none;
-}
-.repair-setting {
-  display: flex;
-  gap: 8px;
-  justify-content: space-between;
-  align-items: center;
-  margin: 16px 4px 6px;
-  font-size: 14px;
-}
-.repair-setting select {
-  color: inherit;
-  font: inherit;
-  background: transparent;
 }

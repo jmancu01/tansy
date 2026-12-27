@@ -937,6 +937,8 @@ try {
   await panel.locator(".scope").click();
   await panel.locator(".app-panel").getByRole("button", { name: /Hide shorts/ }).waitFor();
   await panel.locator(".app-panel").getByRole("button", { name: /Rename the app/ }).waitFor();
+  // The screen is about the app, so its name is the title and not the chat's.
+  assert.equal(await panel.locator(".scope").innerText(), "No Shorts v2");
   if (process.env.TANSY_APPS)
     await panel.screenshot({ path: process.env.TANSY_APPS });
   console.log("Starting, pausing, chatting about and editing apps passed.");
@@ -970,17 +972,38 @@ try {
     await panel.screenshot({
       path: process.env.TANSY_HEADER.replace(".png", "-open.png"),
     });
-  // A paused app says in view how to use what is disabled.
-  await power.click();
-  await panel
-    .getByText("Paused. Start the app to test edits or remove features.")
-    .waitFor();
-  assert(await button("Remove Hide Shorts with AI").isDisabled());
-  await power.click();
+  // A paused app says so first, next to its one primary action, and leaves out
+  // what needs it running.
+  const shorts = panel.getByRole("group", { name: "No Shorts v2 settings" });
+  const primary = shorts.locator('[data-variant="primary"]');
+  const only = async (name) => {
+    await shorts.getByRole("heading", { name, exact: true }).waitFor();
+    assert.equal(await primary.count(), 1);
+  };
+  await shorts.getByRole("button", { name: "Pause No Shorts v2" }).click();
+  await only("Paused");
+  assert.equal(await primary.innerText(), "Start");
+  assert(await primary.evaluate((el) => el === document.activeElement));
+  for (const name of ["Remove a feature", "Check now"])
+    assert.equal(await button(name).count(), 0);
+  assert.equal(await shorts.getByLabel("If it stops working").count(), 0);
+  await primary.click();
   await shortsHidden(true);
+  await only("Working");
+  assert.equal(await primary.innerText(), "Edit in chat");
+  // The way back to the chat is ready to write in.
+  await primary.click();
+  await shorts.waitFor({ state: "detached" });
+  await panel.waitForFunction(() => document.activeElement?.id === "msg");
+  await panel.locator(".scope").click();
 
   await button("Undo to v1").click();
   await button("Redo to v2").click();
+  await button("Remove a feature").click();
+  await panel.keyboard.press("Escape");
+  await panel.getByRole("dialog").waitFor({ state: "hidden" });
+  await shorts.waitFor();
+  await button("Remove a feature").click();
   await button("Remove Hide Shorts with AI").click();
   await panel
     .getByText("Removed Shorts and kept the marker.")
@@ -1130,45 +1153,37 @@ try {
   await restarted
     .getByRole("button", { name: "No Shorts v2", exact: true })
     .click();
-  await restarted.getByText("Passed · 2 checked").waitFor({ timeout: 8000 });
+  const state = (name) => restarted.getByRole("heading", { name, exact: true });
+  await state("Working").waitFor({ timeout: 8000 });
   await restarted.getByRole("button", { name: "Check now" }).click();
-  await restarted
-    .getByText("Checked now", { exact: true })
-    .waitFor({ timeout: 5000 });
+  await restarted.getByText(/^Checked now: /).waitFor({ timeout: 5000 });
   await offline.evaluate(() =>
     document.querySelectorAll("[data-short]").forEach((e) => e.remove()),
   );
-  await restarted
-    .getByText("Unverified · no matches")
-    .waitFor({ timeout: 8000 });
-  assert.equal(
-    await restarted.getByRole("group", { name: "Repair options" }).count(),
-    0,
-  );
+  // With nothing to look at, it is on and nobody claims that it works.
+  await state("Running").waitFor({ timeout: 8000 });
+  const fixIt = restarted.getByRole("button", { name: "Fix with AI", exact: true });
+  assert.equal(await fixIt.count(), 0);
   changedSite = true;
   await offline.reload();
-  const repairOptions = restarted.getByRole("group", {
-    name: "Repair options",
-  });
-  await repairOptions.waitFor({ timeout: 12000 });
+  await state("Needs attention").waitFor({ timeout: 12000 });
+  const panelSettings = restarted.locator(".app-panel");
+  await panelSettings.getByText("Not working: Hide Shorts").waitFor();
+  assert.equal(await panelSettings.getByText("Not working", { exact: true }).count(), 1);
+  await panelSettings.getByText(/^Shares app code/).waitFor();
+  assert.equal(await panelSettings.locator('[data-variant="primary"]').innerText(), "Fix with AI");
   // The chat about the app hands the failure to its own agent, which knows
   // whether the edit changed what the check should expect. It asks only
-  // while the agent is idle, so Fix it can always start.
+  // while the agent is idle, so Fix with AI can always start.
   // Closing the app panel leaves the chat's own prompt.
   await restarted.locator(".scope").click();
-  const fixIt = repairOptions.getByRole("button", {
-    name: "Fix it",
-    exact: true,
-  });
+  const line = restarted.getByRole("group", { name: "No Shorts v2 needs attention" });
+  await line.getByText("Not working: Hide Shorts").waitFor();
   await fixIt.waitFor();
-  assert.equal(
-    await repairOptions.getByRole("button", { name: "Yes" }).count(),
-    0,
-  );
   const reply = restarted.getByRole("textbox", { name: "Message" });
   await reply.fill("Wait");
   await reply.press("Enter");
-  await repairOptions.waitFor({ state: "detached" });
+  await line.waitFor({ state: "detached" });
   await restarted.getByTitle("Stop response").click();
   await fixIt.waitFor({ timeout: 12000 });
   assert.equal(await fixIt.isEnabled(), true);
@@ -1181,14 +1196,13 @@ try {
   await fixIt.waitFor({ timeout: 12000 });
   // Any other chat gets one line, which leads to the app's settings.
   const newChat = restarted.getByRole("button", { name: "New chat", exact: true });
-  const line = restarted.getByRole("group", { name: "No Shorts v2 needs attention" });
   await newChat.click();
-  await line.getByText("Failed: Hide Shorts").waitFor();
-  assert.equal(await repairOptions.count(), 0);
+  await line.getByRole("button", { name: "Review No Shorts v2" }).waitFor();
+  await line.getByText("Not working: Hide Shorts").waitFor();
+  assert.equal(await fixIt.count(), 0);
   assert.ok((await line.boundingBox()).height < 44);
   await line.getByRole("button", { name: "Review No Shorts v2" }).click();
-  await repairOptions.getByText(/This shares app code/).waitFor();
-  await repairOptions.getByRole("button", { name: "Yes", exact: true }).waitFor();
+  await fixIt.waitFor();
   await newChat.click();
   await line.getByRole("button", { name: "Dismiss No Shorts v2" }).click();
   await line.waitFor({ state: "detached" });
@@ -1202,23 +1216,24 @@ try {
   await restarted
     .getByRole("button", { name: "No Shorts v2", exact: true })
     .click();
-  await repairOptions.getByRole("button", { name: "No", exact: true }).click();
-  await repairOptions.getByText("Repair with AI", { exact: true }).waitFor();
+  // Dismissing it in the chat stops the question. The settings still offer it.
+  await restarted.getByRole("button", { name: "Edit in chat" }).click();
+  await line.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await line.waitFor({ state: "detached" });
+  await restarted.locator(".scope").click();
   await offline.reload();
-  await repairOptions
-    .getByText("Repair with AI", { exact: true })
-    .waitFor({ timeout: 12000 });
+  await fixIt.waitFor({ timeout: 12000 });
   await restarted
-    .getByLabel("AI repairs", { exact: true })
+    .getByLabel("If it stops working", { exact: true })
     .selectOption("always");
   await restarted
-    .getByText(/Repair saved/)
+    .getByText("Fixed with AI", { exact: true })
     .waitFor({ timeout: 15000 })
     .catch(async (e) => {
       console.error(await restarted.locator("body").innerText());
       throw e;
     });
-  await restarted.getByText("Passed · 2 checked").waitFor();
+  await state("Working").waitFor();
   assert.equal(
     await offline.locator("[data-short]").first().isVisible(),
     false,
@@ -1230,16 +1245,16 @@ try {
   );
   assert.equal(repaired.previous.version, 2);
   assert.deepEqual(repaired.features, repaired.previous.features);
-  await restarted.getByLabel("AI repairs", { exact: true }).selectOption("ask");
+  await restarted.getByLabel("If it stops working", { exact: true }).selectOption("ask");
   await restarted.getByRole("button", { name: "Dismiss", exact: true }).click();
   await restarted.getByRole("button", { name: "Undo to v2" }).click();
-  await repairOptions
-    .getByRole("button", { name: "Yes", exact: true })
-    .click({ timeout: 12000 });
-  await restarted.getByText(/Repair saved/).waitFor({ timeout: 15000 });
-  await restarted.getByText("Passed · 2 checked").waitFor();
+  await fixIt.click({ timeout: 12000 });
+  await restarted
+    .getByText("Fixed with AI", { exact: true })
+    .waitFor({ timeout: 15000 });
+  await state("Working").waitFor();
   assert.equal(
-    await restarted.getByLabel("AI repairs", { exact: true }).inputValue(),
+    await restarted.getByLabel("If it stops working", { exact: true }).inputValue(),
     "ask",
   );
   assert.equal(await offline.evaluate(() => document.body.dataset.tansy), "on");
