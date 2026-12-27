@@ -12,6 +12,7 @@ import {
   site,
   working,
 } from "./linked";
+import { askedUpdate, registerUpdates, update } from "./updates";
 
 const linkOf = (url = "") => {
   if (!URL.canParse(url) || new URL(url).origin !== site) return;
@@ -23,6 +24,7 @@ const linkOf = (url = "") => {
 type Library = {
   copy?: (share: string, windowId: number) => Promise<void>;
   remove?: (share: string) => Promise<void>;
+  busy?: () => boolean; // while a chat works, Tansy must not restart
 };
 async function answer(
   share: string,
@@ -56,6 +58,7 @@ const settle = (work: Promise<unknown>): Promise<Reply> =>
   );
 
 export function registerLinked(library: Library = {}) {
+  registerUpdates();
   if (!site) return;
   // Only the page of an installed app is answered, and only for that app.
   const page = browser.runtime.getURL("/linked.html") + "?app=";
@@ -84,6 +87,12 @@ export function registerLinked(library: Library = {}) {
     },
   );
 
+  // A page loses Tansy when it restarts, until the page loads again.
+  browser.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason === "update")
+      void askedUpdate().then((asked) => asked && returnToLink());
+  });
+
   // Chrome passes on messages from the site alone (externally_connectable).
   // This checks it again, and leaves out pages of the site inside other pages.
   browser.runtime.onMessageExternal.addListener((message, sender, reply) => {
@@ -94,6 +103,10 @@ export function registerLinked(library: Library = {}) {
         ok: true,
         version: browser.runtime.getManifest().version,
       });
+    if (message?.type === "tansy:update") {
+      void settle(update(library.busy ?? (() => false))).then(reply);
+      return true;
+    }
     if (message?.type !== "tansy:open" || !isShare(message.app))
       return reply({ ok: false, error: "This link is not valid." });
     // Chrome opens the panel only while it handles the click, so this comes
@@ -110,7 +123,7 @@ export function registerLinked(library: Library = {}) {
   });
 }
 
-// Tansy was just added from the page of a link: go back there, where the page
+// Tansy was just added or updated from the page of a link: go back there, where the page
 // now offers to open the app. False when no such page is open.
 export async function returnToLink() {
   if (!site) return false;

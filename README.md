@@ -2,7 +2,7 @@
 
 ## Windows setup
 
-[Install from a ZIP](#start-with-the-extension) or [build from source](#build-or-update-from-source-on-macos-or-windows).
+[Add Tansy from the Chrome Web Store](https://chromewebstore.google.com/detail/gihmahaakgnnodcmelejecbmahiaehja) or [build from source](#build-or-update-from-source-on-macos-or-windows).
 
 ## Instalación
 
@@ -63,9 +63,9 @@ Open **Menu → Apps** to find saved apps and templates. Select a panel app to o
 
 ## Start with the extension
 
-Load the prebuilt `build/chrome` folder in Chrome 138 or later using **Developer mode → Load unpacked**. Choose **Browse apps and templates** for ready-made apps. To change websites, turn on **Allow User Scripts** in the extension details.
+Add [Tansy from the Chrome Web Store](https://chromewebstore.google.com/detail/gihmahaakgnnodcmelejecbmahiaehja) in Chrome 138 or later. Chrome keeps it on the latest version. Choose **Browse apps and templates** for ready-made apps. To change websites, turn on **Allow User Scripts** in the extension details.
 
-To use a ZIP, extract it to a permanent folder and load the folder containing `manifest.json`. For an update, replace the files in that folder and click **Reload** on the existing extension card.
+To develop Tansy, load `build/chrome` using **Developer mode → Load unpacked**. That copy never updates by itself.
 
 For a local browser agent, install Claude Code or Codex and choose **Connect Claude Code or Codex**. If you have a Tansy Cloud server and access code, [connect to Cloud](#tansy-cloud-private-preview) without installing a local agent.
 

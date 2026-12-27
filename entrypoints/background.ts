@@ -14,9 +14,9 @@ import { registerLinked, returnToLink } from "../shared/linked-worker";
 export default defineBackground(() => {
   const restoreTools = registerToolRuntime();
   useLocalCommands(chatToolCommand);
-  registerChats();
+  const busy = registerChats();
   monitorApps();
-  registerLinked({ copy: copyLinked, remove: removeWithConnection });
+  registerLinked({ copy: copyLinked, remove: removeWithConnection, busy });
   registerVisits();
   // Sign-ins and API keys are kept here. Nothing Tansy runs in a page reads it.
   void browser.storage.local.setAccessLevel({
