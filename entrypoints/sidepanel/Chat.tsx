@@ -1464,7 +1464,7 @@ export function ChatView({
                   remove={(id) =>
                     void queue
                       .remove(id)
-                      .then((undo) => undo && tell("Message removed.", undo))
+                      .then((undo) => undo && tell("Message removed", undo))
                   }
                   edit={edit}
                   sendNow={queue.sendNow}
@@ -1472,7 +1472,7 @@ export function ChatView({
                   clear={() =>
                     void queue
                       .clear()
-                      .then((undo) => undo && tell("Queue cleared.", undo))
+                      .then((undo) => undo && tell("Queue cleared", undo))
                   }
                 />
                 {composer}

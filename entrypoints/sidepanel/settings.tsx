@@ -787,7 +787,7 @@ export function SettingsView({
                 </button>
                 {selected.api === "cloud" && (
                   <button type="button" className="remove" aria-label="Remove Tansy Cloud"
-                    onClick={() => tell("Tansy Cloud removed.", disconnect(["cloud"]))}>
+                    onClick={() => tell("Tansy Cloud removed", disconnect(["cloud"]))}>
                     Remove
                   </button>
                 )}
@@ -818,7 +818,7 @@ export function SettingsView({
                   type="button"
                   className="remove"
                   aria-label="Remove API key"
-                  onClick={() => tell("API key removed.", disconnect(keyFields))}
+                  onClick={() => tell("API key removed", disconnect(keyFields))}
                 >
                   Remove
                 </button>
