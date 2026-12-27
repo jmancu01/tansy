@@ -280,10 +280,10 @@ try {
     .filter({ hasText: /^Wait/ })
     .getByText("Running · 2 queued")
     .waitFor();
-  const clear = button("Clear all");
-  assert.equal(await clear.getAttribute("aria-disabled"), "true");
-  assert.equal(await clear.getAttribute("title"), "A chat is running");
-  await clear.getByText("A chat is running").waitFor();
+  const clearAll = button("Clear all");
+  assert.equal(await clearAll.getAttribute("aria-disabled"), "true");
+  assert.equal(await clearAll.getAttribute("title"), "A chat is running");
+  await clearAll.getByText("A chat is running").waitFor();
   await panel.keyboard.press("Escape");
   await runs.getByRole("button", { name: /^Wait ·/ }).click();
   await button("Stop response").click();
@@ -1234,8 +1234,8 @@ try {
       await new Promise((resolve) => setTimeout(resolve, 30));
     assert.equal(await saved(), expected);
   };
-  const undo = restarted.getByRole("button", { name: "Undo", exact: true });
-  await undo.click();
+  const undoRemoval = restarted.getByRole("button", { name: "Undo", exact: true });
+  await undoRemoval.click();
   await past.locator("li").nth(before - 1).waitFor({ state: "attached" });
   // Pressing the toast closes the menu, like any press outside it.
   await past.waitFor({ state: "hidden" });
@@ -1255,7 +1255,7 @@ try {
   await restarted.waitForFunction(
     () => document.querySelector("#msg").value === "",
   );
-  await undo.click();
+  await undoRemoval.click();
   await restarted.waitForFunction(
     () => document.querySelector("#msg").value === "Still writing",
   );
@@ -1268,7 +1268,7 @@ try {
   await savedAs("[]");
   // A message written meanwhile stays on screen, and the old draft waits.
   await writing.fill("Something newer");
-  await undo.click();
+  await undoRemoval.click();
   await savedAs(complete);
   assert.equal(await writing.inputValue(), "Something newer");
   await writing.fill("");
