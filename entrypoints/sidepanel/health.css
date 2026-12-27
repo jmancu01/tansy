@@ -23,6 +23,33 @@
 .health-note [data-ui="row"] {
   flex-wrap: wrap;
 }
+.health-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 3px 4px 3px 12px;
+  border-radius: 12px;
+  background: var(--surface-2, #8881);
+  font-size: 13px;
+  text-align: start;
+}
+/* The name and the problem share the line, so neither pushes the other out. */
+.health-line > span {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+.health-line > span > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.health-line button {
+  flex: none;
+}
 .repair-setting {
   display: flex;
   gap: 8px;

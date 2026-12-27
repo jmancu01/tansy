@@ -564,6 +564,70 @@ try {
   await done();
   console.log("Queue reorder, edit, clear and both send-now controls passed.");
 
+  // An app error in the chat can be fixed during a later reply. The fix waits
+  // in the queue once, and what the user is writing stays.
+  await button("New chat").click();
+  await send("Hi");
+  await panel.getByText("Hello 🌊", { exact: true }).waitFor();
+  await done();
+  const [{ id: broken }] = await waitForChats(
+    ([chat]) =>
+      chat.messages[0].text === "Hi" &&
+      chat.messages.length === 2 &&
+      !chat.interrupted,
+  );
+  await panel.evaluate(async (id) => {
+    const port = chrome.runtime.connect({ name: "tansy-chat" });
+    await new Promise((resolve, reject) => {
+      port.onMessage.addListener((m) => {
+        if (m.type !== "ack") return;
+        if (m.error) reject(new Error(m.error));
+        else resolve();
+      });
+      port.postMessage({
+        token: "fix",
+        command: { type: "toolError", id, text: "total is not defined" },
+      });
+    });
+    port.disconnect();
+  }, broken);
+  const fix = panel.locator("#messages").getByRole("button", { name: "Fix it" });
+  await fix.waitFor();
+  await send("Wait after reload");
+  await panel.getByText("Still running").waitFor();
+  await message.fill("Still writing");
+  await panel.locator("input[data-attach]").setInputFiles({
+    name: "page.png",
+    mimeType: "image/png",
+    buffer: await panel.screenshot(),
+  });
+  const attached = panel.locator("#ask .thumb");
+  await attached.waitFor();
+  assert.equal(await panel.locator("#messages button:disabled").count(), 0);
+  await fix.dblclick();
+  await pending.getByText("Fix this app error: total is not defined").waitFor();
+  await fix.waitFor({ state: "detached" });
+  assert.equal(await pending.locator("li").count(), 1);
+  assert.equal(await message.inputValue(), "Still writing");
+  assert.equal(await attached.count(), 1);
+  await button("Stop response").click();
+  await button("Resume queue").click();
+  await pending.waitFor({ state: "detached" });
+  const [fixed] = await waitForChats(
+    ([chat]) => !chat.interrupted && chat.messages.length === 7,
+  );
+  assert.equal(
+    fixed.messages[5].text,
+    "Fix this app error: total is not defined",
+  );
+  assert.equal(fixed.messages[5].images, undefined);
+  assert.equal(await message.inputValue(), "Still writing");
+  assert.equal(await attached.count(), 1);
+  await fix.waitFor();
+  await message.fill("");
+  await button("Remove image 1").click();
+  console.log("Fix it queues once during a reply and keeps the draft.");
+
   const shortsHidden = (hidden) =>
     site.waitForFunction(
       (hidden) =>
@@ -903,6 +967,14 @@ try {
     await panel.screenshot({
       path: process.env.TANSY_HEADER.replace(".png", "-open.png"),
     });
+  // A paused app says in view how to use what is disabled.
+  await power.click();
+  await panel
+    .getByText("Paused. Start the app to test edits or remove features.")
+    .waitFor();
+  assert(await button("Remove Hide Shorts with AI").isDisabled());
+  await power.click();
+  await shortsHidden(true);
 
   await button("Undo to v1").click();
   await button("Redo to v2").click();
@@ -1096,6 +1168,25 @@ try {
   await restarted.getByText("Resumed", { exact: true }).last().waitFor();
   // The fake agent changed nothing, so the same failure is offered again.
   await fixIt.waitFor({ timeout: 12000 });
+  // Any other chat gets one line, which leads to the app's settings.
+  const newChat = restarted.getByRole("button", { name: "New chat", exact: true });
+  const line = restarted.getByRole("group", { name: "No Shorts v2 needs attention" });
+  await newChat.click();
+  await line.getByText("Failed: Hide Shorts").waitFor();
+  assert.equal(await repairOptions.count(), 0);
+  assert.ok((await line.boundingBox()).height < 44);
+  await line.getByRole("button", { name: "Review No Shorts v2" }).click();
+  await repairOptions.getByText(/This shares app code/).waitFor();
+  await repairOptions.getByRole("button", { name: "Yes", exact: true }).waitFor();
+  await newChat.click();
+  await line.getByRole("button", { name: "Dismiss No Shorts v2" }).click();
+  await line.waitFor({ state: "detached" });
+  await restarted.evaluate(async () => {
+    const { local } = chrome.storage;
+    const keys = await local.getKeys();
+    await local.remove(keys.filter((key) => key.startsWith("appRepair:")));
+  });
+  await line.waitFor();
   await fromMenu(restarted, "Apps");
   await restarted
     .getByRole("button", { name: "No Shorts v2", exact: true })

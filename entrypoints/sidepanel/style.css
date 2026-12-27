@@ -206,7 +206,28 @@
   display: inline;
   margin-inline-start: var(--s2);
 }
-.app-panel pre {
+.app-code {
+  font-size: 13px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+/* The name and Close stay in view while long code scrolls. */
+.app-code > .app-line:first-child {
+  position: sticky;
+  z-index: 1;
+  top: -20px; /* the dialog's padding, which the code would scroll through */
+  align-items: flex-start;
+  margin-top: -20px;
+  padding-top: 20px;
+  background: var(--surface);
+}
+.app-code h2 {
+  padding-top: 4px;
+}
+.app-code .note {
+  margin: 2px 0;
+}
+.app-code pre {
   max-height: 55vh;
   margin: 12px 0 0;
   padding: 8px 10px;
@@ -216,7 +237,7 @@
   font: 12px/1.6 var(--mono);
   white-space: pre-wrap;
 }
-.app-panel button[data-ui="button"] {
+:is(.app-panel, .app-code) button[data-ui="button"] {
   font-size: 13px;
 }
 .ui .app-panel select {
@@ -789,6 +810,7 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
   gap: 8px;
   min-width: 0;
 }
+.site-links li, .site-links ul { min-width: 0; }
 .site-links button {
   padding: 0 8px;
   height: 34px;
@@ -815,6 +837,9 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
   color: var(--ink-2);
 }
 .site-links small { margin-left: auto; }
+.site-links .link { min-height: 0; text-decoration: none; color: var(--ink-2); font-size: 13px; }
+#more section > .link { height: 34px; min-height: 0; color: var(--ink-2); }
+#nothing { margin: 8px; color: var(--ink-2); font-size: 13px; }
 .references {
   flex-wrap: wrap;
   gap: 4px;
@@ -837,6 +862,8 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
   background: transparent;
   color: inherit;
   border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 .context-search input:focus-visible { outline: none; box-shadow: none; }
 .context-search:focus-within { border-bottom-color: var(--ink-2); }

@@ -28,3 +28,22 @@ export function historyWriter(saved: Chat[]) {
       before = chats;
     });
 }
+
+// A time from `since` on, a weekday in the days before, then a date. `since` is
+// today, unless the list itself says which chats are from yesterday.
+export function when(at: number, since = new Date().setHours(0, 0, 0, 0)) {
+  const date = new Date(at);
+  if (at >= since)
+    return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const week = new Date(since);
+  week.setDate(week.getDate() - 5);
+  if (at >= week.getTime())
+    return date.toLocaleDateString("en", { weekday: "short" });
+  return date.toLocaleDateString("en", {
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() === new Date().getFullYear()
+      ? {}
+      : { year: "numeric" }),
+  });
+}

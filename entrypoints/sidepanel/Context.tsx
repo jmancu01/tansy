@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { I } from "../../extension/kit.js";
 import { parseTool } from "../../extension/parse.js";
 import { matchesUrl } from "../../shared/apps";
@@ -25,6 +26,45 @@ function forPage(app: CatalogApp, url: string) {
   }
 }
 
+// The first rows of a list, then a button that says how many it holds back.
+function Some<T>({
+  items,
+  limit,
+  kind,
+  row,
+}: {
+  items: T[];
+  limit: number;
+  kind: string;
+  row: (item: T) => ReactNode;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const [all, setAll] = useState(false);
+  const rest = all ? 0 : items.length - limit;
+  if (!items.length) return null;
+  return (
+    <>
+      <ul ref={list}>
+        {(rest > 0 ? items.slice(0, limit) : items).map((item, i) => (
+          <li key={i}>{row(item)}</li>
+        ))}
+      </ul>
+      {rest > 0 && (
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            flushSync(() => setAll(true));
+            list.current?.children[limit]?.querySelector("button")?.focus();
+          }}
+        >
+          Show {rest} more {rest === 1 ? kind : kind + "s"}
+        </button>
+      )}
+    </>
+  );
+}
+
 export function SiteLinks({
   page,
   chats,
@@ -44,45 +84,49 @@ export function SiteLinks({
         .sort((a, b) => b.updatedAt - a.updatedAt),
     [apps, page.url],
   );
-  const recent = chats
-    .filter(
-      (c) =>
-        c.messages.some((m) => m.role === "user" && m.site === page.host) ||
-        matching.some((app) => c.appKeys.includes(appKey(app))),
-    )
-    .slice(0, 2);
+  const recent = chats.filter(
+    (c) =>
+      c.messages.some((m) => m.role === "user" && m.site === page.host) ||
+      matching.some((app) => c.appKeys.includes(appKey(app))),
+  );
   if (!matching.length && !recent.length) return null;
   return (
     <nav className="site-links" aria-label="On this site">
       <h2>On {page.host}</h2>
-      {matching.slice(0, 2).map((app) => (
-        <button
-          key={appKey(app)}
-          type="button"
-          onClick={() => edit(appKey(app))}
-        >
-          <Icon html={I.tool} />
-          <span>{app.name}</span>
-          <small>App</small>
-        </button>
-      ))}
-      {recent.map((c) => (
-        <div key={c.id}>
-          <button type="button" onClick={() => open(c.id)} title={c.title}>
-            <Icon html={I.clock} />
-            <span>{c.title}</span>
+      <Some
+        items={matching}
+        limit={2}
+        kind="app"
+        row={(app) => (
+          <button type="button" onClick={() => edit(appKey(app))}>
+            <Icon html={I.tool} />
+            <span>{app.name}</span>
+            <small>App</small>
           </button>
-          <button
-            type="button"
-            className="add-context"
-            title={"Add context from " + c.title}
-            aria-label={"Add context from " + c.title}
-            onClick={() => attach(chatReference(c))}
-          >
-            <Icon html={I.plus} /> Context
-          </button>
-        </div>
-      ))}
+        )}
+      />
+      <Some
+        items={recent}
+        limit={2}
+        kind="chat"
+        row={(c) => (
+          <div>
+            <button type="button" onClick={() => open(c.id)} title={c.title}>
+              <Icon html={I.clock} />
+              <span>{c.title}</span>
+            </button>
+            <button
+              type="button"
+              className="add-context"
+              title={"Add context from " + c.title}
+              aria-label={"Add context from " + c.title}
+              onClick={() => attach(chatReference(c))}
+            >
+              <Icon html={I.plus} /> Context
+            </button>
+          </div>
+        )}
+      />
     </nav>
   );
 }
@@ -147,16 +191,14 @@ export function ContextPicker({
   const groups = [
     {
       name: "Chats · Brief excerpts",
-      items: chats
-        .filter((c) => matches(c.title))
-        .slice(0, 8)
-        .map(chatReference),
+      kind: "chat",
+      items: chats.filter((c) => matches(c.title)).map(chatReference),
     },
     {
       name: "Apps · Description",
+      kind: "app",
       items: Object.values(apps)
         .filter((a) => matches(a.name))
-        .slice(0, 8)
         .map((a): Reference => ({
           kind: "app",
           label: a.name,
@@ -172,7 +214,8 @@ export function ContextPicker({
     },
     {
       name: "Tabs · Title and address",
-      items: tabs.filter((t) => matches(t.label + " " + t.text)).slice(0, 8),
+      kind: "tab",
+      items: tabs.filter((t) => matches(t.label + " " + t.text)),
     },
   ].filter((group) => group.items.length);
   return (
@@ -199,16 +242,17 @@ export function ContextPicker({
       {groups.map((group) => (
         <section key={group.name}>
           <h2>{group.name}</h2>
-          <ul>
-            {group.items.map((r, i) => (
-              <li key={i}>
-                <button type="button" onClick={() => attach(r)} title={r.text}>
-                  <Icon html={icons[r.kind]} />
-                  <span>{r.label}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <Some
+            items={group.items}
+            limit={8}
+            kind={group.kind}
+            row={(r) => (
+              <button type="button" onClick={() => attach(r)} title={r.text}>
+                <Icon html={icons[r.kind]} />
+                <span>{r.label}</span>
+              </button>
+            )}
+          />
         </section>
       ))}
     </>

@@ -8,7 +8,7 @@ import {
 import { I } from "../../extension/kit.js";
 import { Icon } from "./Chat";
 
-type Merge = {
+type Options = {
   // How to say it for more than one: "chats removed". Removals that say the
   // same share a toast, which counts them.
   many?: string;
@@ -16,14 +16,21 @@ type Merge = {
   count?: number;
   // The menu it was made from. Undo leaves that menu open.
   menu?: string;
+  // Runs once when Undo leaves without being pressed.
+  expire?: () => void;
 };
 export type Tell = (
   message: string,
   undo?: () => unknown,
-  merge?: Merge,
+  options?: Options,
 ) => void;
-type Step = { at: number; count: number; undo: () => unknown };
-type Notice = Pick<Merge, "many" | "menu"> & {
+type Step = {
+  at: number;
+  count: number;
+  undo: () => unknown;
+  expire?: () => void;
+};
+type Notice = Pick<Options, "many" | "menu"> & {
   id: number;
   message: string;
   error?: boolean;
@@ -46,6 +53,7 @@ export function useToasts() {
   const list = useRef(notices);
   const host = useRef<HTMLDivElement>(null);
   const ids = useRef(0);
+  // Since when the toasts have been left alone.
   const quiet = useRef(0);
   const raise = useRef(false);
   const work = useRef(Promise.resolve());
@@ -55,7 +63,7 @@ export function useToasts() {
     setNotices(next);
   }, []);
   const show = useCallback((added: Omit<Notice, "id">) => {
-    quiet.current = 0;
+    quiet.current = performance.now();
     raise.current = true;
     const same = list.current.find(
       (n) => !n.gone && n.steps.length && added.many && n.many === added.many,
@@ -86,8 +94,8 @@ export function useToasts() {
     [],
   );
   const tell = useCallback<Tell>(
-    (message, undo, { many, count, menu } = {}) => {
-      const step = undo && { at: ++ids.current, count: count ?? 1, undo };
+    (message, undo, { many, count = 1, menu, expire } = {}) => {
+      const step = undo && { at: ++ids.current, count, undo, expire };
       show({ message, many, menu, steps: step ? [step] : [] });
     },
     [],
@@ -97,7 +105,7 @@ export function useToasts() {
   // one took. What could not be put back offers Undo again.
   const undo = useCallback((notice: Notice, taken: Step[]) => {
     const left = notice.steps.filter((step) => !taken.includes(step));
-    quiet.current = 0;
+    quiet.current = performance.now();
     if (!left.length) close(notice.id);
     else
       change(
@@ -134,19 +142,25 @@ export function useToasts() {
   const timed = notices.some((n) => !n.gone && !n.error);
   useEffect(() => {
     if (!timed) return;
-    const timer = setInterval(() => {
-      const held =
-        document.hidden || host.current!.matches(":hover, :focus-within");
-      quiet.current = held ? 0 : quiet.current + 250;
-      for (const n of list.current)
-        if (
-          !n.gone &&
-          !n.error &&
-          quiet.current >= (n.steps.length ? 6000 : 4000)
-        )
-          close(n.id);
-    }, 250);
-    return () => clearInterval(timer);
+    const check = () => {
+      const now = performance.now();
+      if (document.hidden || host.current!.matches(":hover, :focus-within"))
+        quiet.current = now;
+      for (const n of list.current) {
+        const life = n.steps.length ? 6000 : 4000;
+        if (n.gone || n.error || now - quiet.current < life) continue;
+        close(n.id);
+        for (const { expire } of n.steps) expire?.();
+      }
+    };
+    // A hidden tab checks rarely, so its time also starts over on the way back.
+    const back = () => (quiet.current = performance.now());
+    const timer = setInterval(check, 250);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", back);
+    };
   }, [timed]);
 
   // The toast leaves before the keyboard can walk to it. Text being written

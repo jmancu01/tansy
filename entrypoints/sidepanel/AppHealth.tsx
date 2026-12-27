@@ -17,6 +17,9 @@ import {
   type Report,
 } from "../../shared/feature-checks";
 import type { State } from "./state";
+import { I } from "../../extension/kit.js";
+import { Icon } from "./Chat";
+import { useLibrary } from "./library";
 import {
   decision,
   incident,
@@ -35,8 +38,9 @@ type HealthState = {
   ready: boolean;
   busy: boolean;
   blocked?: string;
-  // The app key of the chat on screen.
+  // The app key of the chat on screen, and of the draft when there is no chat yet.
   editing?: string;
+  drafting?: string;
   working?: string;
   notice?: { appId: string; message: string };
   choose: (item: Item, choice: Choice) => void;
@@ -149,7 +153,7 @@ export function HealthProvider({
     if (!report || !tabId || task.current) return;
     const controller = new AbortController();
     task.current = controller;
-    setWorking(app.id);
+    if (choice !== "no") setWorking(app.id);
     setNotice(undefined);
     try {
       if (choice === "no") {
@@ -198,6 +202,7 @@ export function HealthProvider({
         busy: !!state.running.size,
         blocked,
         editing,
+        drafting: editing ? undefined : state.draftApp,
         working,
         notice,
         choose: launch,
@@ -246,12 +251,64 @@ function fixRequest(app: App, report: Report) {
   return `"${app.name}" fails on this page: ${problems.join("; ")}. Decide whether each failing check still describes what I asked for. If it does, fix the app and keep the check. If my request changed or removed that behavior, update or remove the check in the same edit. Then verify the result.`;
 }
 
+// Outside the app's own chat and settings: one line that leads to them.
+function RepairLine({
+  app,
+  text,
+  label,
+  open,
+  dismiss,
+}: {
+  app: App;
+  text: string;
+  label?: string;
+  open?: () => void;
+  dismiss: () => void;
+}) {
+  const { edit } = useLibrary();
+  return (
+    <div
+      className="health-line"
+      role={label ? "group" : "status"}
+      aria-label={label}
+    >
+      <span title={`${app.name} · ${text}`}>
+        <strong>{app.name}</strong>
+        <span>{text}</span>
+      </span>
+      <button
+        type="button"
+        data-ui="button"
+        data-size="small"
+        aria-label={`Review ${app.name}`}
+        onClick={() => {
+          edit(siteKey(app.id));
+          open?.();
+        }}
+      >
+        Review
+      </button>
+      <button
+        type="button"
+        className="ib"
+        title="Dismiss"
+        aria-label={`Dismiss ${app.name}`}
+        onClick={dismiss}
+      >
+        <Icon html={I.x} />
+      </button>
+    </div>
+  );
+}
+
 export function RepairNotice({
   app,
   fix,
+  openSettings,
 }: {
   app?: App;
   fix?: (text: string) => void;
+  openSettings?: () => void;
 }) {
   const {
     items,
@@ -259,6 +316,7 @@ export function RepairNotice({
     busy,
     blocked,
     editing,
+    drafting,
     working,
     notice,
     choose,
@@ -267,7 +325,20 @@ export function RepairNotice({
   } = useHealth();
   const relevant = app ? items.filter((item) => item.app.id === app.id) : items;
   const own = (i: Item) => !app && !!fix && siteKey(i.app.id) === editing;
-  if (notice && relevant.some((i) => i.app.id === notice.appId))
+  // Its settings, its chat or a draft of one have room for every choice.
+  const full = (i: Item) =>
+    !!app || siteKey(i.app.id) === (editing ?? drafting);
+  const told = notice && relevant.find((i) => i.app.id === notice.appId);
+  if (told && !full(told))
+    return (
+      <RepairLine
+        app={told.app}
+        text={notice.message}
+        open={openSettings}
+        dismiss={clear}
+      />
+    );
+  if (told)
     return (
       <div className="health-note" role="status">
         {notice.message}{" "}
@@ -279,8 +350,13 @@ export function RepairNotice({
   if (working) {
     const current = relevant.find((item) => item.app.id === working);
     return current ? (
-      <div className="health-note" role="status">
-        Repairing {current.app.name}…{" "}
+      <div
+        className={full(current) ? "health-note" : "health-line"}
+        role="status"
+      >
+        <span title={full(current) ? undefined : current.app.name}>
+          <span>Repairing {current.app.name}…</span>
+        </span>{" "}
         <button type="button" className="link" onClick={stop}>
           Cancel
         </button>
@@ -290,22 +366,34 @@ export function RepairNotice({
   // The chat asks after the reply, when its buttons can start. The app's
   // settings keep showing the problem with the reason it has to wait.
   if (busy && !app) return null;
-  const item = relevant.find(
+  const failing = relevant.filter(
     (i) =>
       i.report &&
       i.report.failures >= 3 &&
       (app || decision(i.report, i.pref) === "ask"),
   );
+  // What this chat is about goes before other apps on the page.
+  const item = failing.find(full) ?? failing[0];
   if (!item?.report) return null;
   const { report, pref } = item;
   const failed = report.results.filter((r) => r.status === "failed");
   const names = item.app.features
     .filter((f) => failed.some((r) => r.id === f.id))
     .map((f) => f.name);
+  const problem = report.runtimeError ? "Script error" : names.join(", ");
+  if (!full(item))
+    return (
+      <RepairLine
+        app={item.app}
+        text={report.runtimeError ? problem : "Failed: " + problem}
+        label={`${item.app.name} needs attention`}
+        open={openSettings}
+        dismiss={() => choose(item, "no")}
+      />
+    );
   const title = (
     <strong>
-      {item.app.name} ·{" "}
-      {report.runtimeError ? "Script error" : names.join(", ")}
+      {item.app.name} · {problem}
     </strong>
   );
   if (own(item))

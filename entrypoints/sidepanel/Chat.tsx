@@ -16,6 +16,7 @@ import { RepairNotice } from "./AppHealth";
 import { AppUndo } from "./AppUndo";
 import Markdown from "react-markdown";
 import { Queue, type Queued } from "./Queue";
+import { when } from "./history";
 import { claudeMark, gptMark, I } from "../../extension/kit.js";
 import {
   ModelMenu,
@@ -406,6 +407,8 @@ function Picks({
   );
 }
 
+const fixPrompt = (error: string) => "Fix this app error: " + error;
+
 export function targetHost(url?: string) {
   return url && URL.canParse(url) ? new URL(url).host : "";
 }
@@ -759,6 +762,14 @@ export function ChatView({
       setPicks([]);
     }
   }
+  // Already waiting in the queue, or what the agent is answering now.
+  function asked(text: string) {
+    const last = chat?.messages.findLast((m) => m.role === "user");
+    return (
+      queue.items.some((item) => item.text === text) ||
+      (busy && last?.role === "user" && last.text === text)
+    );
+  }
   function fits(added: Image[] = []) {
     const fit = images.length + added.length <= maxImages;
     setFileError(fit ? "" : "Remove some images before editing this message.");
@@ -792,8 +803,11 @@ export function ChatView({
   const alerts = (
     <>
       {/* The open app panel carries its own repair notice. */}
-      {!(details && app) && (
-        <RepairNotice fix={(text) => void send(text, [])} />
+      {!(details && app && !docked) && (
+        <RepairNotice
+          fix={(text) => void send(text, [])}
+          openSettings={() => setDetails(true)}
+        />
       )}
       {options.chatConnection === "unavailable" && (
         <div className="err" role="alert">
@@ -1375,24 +1389,22 @@ export function ChatView({
                             <div className="err" role="alert">
                               <p>{m.failed}</p>
                               {m.fix ? (
-                                <button
-                                  className="btn small"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void send(
-                                      "Fix this app error: " + m.fix,
-                                      [],
-                                    )
-                                  }
-                                >
-                                  Fix it
-                                </button>
+                                !asked(fixPrompt(m.fix)) && (
+                                  <button
+                                    type="button"
+                                    className="btn small"
+                                    onClick={() =>
+                                      void send(fixPrompt(m.fix!), [])
+                                    }
+                                  >
+                                    Fix it
+                                  </button>
+                                )
                               ) : (
                                 i === chat.messages.length - 1 && (
                                   <button
                                     type="button"
                                     className="btn small"
-                                    disabled={busy}
                                     onClick={() => retry()}
                                   >
                                     Try again
@@ -1414,7 +1426,6 @@ export function ChatView({
                                     className="ib"
                                     title="Try again"
                                     aria-label="Try again"
-                                    disabled={busy}
                                     onClick={retry}
                                   >
                                     <Icon html={I.retry} />
@@ -1627,7 +1638,7 @@ export function ChatRow({
         {app ? app.name + " · " : ""}
         {label(chat)}
         {chat.updatedAt
-          ? " · " + new Date(chat.updatedAt).toLocaleDateString()
+          ? " · " + when(chat.updatedAt)
           : ""}
       </small>
     </>

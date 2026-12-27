@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { surfaceText } from "../../extension/library.js";
 import { I } from "../../extension/kit.js";
 import { appKey, type CatalogApp, type SiteApp } from "../../shared/catalog";
+import { AppCode } from "./AppCode";
 import { CheckNow, FeatureStatus, RepairSettings } from "./AppHealth";
 import { ChatRow, Icon } from "./Chat";
 import { useLibrary } from "./library";
@@ -101,7 +102,7 @@ export function AppPanel({
               {app.css || app.js ? "Ask for a change to identify its features." : "No active features."}
             </p>
           )}
-          {!app.enabled && <p className="note">Paused. Turn on this app to test edits.</p>}
+          {!app.enabled && <p className="note">Paused. Start the app to test edits or remove features.</p>}
           <RepairSettings app={app} />
         </>
       )}
@@ -134,25 +135,7 @@ export function AppPanel({
           </div>
         </section>
       )}
-      <dialog ref={code} aria-label="App code" onKeyDown={(e) => e.stopPropagation()}>
-        <div className="app-line">
-          <h2 className="grow">{app.name}</h2>
-          <button type="button" className="ib" aria-label="Close code" onClick={() => code.current?.close()}>
-            <Icon html={I.x} />
-          </button>
-        </div>
-        {panel && <CheckNow key={app.updatedAt + ":" + on} app={app} />}
-        {app.kind === "html" ? (
-          <pre>{app.html}</pre>
-        ) : (
-          <>
-            <p className="note">{app.matches.join(", ")}</p>
-            {app.js.trim() && <p className="note">Reload other tabs to apply script changes.</p>}
-            {app.css.trim() && <pre aria-label="CSS">{app.css}</pre>}
-            {app.js.trim() && <pre aria-label="JavaScript">{app.js}</pre>}
-          </>
-        )}
-      </dialog>
+      <AppCode ref={code} app={app} />
       {!synced && (
         <button
           type="button"

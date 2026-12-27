@@ -22,7 +22,7 @@ import { loadToolUI } from "./tool-ui";
 import { ServiceIcon } from "./integrations/ServiceIcon";
 import { parseTool, previewable } from "../../extension/parse.js";
 
-import { command, type Tool } from "./tool-store";
+import { command, removeTool, type Tool } from "./tool-store";
 import { appKey, type CatalogApp } from "../../shared/catalog";
 import { deleteApp, putBackApp, saveApp } from "../../shared/apps";
 type Inventory = {
@@ -304,23 +304,24 @@ export function LibraryProvider({
     }
   }
   async function remove(app: CatalogApp) {
-    const { id, updatedAt } = app;
     const key = appKey(app);
     const relink = keepLinks(key);
     const open = hasFrame(key);
-    let putBack: () => Promise<unknown>;
+    let putBack: () => Promise<void>;
+    let expire: (() => void) | undefined;
     if (app.kind === "site") {
-      const deleted = await deleteApp(id, updatedAt);
+      const deleted = await deleteApp(app.id, app.updatedAt);
       putBack = () => putBackApp(deleted);
-    } else {
-      const removed = await command<object>("remove", { id, updatedAt });
-      putBack = () => command("putBack", { removed });
-    }
-    tell("App deleted", async () => {
-      await putBack();
+    } else ({ putBack, expire } = await removeTool(app));
+    let back = false;
+    const undo = async () => {
+      // A second try after an error only does what is missing.
+      if (!back) await putBack();
+      back = true;
       await relink();
       if (open) await latest.current.run(key, false, true);
-    }, { many: "apps deleted" });
+    };
+    tell("App deleted", undo, { many: "apps deleted", expire });
   }
   const latest = useRef({ run, viewer, setViewer, onFailure });
   latest.current = { run, viewer, setViewer, onFailure };
