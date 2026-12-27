@@ -2,6 +2,7 @@ import { tabKey } from "./navigation";
 import {
   channel,
   postUpdate,
+  readUpdates,
   type Command,
   type Consent,
   type Live,
@@ -12,6 +13,7 @@ import {
   normalize,
   reducer,
   selection,
+  unfinished,
   type Action,
   type Chat,
   type Pending,
@@ -397,6 +399,16 @@ export function registerChats() {
     )
       throw new Error("This message is no longer queued.");
     if (command.type === "toolError" && jobs.has(command.id)) return;
+    if (command.type === "remove" || command.type === "clear") {
+      // Another window can start a turn before this one shows it.
+      const reason = unfinished(
+        state,
+        command.type === "clear"
+          ? state.chats
+          : state.chats.filter((c) => c.id === command.id),
+      );
+      if (reason) throw new Error(reason + ".");
+    }
     const previous = state.chats;
     state = reducer(
       state,
@@ -467,7 +479,7 @@ export function registerChats() {
       panels.delete(panel);
     });
     panel.onMessage.addListener(
-      ({ token, command }: { token: string; command: Command }) => {
+      readUpdates(({ token, command }: { token: string; command: Command }) => {
         void attached
           .then(() => {
             if (!ready) throw new Error("Unable to open chat history.");
@@ -478,7 +490,7 @@ export function registerChats() {
             (error) =>
               post(panel, { type: "ack", token, error: error.message }),
           );
-      },
+      }),
     );
   });
 }

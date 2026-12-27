@@ -225,6 +225,17 @@ try {
   await panel.getByText("Still running").waitFor();
   const runs = panel.getByRole("navigation", { name: "Running chats" });
   await runs.getByRole("button").nth(1).waitFor();
+  await button("Menu").click();
+  await panel
+    .locator("#past li")
+    .filter({ hasText: /^Wait/ })
+    .getByText("Running · 2 queued")
+    .waitFor();
+  const clear = button("Clear all");
+  assert.equal(await clear.getAttribute("aria-disabled"), "true");
+  assert.equal(await clear.getAttribute("title"), "A chat is running");
+  await clear.getByText("A chat is running").waitFor();
+  await panel.keyboard.press("Escape");
   await runs.getByRole("button", { name: /^Wait ·/ }).click();
   await button("Stop response").click();
   await button("Resume queue").waitFor();
@@ -1071,6 +1082,61 @@ try {
       (await chrome.storage.local.get("chats")).chats.length === count,
     before - 1,
   );
+  // Undo brings back the same records, the chat on screen and what was being
+  // written in it.
+  const saved = () =>
+    restarted.evaluate(async () =>
+      JSON.stringify((await chrome.storage.local.get("chats")).chats),
+    );
+  const savedAs = async (expected) => {
+    const deadline = Date.now() + 8000;
+    while ((await saved()) !== expected && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(await saved(), expected);
+  };
+  const undo = restarted.getByRole("button", { name: "Undo", exact: true });
+  await undo.click();
+  await past.locator("li").nth(before - 1).waitFor({ state: "attached" });
+  // Pressing the toast closes the menu, like any press outside it.
+  await past.waitFor({ state: "hidden" });
+  await restarted.getByRole("button", { name: "Menu" }).click();
+  await past.getByText("Hide shorts", { exact: true }).click();
+  const writing = restarted.getByRole("textbox", { name: "Message" });
+  await writing.fill("Still writing");
+  const complete = await saved();
+  await restarted.getByRole("button", { name: "Menu" }).click();
+  await past
+    .getByRole("button", {
+      name: "Remove Hide shorts from history",
+      exact: true,
+    })
+    .click();
+  await restarted.getByText("Chat removed", { exact: true }).waitFor();
+  await restarted.waitForFunction(
+    () => document.querySelector("#msg").value === "",
+  );
+  await undo.click();
+  await restarted.waitForFunction(
+    () => document.querySelector("#msg").value === "Still writing",
+  );
+  await savedAs(complete);
+  await restarted.getByRole("button", { name: "Menu" }).click();
+  await restarted.getByRole("button", { name: "Clear all" }).click();
+  await restarted
+    .getByText(before + " chats removed", { exact: true })
+    .waitFor();
+  await savedAs("[]");
+  // A message written meanwhile stays on screen, and the old draft waits.
+  await writing.fill("Something newer");
+  await undo.click();
+  await savedAs(complete);
+  assert.equal(await writing.inputValue(), "Something newer");
+  await writing.fill("");
+  await restarted.getByRole("button", { name: "Menu" }).click();
+  await past.getByText("Hide shorts", { exact: true }).click();
+  assert.equal(await writing.inputValue(), "Still writing");
+  await writing.fill("");
+  await restarted.getByTitle("New chat").click();
   console.log(
     "Deleting an app removes it and keeps its chats, which are in the menu.",
   );

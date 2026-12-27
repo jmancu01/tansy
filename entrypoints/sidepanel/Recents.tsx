@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import { I } from "../../extension/kit.js";
 import { Icon, pageIcon, targetHost } from "./Chat";
+import { useLibrary } from "./library";
 import { matchesWords, walkRows } from "./search";
-import type { Chat, State } from "./state";
+import { unfinished, type Chat, type State } from "./state";
 
 // Today, Yesterday, then everything older. Chats arrive newest first.
 function byDay(chats: Chat[], today: number, yesterday: number) {
@@ -60,8 +61,9 @@ export function Recents({
   state: State;
   waiting: string[];
   open: (id: string) => void;
-  remove: (id: string) => void;
-  clear: () => void;
+  // Both resolve to what puts the chats back.
+  remove: (id: string) => Promise<() => Promise<void>>;
+  clear: () => Promise<() => Promise<void>>;
   openApps: () => void;
   openSettings: () => void;
 }) {
@@ -69,7 +71,17 @@ export function Recents({
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const { chats, running } = state;
+  const { tell, report } = useLibrary();
   const close = () => menu.current?.hidePopover();
+  const held = unfinished(state, chats);
+  async function removed(count: number, work: Promise<() => Promise<void>>) {
+    try {
+      const undo = await work;
+      tell(count === 1 ? "Chat removed" : `${count} chats removed`, undo);
+    } catch (error) {
+      report(error);
+    }
+  }
   const today = new Date().setHours(0, 0, 0, 0);
   const yesterday = new Date(today - 1).setHours(0, 0, 0, 0);
   // People remember what they asked for or where, not only the title.
@@ -164,12 +176,16 @@ export function Recents({
                       ) : (
                         <Icon html={I.spark} />
                       )}
-                      <span>{c.title}</span>
-                      {status ? (
-                        <small data-status={asking ? "waiting" : status}>
-                          {status}
-                        </small>
-                      ) : (
+                      <span>
+                        <span>{c.title}</span>
+                        {status && (
+                          <small data-status={asking ? "waiting" : status}>
+                            {status}
+                            {queued > 0 && ` · ${queued} queued`}
+                          </small>
+                        )}
+                      </span>
+                      {!status && (
                         <time dateTime={new Date(c.updatedAt).toISOString()}>
                           {when(c.updatedAt, yesterday)}
                         </time>
@@ -181,7 +197,20 @@ export function Recents({
                         className="ib"
                         title="Remove from history"
                         aria-label={"Remove " + c.title + " from history"}
-                        onClick={() => remove(c.id)}
+                        onClick={(e) => {
+                          // The row leaves, so focus moves to one that stays.
+                          const rows = [
+                            ...menu.current!.querySelectorAll<HTMLElement>(
+                              "li > button:not(.ib)",
+                            ),
+                          ];
+                          const at = rows.indexOf(
+                            e.currentTarget
+                              .previousElementSibling as HTMLElement,
+                          );
+                          (rows[at + 1] ?? rows[at - 1])?.focus();
+                          void removed(1, remove(c.id));
+                        }}
                       >
                         <Icon html={I.x} />
                       </button>
@@ -192,20 +221,25 @@ export function Recents({
             </ul>
           </section>
         ))}
-        {chats.length > 0 && !query.trim() && (
-          <button
-            type="button"
-            className="link"
-            disabled={!!running.size || chats.some((c) => c.queue?.length)}
-            onClick={() => {
-              close();
-              clear();
-            }}
-          >
-            Clear all
-          </button>
-        )}
       </div>
+      {/* Below the list, not in it: a long history would hide it. */}
+      {chats.length > 0 && !query.trim() && (
+        <button
+          type="button"
+          className="link"
+          aria-label="Clear all"
+          aria-disabled={!!held}
+          title={held || undefined}
+          onClick={() => {
+            if (held) return;
+            close();
+            void removed(chats.length, clear());
+          }}
+        >
+          <span>Clear all</span>
+          {held && <small>{held}</small>}
+        </button>
+      )}
       <nav aria-label="Tansy">
         <button type="button" title="Apps" onClick={openApps}>
           <Icon html={I.tool} />

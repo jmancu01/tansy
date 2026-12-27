@@ -1,4 +1,10 @@
-import { channel, readUpdates, type Command, type Update } from "./protocol";
+import {
+  channel,
+  postLarge,
+  readUpdates,
+  type Command,
+  type Update,
+} from "./protocol";
 
 export type Connection = "connecting" | "ready" | "unavailable";
 
@@ -87,7 +93,9 @@ export function subscribe(
           error ? reject(new Error(error)) : resolve(),
         );
         try {
-          port.postMessage({ token, command });
+          // Chats that come back can carry many images.
+          if (command.type === "restore") postLarge(port, { token, command });
+          else port.postMessage({ token, command });
         } catch (error) {
           waiting.delete(token);
           reject(error);
