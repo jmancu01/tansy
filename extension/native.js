@@ -1,6 +1,6 @@
 // Each call has a dedicated port. An approval can only return to the CLI that requested it.
 const approvals = new Map();
-const offline = () => Object.assign(new Error('The Tansy connector is unavailable. Open Setup and permissions in Settings.'), { offline: true });
+const offline = () => Object.assign(new Error('Tansy isn’t connected to this computer. Open Setup and permissions in Settings.'), { offline: true });
 
 const oldHost = () => Object.assign(new Error('Update the Tansy connector from Setup and permissions in Settings.'), { old: true, offline: true });
 
