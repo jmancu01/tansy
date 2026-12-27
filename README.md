@@ -54,7 +54,7 @@ Press **Enter** during a reply to queue another message in that chat. Each messa
 
 You can close the panel after sending. Keep Chrome and any target tabs open. The toolbar badge shows the number of running chats or **!** when a chat needs approval. Reopen the panel to answer. Provider timeouts still apply.
 
-Stopping or failing a reply pauses its queue. If Chrome exits or the background process restarts, Tansy marks unfinished replies as interrupted and leaves pending messages paused. Check any changes already made before retrying. Use **Resume queue** to continue or remove individual messages.
+Stopping or failing a reply pauses its queue. If Chrome exits or the background process restarts, Tansy marks unfinished replies as interrupted and leaves pending messages paused. Check any changes already made before retrying. Use **Resume** to continue or remove individual messages.
 
 Open **Menu → Apps** to find saved apps and templates. Select a panel app to open it. Use **… → Edit in chat** to make changes, or **… → View code** to inspect it. For site and background apps, choose **Start** or **Pause**. Select the name to see settings and chats. **Undo** and **Redo** swap the current and previous revision without a model call. Running state and permission grants stay separate from revision history.
 

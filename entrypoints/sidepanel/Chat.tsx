@@ -860,9 +860,29 @@ export function ChatView({
         void submit();
       }}
     >
+      <Queue
+        items={queue.items}
+        busy={busy}
+        host={page?.host}
+        remove={(id) =>
+          void queue.remove(id).then(
+            (undo) =>
+              undo &&
+              tell("Message removed", undo, { many: "messages removed" }),
+          )
+        }
+        edit={edit}
+        sendNow={queue.sendNow}
+        move={queue.move}
+        clear={() =>
+          void queue
+            .clear()
+            .then((undo) => undo && tell("Queue cleared", undo))
+        }
+      />
       {!restricted && page && target && target.tabId !== page.tabId && (
         <p className="next-tab" title={page.url}>
-          Next message goes to {page.host}
+          This message goes to {page.host}
         </p>
       )}
       <References
@@ -1458,27 +1478,6 @@ export function ChatView({
                   </button>
                 )}
                 {alerts}
-                <Queue
-                  items={queue.items}
-                  busy={busy}
-                  remove={(id) =>
-                    void queue.remove(id).then(
-                      (undo) =>
-                        undo &&
-                        tell("Message removed", undo, {
-                          many: "messages removed",
-                        }),
-                    )
-                  }
-                  edit={edit}
-                  sendNow={queue.sendNow}
-                  move={queue.move}
-                  clear={() =>
-                    void queue
-                      .clear()
-                      .then((undo) => undo && tell("Queue cleared", undo))
-                  }
-                />
                 {composer}
               </div>
             </>

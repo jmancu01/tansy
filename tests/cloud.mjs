@@ -512,7 +512,7 @@ try {
   await removeKey.evaluate((el) => el.click());
   assert.equal((await settings()).apiKey, "sk-example");
   await restored.getByTitle("Back to chat").click();
-  await control("Resume queue").click();
+  await control("Resume").click();
   await restored.getByText("Answered with the key.").waitFor();
   // Nothing needs it now. Undo leaves the chat as it was, and usable.
   await openSettings();
