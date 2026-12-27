@@ -227,6 +227,11 @@ const list = (folder) =>
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name).slice(folder.length + 1))
     .sort();
+for (const name of list(builds.full))
+  assert.ok(
+    !readFileSync(join(builds.full, name), "latin1").includes(root),
+    name + " names the folder it was built in",
+  );
 const names = list(builds.store);
 assert.deepEqual(list(upload), names);
 const unsigned = read(join(builds.store, "manifest.json"));
@@ -260,7 +265,11 @@ assert.deepEqual(
 const others =
   /claude|codex|openai|anthropic|ai-sdk|native\w*messag|connectNative|user-?scripts?\b|offscreen|\bchats?\b|\bagents?\b|connector|installer|templates?\/|<\/?full>/i;
 for (const name of names.filter((name) => /\.(js|html)$/.test(name))) {
-  const source = readFileSync(join(builds.store, name), "utf8");
+  // This old build names the folder it was made in, which can be any word.
+  const source = readFileSync(join(builds.store, name), "utf8").replaceAll(
+    root.replaceAll("\\", "/"),
+    "",
+  );
   const found = [
     others.exec(source)?.[0],
     // Only the page of the app makes code from text.

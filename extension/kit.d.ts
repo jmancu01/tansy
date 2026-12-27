@@ -24,6 +24,7 @@ export const I: Record<
   | "x",
   string
 >;
+export const sp: { mark: (size: number) => string };
 export const claudeMark: (size: number) => string;
 export const gptMark: (size: number) => string;
 export const vercelMark: (size: number) => string;

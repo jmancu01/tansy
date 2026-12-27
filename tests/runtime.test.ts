@@ -8,6 +8,7 @@ import { catalogKey, readCatalog, readHtmlApps } from "../shared/catalog";
 import {
   deleteApp,
   listApps,
+  putBackApp,
   restoreApp,
   saveApp,
   syncScripts,
@@ -160,6 +161,17 @@ function setup() {
   return { chrome, send, restore, granted, scripts, worlds, local, messages };
 }
 
+// What the panel does while its toast offers Undo. Ending it lets the worker erase.
+async function offerUndo(undo: string) {
+  let end!: () => void;
+  const held = new Promise<void>((resolve) => (end = resolve));
+  void navigator.locks.request("undo:" + undo, () => held);
+  return async () => {
+    end();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+}
+
 const html = (meta: RecordMap = {}, code = "") =>
   "<!-- tansy " +
   JSON.stringify({ name: "Example", ...meta }) +
@@ -191,6 +203,134 @@ test("App sync and tool cleanup own separate registrations and script worlds", a
   await deleteApp(app.id);
   assert(!scripts.has(id));
   assert(scripts.has("tool:" + other));
+});
+
+test("Undo of a deletion restores an HTML app with its versions, grants, data and running state", async () => {
+  const { send, local, scripts } = setup();
+  const id = "notes";
+  const first = await send("save", { id, html: html() });
+  const wide = html({ capabilities: ["tabs"] });
+  const second = await send("save", { ...first, html: wide });
+  await send("approve", { ...second, capabilities: ["tabs"] });
+  await send("run", second);
+  await local.set({ "data:notes:list": [1, { done: true }], "data:other:a": 1 });
+  // Stopping any app leaves these empty lists behind.
+  await local.set({ menus: {}, rules: {}, deferredPages: {} });
+  const { tokens, ...before } = structuredClone(local.data);
+  let expire = await offerUndo("one");
+  const removed = await send("remove", { ...second, undo: "one" });
+  assert.equal(removed, undefined);
+  assert.deepEqual(await readHtmlApps(), {});
+  assert(!scripts.has("tool:" + id) && !local.data.approved[id]);
+  const undo = { id, undo: "one" };
+  await assert.rejects(send("putBack", { id, undo: "x" }), /no longer/);
+  await send("putBack", undo);
+  await expire();
+  const { tokens: renewed, ...after } = structuredClone(local.data);
+  assert.deepEqual(after, { ...before, deletedApps: {} });
+  assert.notEqual(renewed[id], tokens[id]);
+  assert(scripts.has("tool:" + id));
+
+  // It never replaces an app that took the ID, and a stopped app stays stopped.
+  await assert.rejects(send("putBack", undo), /already in your library/);
+  await send("stop", { id });
+  expire = await offerUndo("two");
+  await send("remove", { ...second, undo: "two" });
+  await send("putBack", { id, undo: "two" });
+  await expire();
+  assert(!local.data.running[id] && !scripts.has("tool:" + id));
+  assert("data:notes:list" in local.data);
+});
+
+test("Saved data of a deleted app goes when its Undo does, and a new app never inherits it", async () => {
+  const { send, local } = setup();
+  const data = { "data:notes:list": [1], "data:other:a": 1 };
+  const kept = () => Object.keys(local.data).filter((k) => /^data:/.test(k));
+  const undo = "offer";
+  const ref = { id: "notes", undo };
+  const seed = async () => {
+    const saved = await send("save", { id: "notes", html: html() });
+    await local.set(data);
+    return saved;
+  };
+  // The offer ends.
+  let expire = await offerUndo(undo);
+  await send("remove", { ...(await seed()), undo });
+  assert.equal(kept().length, 2);
+  await expire();
+  await send("status");
+  assert.deepEqual(kept(), ["data:other:a"]);
+  assert.deepEqual(local.data.deletedApps, {});
+  await assert.rejects(send("putBack", ref), /no longer/);
+
+  // Another app takes the ID while Undo is still offered.
+  expire = await offerUndo(undo);
+  await send("remove", { ...(await seed()), undo });
+  await send("save", { id: "notes", html: html({ name: "New" }) });
+  assert.deepEqual(kept(), ["data:other:a"]);
+  await local.set({ "data:notes:list": ["new"] });
+  await assert.rejects(send("putBack", ref), /already in your library/);
+  await expire();
+  await send("status");
+  assert.deepEqual(local.data["data:notes:list"], ["new"]);
+
+  // Without an offer, as when the agent deletes it, nothing stays.
+  await send("remove", { id: "notes" });
+  assert.deepEqual(kept(), ["data:other:a"]);
+
+  // A failed write deletes nothing.
+  expire = await offerUndo(undo);
+  const saved = await seed();
+  const write = local.set;
+  local.set = async () => {
+    throw new Error("Disk full");
+  };
+  await assert.rejects(send("remove", { ...saved, undo }), /Disk full/);
+  local.set = write;
+  await expire();
+  await send("status");
+  assert.equal(kept().length, 2);
+  assert((await readHtmlApps()).notes);
+});
+
+test("A restarted worker erases what a closed panel left and keeps what can still be undone", async () => {
+  const { send, local } = setup();
+  const saved = await send("save", { id: "notes", html: html() });
+  const expire = await offerUndo("open");
+  await send("remove", { ...saved, undo: "open" });
+  const { deletedApps } = structuredClone(local.data);
+  deletedApps.gone = { ...deletedApps.notes, undo: "closed" };
+  await local.set({ deletedApps, "data:notes:a": 1, "data:gone:a": 1 });
+  registerToolRuntime();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(Object.keys(local.data.deletedApps), ["notes"]);
+  assert("data:notes:a" in local.data && !("data:gone:a" in local.data));
+  await expire();
+});
+
+test("Undo of a deletion restores a site app in its place with its repair choice", async () => {
+  const { local, scripts } = setup();
+  const matches = ["https://example.com/*"];
+  for (const name of ["One", "Two", "Three"]) {
+    await saveApp({ name, matches, css: "a{}" });
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  const id = (await listApps())[1]!.id;
+  await saveApp({ id, css: "b{}" });
+  const key = "appRepair:" + id;
+  await local.set({ [key]: { mode: "never" } });
+  const before = structuredClone(local.data);
+  const deleted = await deleteApp(id);
+  assert(!(key in local.data) && !scripts.has(id + "-css"));
+  await putBackApp(deleted);
+  assert.deepEqual(local.data, before);
+  assert(scripts.has(id + "-css"));
+  await assert.rejects(putBackApp(deleted), /already in your library/);
+
+  await saveApp({ id, enabled: false });
+  await putBackApp(await deleteApp(id));
+  assert.equal((await listApps())[1]?.enabled, false);
+  assert(!scripts.has(id + "-css"));
 });
 
 test("Failed app persistence rolls back registrations and concurrent edits survive startup sync", async () => {

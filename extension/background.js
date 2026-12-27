@@ -178,9 +178,9 @@ function remember({ id, name, capabilities, matches }, token) {
 // Commit a revision and its permission/running state together. If saving
 // fails, the existing instance and its token must still work.
 function commitRuntime(state, changes) {
-  return changes
-    ? writeHtmlApps(changes.tools, { ...state, approved: changes.approved })
-    : local.set(state);
+  if (!changes) return local.set(state);
+  const { tools, ...rest } = changes;
+  return writeHtmlApps(tools, { ...state, ...rest });
 }
 
 async function activate(t, changes) {
@@ -273,6 +273,7 @@ async function save({ id, html, source, updatedAt: expected }, operation = 'edit
     id, html, source: source || before?.source || 'chat', name, description, surface, capabilities
   }, restoring);
   const { updatedAt } = app;
+  if (!before) await erase(id); // A new app never inherits what a deleted one saved.
   tools[id] = app;
   const { approved = {}, running = {} } = await local.get(['approved', 'running']);
   const previousGrants = approved[id] || [];
@@ -311,16 +312,70 @@ async function save({ id, html, source, updatedAt: expected }, operation = 'edit
   return { id, updatedAt };
 }
 
-async function remove(id, expected, fromSync = false) {
+// With `undo`, a lock the panel holds while it offers to take this back, the
+// saved data stays on disk until then. It can be too large for a message.
+async function remove(id, expected, undo, fromSync = false) {
   validateId(id);
   const tools = await readHtmlApps();
   checkRevision(tools[id], expected);
   if (!fromSync && tools[id]?.source === 'cli') throw new Error('Remove this app from your synced folder.');
-  const approved = await get('approved', {});
+  if (!tools[id]) return;
+  const { approved = {}, running = {}, deferredPages = {}, deletedApps = {} } =
+    await local.get(['approved', 'running', 'deferredPages', 'deletedApps']);
+  if (undo) {
+    deletedApps[id] = {
+      undo, app: tools[id], approved: approved[id],
+      running: !!running[id] || Object.hasOwn(deferredPages, id)
+    };
+    eraseAfter(id, undo);
+  }
   delete tools[id];
   delete approved[id];
-  await stop(id, { tools, approved });
+  await stop(id, { tools, approved, deletedApps });
+  if (!undo) await storageShim(id, 'clear');
+  notify({ type: 'changed' });
+}
+
+async function erase(id, undo) {
+  const deletedApps = await get('deletedApps', {});
+  if (!deletedApps[id] || (undo && deletedApps[id].undo !== undo)) return;
   await storageShim(id, 'clear');
+  delete deletedApps[id];
+  await local.set({ deletedApps });
+}
+// The lock is free once the offer is gone or the panel that made it closed.
+function eraseAfter(id, undo) {
+  void navigator.locks.request('undo:' + undo, () => lifecycle(() => erase(id, undo))).catch(console.warn);
+}
+// The request ends with the worker, so each start asks again.
+async function resumeErasing() {
+  for (const [id, { undo }] of Object.entries(await get('deletedApps', {}))) eraseAfter(id, undo);
+}
+
+// Undo of a removal: the same revision and grants, over the data it left. A
+// page or background app that was on starts again; the panel reopens its own.
+async function putBack(id, undo) {
+  validateId(id);
+  const tools = await readHtmlApps();
+  if (tools[id]) throw new Error('This app is already in your library.');
+  const { approved = {}, deferredPages = {}, deletedApps = {} } =
+    await local.get(['approved', 'deferredPages', 'deletedApps']);
+  if (!undo || deletedApps[id]?.undo !== undo) throw new Error('This app can no longer be restored.');
+  const { app, approved: grants, running } = deletedApps[id];
+  const { surface, updatedAt } = app;
+  delete deletedApps[id];
+  tools[id] = app;
+  if (grants) approved[id] = grants;
+  const start = running && surface !== 'panel';
+  const wait = start && surface === 'page' && !await userScriptsReady();
+  if (wait) deferredPages[id] = updatedAt;
+  await writeHtmlApps(tools, { approved, deferredPages, deletedApps });
+  if (start && !wait) {
+    try {
+      const tool = await getTool(id);
+      if (!(await missingCaps(tool)).length) await activate(tool);
+    } catch (error) { await log(id, 'error', error.message); }
+  }
   notify({ type: 'changed' });
 }
 
@@ -596,7 +651,7 @@ async function sync() {
         if (tools[id]?.html === html) continue;
         await save({ id, html, source: 'cli' }, 'sync').catch(e => log(id, 'error', e.message));
       }
-      for (const id in tools) if (tools[id].source === 'cli' && !seen.has(id)) await remove(id, undefined, true);
+      for (const id in tools) if (tools[id].source === 'cli' && !seen.has(id)) await remove(id, undefined, undefined, true);
     });
   } finally { syncing = false; }
 }
@@ -704,7 +759,7 @@ export function chatToolCommand(type, m) {
   switch (type) {
     case 'checkApp': return lifecycle(() => checkApp(m.id, m.updatedAt));
     case 'save': return lifecycle(() => save(m));
-    case 'remove': return lifecycle(() => remove(m.id, m.updatedAt));
+    case 'remove': return lifecycle(() => remove(m.id, m.updatedAt, m.undo));
     default: throw new Error('Unknown chat tool command');
   }
 }
@@ -725,6 +780,7 @@ function onMessage(m, sender, reply) {
     run: () => lifecycle(() => run(m.id, m.updatedAt, sender.documentId ?? sender.url)),
     stop: () => lifecycle(() => stop(m.id)),
     remove: () => chatToolCommand(m.type, m),
+    putBack: () => lifecycle(() => putBack(m.id, m.undo)),
     approve: () => lifecycle(() => approve(m)),
     pair: async () => {
       if (!(await get('settings', {})).bridgeToken) throw new Error('Missing pairing code');
@@ -753,6 +809,7 @@ export function registerToolRuntime() {
   });
   chrome.runtime.onMessage.addListener(onMessage);
   registerEvents();
+  void resumeErasing().catch(console.warn);
   chrome.permissions.onAdded.addListener(registerEvents);
   chrome.permissions.onRemoved.addListener(changes => {
     void lifecycle(() => revoked(changes)).catch(console.warn);

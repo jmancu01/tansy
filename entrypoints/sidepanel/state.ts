@@ -59,6 +59,9 @@ export type Chat = Selection & {
   updatedAt: number;
   messages: Message[];
   queue?: Pending[];
+  // The queued message open in a composer. It is not sent until the edit ends.
+  // `windowId` is there once its turn came, and the queue goes on from it then.
+  held?: { id: string; windowId?: number };
   interrupted?: boolean;
 };
 export type State = Selection & {
@@ -73,6 +76,8 @@ export type State = Selection & {
   // The installed connector's version. An older one would drop images.
   host?: number;
   error?: string;
+  // What gets an offline account working again. Without it, only trying again.
+  fix?: "setup" | "signin";
 };
 export const initial: State = {
   access: "full",
@@ -95,14 +100,24 @@ export type Action =
   | { type: "toolError"; id: string; text: string }
   | { type: "enqueue"; id: string; item: Pending }
   | { type: "discard"; id: string; itemId: string }
+  // Without an item, the edit is over.
+  | { type: "hold"; id: string; itemId?: string; windowId?: number }
+  // The edited message keeps its place, wherever it was moved meanwhile.
+  | { type: "update"; id: string; item: Pending }
   | { type: "move"; id: string; itemId: string; to: number }
   | { type: "clearQueue"; id: string; itemIds: string[] }
+  // Undo of a removal. `ahead` are the messages that were in front of it.
+  | { type: "requeue"; id: string; item: Pending; ahead: string[] }
   | { type: "clear" }
   | { type: "name"; id: string; title: string }
   | ({ type: "provider" } & Selection)
   | { type: "remove"; id: string }
+  // Puts removed chats back where they were in `order`, the list at the time.
+  | { type: "restore"; chats: Chat[]; order: string[] }
   | { type: "link"; id: string; key: string }
   | { type: "unlink"; key: string }
+  // Undo of unlink, with the apps each chat had before it.
+  | { type: "relink"; key: string; chats: Record<string, string[]> }
   | {
       type: "start";
       id: string;
@@ -114,7 +129,8 @@ export type Action =
       queued?: string;
       target?: Pending["target"];
     }
-  | { type: "connecting" | "offline" };
+  | { type: "connecting" }
+  | { type: "offline"; message?: string; fix?: State["fix"] };
 
 function validPending(item: Pending | null): item is Pending {
   return (
@@ -241,6 +257,17 @@ function edit(state: State, id: string | undefined, change: (c: Chat) => Chat) {
   };
 }
 
+// A message that left the queue is no longer being edited.
+function requeued(chat: Chat, queue: Pending[] = []): Chat {
+  return {
+    ...chat,
+    queue,
+    held: queue.some((item) => item.id === chat.held?.id)
+      ? chat.held
+      : undefined,
+  };
+}
+
 function lastAssistant(chat: Chat, change: (parts: Part[]) => Part[]): Chat {
   const last = chat.messages.at(-1);
   if (last?.role !== "assistant") return chat;
@@ -281,6 +308,27 @@ function finish(
   });
 }
 
+// An attempt that failed before it said or did anything. Trying again takes its
+// place; a reply with any content stays in the chat and in the history.
+function withoutEmptyAttempt(messages: Message[]) {
+  const [prompt, reply] = messages.slice(-2);
+  return prompt?.role === "user" &&
+    reply?.role === "assistant" &&
+    !reply.previewId &&
+    !reply.parts.some((p) => p.kind === "tool" || p.text.trim())
+    ? messages.slice(0, -2)
+    : messages;
+}
+
+// Why chats cannot be removed now: something in them is still to happen.
+export function unfinished({ running }: State, chats: Chat[]) {
+  return chats.some((c) => running.has(c.id))
+    ? "A chat is running"
+    : chats.some((c) => c.queue?.length)
+      ? "A chat has queued messages"
+      : "";
+}
+
 export function selection(s: Selection): Selection {
   return {
     provider: s.provider,
@@ -296,6 +344,8 @@ export function sameAccount(a: Selection, b: Selection) {
     a.api === b.api
   );
 }
+const agentName = (provider: State["provider"]) =>
+  provider === "codex" ? "Codex" : "Claude Code";
 function focusApp(chat: Chat, key: string) {
   return [key, ...chat.appKeys.filter((other) => other !== key)];
 }
@@ -308,13 +358,13 @@ export function reducer(
   if (owner && !state.running.has(owner)) return state;
   switch (action.type) {
     case "connecting":
-      return { ...state, status: "connecting", error: undefined };
+      return { ...state, status: "connecting", error: undefined, fix: undefined };
     case "offline":
       return {
         ...state,
         status: "offline",
-        error:
-          "Connector disconnected. Open Setup and permissions in Settings.",
+        error: action.message ?? agentName(state.provider) + " isn’t connected.",
+        fix: action.fix,
       };
     case "status":
       if (action.provider !== state.provider) return state;
@@ -325,9 +375,8 @@ export function reducer(
         status: action.signedIn ? "ready" : "offline",
         error: action.signedIn
           ? undefined
-          : action.provider === "codex"
-            ? "Run codex login in Terminal, then reconnect."
-            : "Sign in with claude auth login in Terminal, then reconnect.",
+          : agentName(action.provider) + " is signed out.",
+        fix: action.signedIn ? undefined : "signin",
       };
     case "open": {
       const chat = state.chats.find((c) => c.id === action.id);
@@ -404,6 +453,18 @@ export function reducer(
             : c,
         ),
       };
+    case "relink":
+      return {
+        ...state,
+        chats: state.chats.map((c) => {
+          const before = action.chats[c.id];
+          if (!before || c.appKeys.includes(action.key)) return c;
+          const rest = before.filter((key) => key !== action.key);
+          // A chat that moved on to another app keeps that one first.
+          const same = rest.join("\n") === c.appKeys.join("\n");
+          return { ...c, appKeys: same ? before : [...c.appKeys, action.key] };
+        }),
+      };
     case "reply":
       return edit(state, action.id, (c) =>
         lastAssistant(c, (parts) => [
@@ -445,17 +506,53 @@ export function reducer(
         return { ...chat, queue };
       });
     case "clearQueue":
+      return edit(state, action.id, (chat) =>
+        requeued(
+          chat,
+          chat.queue?.filter((item) => !action.itemIds.includes(item.id)),
+        ),
+      );
+    case "hold":
       return edit(state, action.id, (chat) => ({
         ...chat,
-        queue: chat.queue?.filter((item) => !action.itemIds.includes(item.id)),
+        held: action.itemId
+          ? {
+              id: action.itemId,
+              windowId:
+                action.windowId ??
+                (chat.held?.id === action.itemId
+                  ? chat.held.windowId
+                  : undefined),
+            }
+          : undefined,
       }));
+    case "update":
+      return edit(state, action.id, (chat) => ({
+        ...chat,
+        queue: chat.queue?.map((q) =>
+          q.id === action.item.id ? action.item : q,
+        ),
+        held: chat.held?.id === action.item.id ? undefined : chat.held,
+      }));
+    case "requeue":
+      return edit(state, action.id, (chat) => {
+        const queue = [...(chat.queue ?? [])];
+        if (queue.some((item) => item.id === action.item.id)) return chat;
+        // Those already sent are gone, and newer messages stay behind.
+        const at =
+          queue.findLastIndex((item) => action.ahead.includes(item.id)) + 1;
+        queue.splice(at, 0, action.item);
+        return { ...chat, queue };
+      });
     case "discard":
-      return edit(state, action.id, (c) => ({
-        ...c,
-        queue: c.queue?.filter((item) => item.id !== action.itemId),
-      }));
+      return edit(state, action.id, (c) =>
+        requeued(
+          c,
+          c.queue?.filter((item) => item.id !== action.itemId),
+        ),
+      );
     case "clear":
-      return state.running.size || state.chats.some((c) => c.queue?.length)
+      return unfinished(state, state.chats)
         ? state
         : {
             ...state,
@@ -465,8 +562,10 @@ export function reducer(
           };
     case "remove":
       if (
-        state.running.has(action.id) ||
-        state.chats.find((c) => c.id === action.id)?.queue?.length
+        unfinished(
+          state,
+          state.chats.filter((c) => c.id === action.id),
+        )
       )
         return state;
       return {
@@ -474,6 +573,17 @@ export function reducer(
         chats: state.chats.filter((c) => c.id !== action.id),
         active: state.active === action.id ? undefined : state.active,
       };
+    case "restore": {
+      const chats = [...state.chats];
+      const place = (id: string) => action.order.indexOf(id);
+      for (const chat of normalize(action.chats)) {
+        if (chats.some((c) => c.id === chat.id)) continue;
+        // After every chat that was above it, and any created since (-1).
+        const above = chats.findLastIndex((c) => place(c.id) < place(chat.id));
+        chats.splice(above + 1, 0, chat);
+      }
+      return chats.length === state.chats.length ? state : { ...state, chats };
+    }
     case "name":
       return edit(state, action.id, (c) => ({
         ...c,
@@ -496,16 +606,20 @@ export function reducer(
         updatedAt: Date.now(),
         messages: [],
       };
+      const kept = action.retry
+        ? withoutEmptyAttempt(chat.messages)
+        : chat.messages;
       const next: Chat = {
         ...chat,
         ...selection(action.queued ? chat : state),
+        // A CLI session that only holds the replaced attempt starts over too.
+        sessionId: kept.length ? chat.sessionId : undefined,
         interrupted: true,
+        held: chat.held && { id: chat.held.id },
         queue: action.queued ? chat.queue?.slice(1) : chat.queue,
         updatedAt: Date.now(),
         messages: [
-          ...(action.retry && (chat.access === "restricted" || chat.api === "cloud")
-            ? chat.messages.slice(0, -2)
-            : chat.messages),
+          ...kept,
           {
             role: "user",
             text: action.prompt,

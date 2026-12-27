@@ -1,3 +1,4 @@
+import { getSettings } from "../../extension/ai.js";
 import { offscreen } from "../../extension/background.js";
 import type { AssistantEvent } from "../protocol";
 import type { Settings } from "../../entrypoints/sidepanel/settings";
@@ -5,21 +6,36 @@ import type { Settings } from "../../entrypoints/sidepanel/settings";
 // Use the existing offscreen page for long HTTP streams, even when a
 // provider takes time to send its first token. Only the port verified
 // below receives the selected provider's configuration, never a broadcast.
-export function generate(
+// Removing or replacing the key stops the request, with any retry it had left.
+export async function generate(
   settings: Settings,
   system: string,
   messages: unknown[],
   live: { signal: AbortSignal; onEvent: (event: AssistantEvent) => void },
 ) {
   const { provider, apiKey, apiModel, baseUrl, model } = settings;
-  return modelRequest<string, AssistantEvent>(
-    {
-      settings: { provider, apiKey, apiModel, baseUrl, model },
-      system,
-      messages,
-    },
-    live,
-  );
+  const gone = new AbortController();
+  const check = (saved?: Settings) => {
+    if (saved?.apiKey !== apiKey)
+      gone.abort(new Error("Set up this API provider again in Settings."));
+  };
+  const changed = (changes: Record<string, { newValue?: unknown }>) => {
+    if (changes.settings) check(changes.settings.newValue as Settings);
+  };
+  browser.storage.local.onChanged.addListener(changed);
+  try {
+    check((await getSettings()) as Settings);
+    return await modelRequest<string, AssistantEvent>(
+      {
+        settings: { provider, apiKey, apiModel, baseUrl, model },
+        system,
+        messages,
+      },
+      { ...live, signal: AbortSignal.any([live.signal, gone.signal]) },
+    );
+  } finally {
+    browser.storage.local.onChanged.removeListener(changed);
+  }
 }
 
 export function modelRequest<Result, Event>(

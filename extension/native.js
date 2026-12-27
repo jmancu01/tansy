@@ -1,8 +1,8 @@
 // Each call has a dedicated port. An approval can only return to the CLI that requested it.
 const approvals = new Map();
-const offline = () => Object.assign(new Error('The Tansy connector is unavailable. Open Setup and permissions in Settings.'), { offline: true });
+const offline = () => Object.assign(new Error('Tansy isn’t connected to this computer. Open Setup and permissions in Settings.'), { offline: true });
 
-const oldHost = () => Object.assign(new Error('Update the Tansy connector from Setup and permissions in Settings.'), { old: true, offline: true });
+const oldHost = () => Object.assign(new Error('Tansy’s setup on this computer is out of date. Open Setup and permissions in Settings.'), { old: true, offline: true });
 
 export async function approve(id, allow) {
   const port = approvals.get(id);
@@ -31,7 +31,7 @@ export function native(request, { signal, onEvent } = {}) {
     };
     // Signing in to a service waits for the user, like a turn does.
     const long = request.type === 'complete' || request.type === 'signin' || request.service?.auth === 'oauth';
-    const timer = setTimeout(() => finish(new Error('The local agent did not answer in time.')), long ? 660_000 : 35_000);
+    const timer = setTimeout(() => finish(Object.assign(new Error('The local agent did not answer in time.'), { timeout: true })), long ? 660_000 : 35_000);
     signal?.addEventListener('abort', abort, { once: true });
     try {
       port = chrome.runtime.connectNative('com.tansy.bridge');

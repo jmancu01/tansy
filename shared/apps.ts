@@ -277,7 +277,14 @@ async function updateApp(
   });
 }
 
-export async function deleteApp(id: string, expectedUpdatedAt?: number) {
+// The choice of when to repair an app lives beside the catalog and leaves with it.
+export type DeletedApp = { app: App; repair?: unknown };
+const repairKey = (id: string) => "appRepair:" + id;
+
+export async function deleteApp(
+  id: string,
+  expectedUpdatedAt?: number,
+): Promise<DeletedApp> {
   if (!userScriptsAvailable()) throw new Error(userScriptsHelp);
   return navigator.locks.request("tansy-apps", async () => {
     const apps = await listApps();
@@ -288,9 +295,30 @@ export async function deleteApp(id: string, expectedUpdatedAt?: number) {
         "This app changed. Review the latest version and try again.",
       );
     const next = apps.filter((a) => a.id !== id);
+    const key = repairKey(id);
+    const { [key]: repair } = await browser.storage.local.get([key]);
     await commitApps(apps, next);
+    await browser.storage.local.remove([key]).catch(console.warn);
     await applyStyles(app, true);
-    return app;
+    return { app, repair };
+  });
+}
+
+// Undo of a deletion. The record returns as it was, in its place among the
+// others, and never over an app that took its ID in the meantime.
+export async function putBackApp({ app, repair }: DeletedApp) {
+  if (!userScriptsAvailable()) throw new Error(userScriptsHelp);
+  await navigator.locks.request("tansy-apps", async () => {
+    const apps = await listApps();
+    if (apps.some((a) => a.id === app.id))
+      throw new Error("This app is already in your library.");
+    const later = apps.findIndex((a) => a.createdAt > app.createdAt);
+    const next = [...apps];
+    next.splice(later < 0 ? apps.length : later, 0, app);
+    if (repair !== undefined)
+      await browser.storage.local.set({ [repairKey(app.id)]: repair });
+    await commitApps(apps, next);
+    await applyStyles(app);
   });
 }
 

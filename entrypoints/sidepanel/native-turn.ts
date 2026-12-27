@@ -32,7 +32,7 @@ export function nativeTurn(
     signal.addEventListener("abort", cancel, { once: true });
     port.onDisconnect.addListener(() => {
       void browser.runtime.lastError;
-      finish(new Error("The connector disconnected during this response."));
+      finish(new Error("Tansy lost its connection to this computer during this reply."));
     });
     port.onMessage.addListener(async (event: Event) => {
       if (closed) return;

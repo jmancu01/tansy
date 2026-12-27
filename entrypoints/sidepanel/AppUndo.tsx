@@ -2,6 +2,7 @@ import { Redo2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { matchesUrl, restoreApp } from "../../shared/apps";
 import type { CatalogApp } from "../../shared/catalog";
+import { Note } from "./Blank";
 import { command } from "./tool-store";
 
 export function AppUndo({ app, busy }: { app: CatalogApp; busy: boolean }) {
@@ -57,14 +58,18 @@ export function AppUndo({ app, busy }: { app: CatalogApp; busy: boolean }) {
         aria-label={`${action} to v${app.previous.version}`}
         disabled={busy || pending}
         onClick={() => void restore()}
-        title={`${action} to version ${app.previous.version} without AI`}
+        title={
+          busy
+            ? "Available when the current reply finishes"
+            : `${action} to version ${app.previous.version} without AI`
+        }
       >
         <Arrow size={17} aria-hidden="true" />
       </button>
       {error && (
-        <span className="err" role="alert">
-          {error}
-        </span>
+        <Note>
+          <p>{error}</p>
+        </Note>
       )}
     </>
   );

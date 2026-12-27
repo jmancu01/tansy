@@ -19,7 +19,7 @@ try {
   await welcome.until("!!document.querySelector('[data-setup]')");
   const setup = await welcome.ev("document.querySelector('[data-setup]').dataset.copy");
   const command = await welcome.ev("document.querySelector('#prompt').textContent");
-  assert.match(setup, /Get-Command claude -CommandType Application.*'Set up the Tansy connector on Windows/);
+  assert.match(setup, /Get-Command claude -CommandType Application.*'Set up Tansy on Windows/);
   const file = setup.match(/tansy-connect-[a-f0-9]{8}\.mjs/)[0];
   assert.ok(command.includes(file) && command.includes('Get-FileHash') && command.includes('node.exe'));
   assert.ok(await welcome.ev("document.body.textContent.includes('PowerShell')"));

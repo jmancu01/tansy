@@ -50,6 +50,7 @@
 .foot .err,
 .empty .err {
   margin-bottom: 10px;
+  text-align: left;
 }
 .trail li small {
   display: block;
@@ -149,20 +150,18 @@
 .app-actions {
   display: flex;
   align-items: center;
-  transition: opacity 140ms ease;
 }
 .app-actions .err {
   position: fixed;
   z-index: 2;
   inset: 52px 8px auto auto;
   max-width: calc(100vw - 16px);
+  /* It covers the screen, so its tint needs a surface behind. */
+  background: color-mix(in srgb, var(--danger) 9%, var(--surface));
 }
 @media (hover: hover) and (pointer: fine) {
   .scope:hover {
     background: var(--fill);
-  }
-  .phead:not(:hover, :has(:focus-visible)) .app-actions:not([data-show]) {
-    opacity: 0;
   }
 }
 #view[hidden] {
@@ -172,18 +171,64 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 12px 16px;
+  padding: var(--s2) var(--s3) var(--s5);
 }
 .app-panel {
   display: grid;
-  gap: var(--s3);
-  font-size: 13px;
+  /* Titles are cut instead of widening the screen past its own buttons. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s4);
+  font-size: var(--t-m);
   text-align: start;
   overflow-wrap: anywhere;
 }
 .app-panel section h2 {
-  margin-block: 12px 6px;
-  font-size: 15px;
+  margin: 0 var(--s4) var(--s2);
+  font: 500 var(--t-s) / 1.4 var(--sans);
+  letter-spacing: 0;
+  color: var(--ink-2);
+}
+.app-panel [data-ui="status"] h2 {
+  color: var(--ink);
+}
+/* Text and controls of every row and of the card share both edges. */
+.app-panel [data-ui="list"] > [data-ui="item"] {
+  min-height: 40px;
+  padding-inline: var(--s4);
+  border-radius: 0;
+}
+.app-panel [data-ui="list"] > :first-child {
+  border-start-start-radius: var(--r-l);
+  border-start-end-radius: var(--r-l);
+}
+.app-panel [data-ui="list"] > :last-child {
+  border-end-start-radius: var(--r-l);
+  border-end-end-radius: var(--r-l);
+}
+.app-panel [data-ui="item"] > .i {
+  flex: none;
+  color: var(--ink-2);
+}
+.app-panel [data-ui="item"][data-tone="danger"] {
+  color: var(--danger);
+}
+.app-panel [data-ui="item"]:focus-visible {
+  outline-offset: -2px;
+}
+/* Why a row is unavailable stays readable. */
+.app-panel [data-ui="item"]:disabled {
+  opacity: 1;
+}
+.app-panel [data-ui="item"]:disabled :is(b, svg) {
+  opacity: 0.45;
+}
+.app-panel [data-ui="item"] small[id] {
+  white-space: normal;
+}
+@media (hover: hover) and (pointer: fine) {
+  .app-panel button[data-ui="item"]:not(:disabled):hover {
+    background: var(--fill);
+  }
 }
 .app-line {
   display: flex;
@@ -195,19 +240,35 @@
   flex: 1;
   min-width: 0;
 }
-.app-panel .note,
-.app-panel .health-note {
+.app-code {
+  font-size: 13px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+/* The name and Close stay in view while long code scrolls. */
+.app-code > .app-line:first-child {
+  position: sticky;
+  z-index: 1;
+  top: -20px; /* the dialog's padding, which the code would scroll through */
+  align-items: flex-start;
+  margin-top: -20px;
+  padding-top: 20px;
+  background: var(--surface);
+}
+.app-code h2 {
+  padding-top: 4px;
+}
+.app-code [data-ui="list"] {
+  margin: var(--s2) 0 0;
+}
+.ui .app-code [data-ui="list"] > [data-ui="item"] {
+  min-height: 40px;
+  padding: var(--s1) 0;
+}
+.app-code .note {
   margin: 2px 0;
 }
-.app-panel .repair-setting {
-  margin: 0;
-  font-size: inherit;
-}
-.app-panel .feature-status {
-  display: inline;
-  margin-inline-start: var(--s2);
-}
-.app-panel pre {
+.app-code pre {
   max-height: 55vh;
   margin: 12px 0 0;
   padding: 8px 10px;
@@ -217,41 +278,6 @@
   font: 12px/1.6 var(--mono);
   white-space: pre-wrap;
 }
-.app-panel button[data-ui="button"] {
-  font-size: 13px;
-}
-.ui .app-panel select {
-  height: 28px;
-  min-height: 28px;
-  padding-block: 0;
-  font-size: 13px;
-}
-.app-panel [data-ui="item"] {
-  min-height: 0;
-  padding: 5px 0;
-}
-.app-panel [data-ui="item"] b {
-  font-size: 13px;
-  font-weight: 500;
-}
-.app-panel [data-ui="item"] small {
-  font-size: 12px;
-}
-.ui .app-panel > :is(.app-delete) {
-  margin: 0;
-  padding-inline: 0;
-  border-top: 0;
-}
-.ui .app-panel [data-ui="list"],
-.ui .app-panel [data-ui="list"] > [data-ui="item"] {
-  margin-inline: 0;
-  padding-inline: 0;
-  color: var(--ink);
-}
-.ui .app-delete[data-ui="button"] {
-  justify-self: start;
-  color: var(--danger);
-}
 .plain pre {
   overflow: auto;
   padding: 12px;
@@ -260,9 +286,6 @@
   font: 12px/1.6 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.confirm {
-  margin-top: 24px;
 }
 .say + .trail {
   margin-top: 12px;
@@ -277,9 +300,6 @@
   min-height: 36px;
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-.empty .hint {
-  line-height: 1.45;
 }
 #viewer #stage {
   min-height: 0;
@@ -446,6 +466,14 @@
 #app-consent {
   overflow-wrap: anywhere;
 }
+#app-consent .btn.danger {
+  background: var(--danger);
+}
+@media (hover: hover) and (pointer: fine) {
+  #app-consent .btn.danger:hover {
+    background: color-mix(in srgb, var(--danger) 88%, #000);
+  }
+}
 #app-consent :is(p, ul) {
   margin-block: 12px;
 }
@@ -561,19 +589,16 @@
 }
 
 /* Message actions */
+.acts .ib {
+  color: var(--ink-2);
+}
+.acts .ib svg {
+  width: 16px;
+  height: 16px;
+}
 .turn.user .acts {
   justify-content: flex-end;
   margin-top: 2px;
-  opacity: 0;
-  transition: opacity 130ms ease;
-}
-.turn.user:is(:hover, :focus-within) .acts {
-  opacity: 1;
-}
-@media (hover: none) {
-  .turn.user .acts {
-    opacity: 1;
-  }
 }
 .say .code {
   position: relative;
@@ -640,6 +665,11 @@
 #models .search input:focus-visible { outline: none; box-shadow: none; }
 #models .search:focus-within { border-bottom-color: var(--ink-2); }
 #models .search + * { margin-top: 6px; }
+#models .solve { display: flex; align-items: center; gap: 10px; padding: 4px 4px 8px 0; }
+#models .solve p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#models .solve button { flex: none; }
+/* The open menu covers part of this and offers the same way out. */
+body:has(#models:popover-open) .err:has([data-solve]) { visibility: hidden; }
 #models li > button .mark { display: flex; flex: none; width: 14px; }
 #models li > button .mark + span { margin-right: auto; }
 #models section + section, #models section + ul { margin-top: 4px; }
@@ -651,7 +681,7 @@
 #warn > span { flex: 1 1 180px; }
 .pick small, .pick b { flex: none; white-space: nowrap; }
 .plain > h2:first-child { margin-top: 8px; }
-.plain > .note, .confirm > .note { margin-inline: 4px; }
+.plain > .note { margin-inline: 4px; }
 
 /* Settings is one flat list: rows on the page, no cards or tiles. A row shows its shape only under the pointer. */
 .settings h2 { margin: 8px 10px 4px; font: 500 12px/1.4 var(--sans); letter-spacing: 0; color: var(--ink-2); }
@@ -682,6 +712,9 @@
 .settings .keyed { display: flex; align-items: center; gap: 4px; }
 .settings .keyed .item { flex: 1; min-width: 0; }
 .settings .remove { padding: 4px 8px; border-radius: 8px; font-size: 12px; color: var(--ink-2); }
+.settings .remove small { display: block; max-width: 104px; font-size: 11px; line-height: 1.3; }
+.settings .remove[aria-disabled="true"] { cursor: default; opacity: 1; text-align: right; }
+.settings .remove[aria-disabled="true"] > span { opacity: 0.45; }
 .settings #api select, .settings #api ::picker(select) { appearance: base-select; }
 .settings #api select { width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink); font: 400 13px/1.4 var(--sans); }
 .settings #api select:focus-visible { outline: 2px solid var(--ink); outline-offset: -1px; }
@@ -709,8 +742,7 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
   .pick button:hover { background: var(--fill); }
 }
 
-.queue li small { max-width:30%; }
-.queue li small, .next-tab, .turn-host {
+.next-tab, .turn-host {
   overflow:hidden;
   white-space:nowrap;
   text-overflow:ellipsis;
@@ -721,37 +753,39 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
 .latest:active, .pick button:active { transform: scale(0.95); }
 .say pre code { padding: 0; border-radius: 0; background: none; font: inherit; }
 
-/* Queued follow-ups: quiet rows just above the composer, no card around them. */
-.queue { padding: 0 6px 6px; font-size: 13px; }
-.queue header { display: flex; align-items: center; gap: 12px; min-height: 28px; padding: 0 4px 0 10px; color: var(--ink-2); font-size: 12px; font-weight: 500; }
-.queue header span { flex: 1; }
-.queue header small { margin-left: 6px; font-weight: 400; font-variant-numeric: tabular-nums; }
-.queue header button { min-height: 24px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--ink-2); }
-.queue ol { max-height: min(160px, 26dvh); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.queue li { display: flex; align-items: center; gap: 2px; min-height: 36px; padding: 0 4px 0 10px; border-radius: 10px; transition: opacity 160ms ease, transform 220ms var(--out), background-color 150ms ease; }
-.queue li::before { content: ""; flex: none; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--mark); }
-.queue li[draggable="true"] { cursor: grab; }
-.queue li[data-dragged] { background: var(--fill-press); cursor: grabbing; }
-.queue li:focus-visible { outline-offset: -2px; }
-.queue li img { width: 24px; height: 24px; margin-right: 6px; border-radius: 6px; object-fit: cover; }
-.queue li > span { flex: 1; min-width: 0; margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.queue li .ib { flex: none; width: 28px; height: 28px; color: var(--ink-2); }
-.queue li .ib svg { width: 15px; height: 15px; }
+/* Queued messages: what the conversation says next. They look like the person's
+   messages, dashed and empty until they are sent. */
+.queue { margin-top: 24px; }
+.queue li { position: relative; display: flex; flex-direction: column; align-items: flex-end; border-radius: var(--r-l); transition: opacity 160ms ease, transform 220ms var(--out); }
+.queue li + li { margin-top: var(--s3); }
+.queue li:focus-visible { outline-offset: 4px; }
+.unsent { display: flex; flex-direction: column; gap: var(--s2); max-width: 85%; padding: 9px 14px; border: 1px dashed var(--mark); border-radius: 18px; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-editing] > .unsent { border-color: var(--ink); color: var(--ink); }
+.unsent :is(.thumbs, .picks, .references) { margin: 0; padding: 0; justify-content: flex-start; }
+.unsent .thumb .view { width: 44px; height: 44px; border-radius: var(--r-s); }
+.queue .acts { display: flex; align-items: center; max-width: 100%; margin: 2px -7px 0 0; color: var(--ink-2); font-size: var(--t-s); }
+.queue .acts .ib svg { width: 15px; height: 15px; stroke-width: 1.8; }
+.queue .acts span { padding: 0 var(--s1); }
+.queue .acts [aria-disabled] { opacity: 0.35; cursor: default; }
+.queue footer { min-height: var(--h-s); display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--s1); margin-right: -7px; }
+.queue footer:not(:has(button, svg)) { min-height: 0; }
+.queue footer [role="status"] { display: flex; align-items: center; gap: 6px; margin-right: auto; font-size: var(--t-s); color: var(--ink-2); }
+.queue [data-ui="button"] { color: var(--ink-2); }
+.queue footer [aria-expanded="true"] svg { transform: rotate(180deg); }
+.queue footer svg { transition: transform 150ms ease; }
 @starting-style { .queue li { opacity: 0; transform: translateY(8px); } }
 @media (hover: hover) and (pointer: fine) {
-  .queue li:hover, .queue li:focus-within { background: var(--fill); }
-  .queue li:not(:hover, :focus-within) .ib { opacity: 0; }
-  .queue li:not(:hover, :focus-within) .ib:last-child { opacity: 0.55; }
-  .queue li .ib:hover, .queue header button:hover { background: var(--fill); color: var(--ink); }
+  .queue :is(.ib, [data-ui="button"]):not([aria-disabled]):hover { color: var(--ink); }
+  .queue .ib[aria-disabled]:hover { background: none; }
 }
-.queue li .ib { transition: opacity 120ms ease, transform 140ms ease-out; }
-.queue header button:active { background: var(--fill-press); }
 /* The queue button arrives beside Stop, so Stop never moves out of reach. */
 #go { display: flex; gap: 6px; }
 .add-queue { transition: opacity 140ms ease, transform 180ms var(--out); }
 @starting-style { .add-queue { opacity: 0; transform: scale(0.85); } }
 [data-still] .queue li, [data-still] .add-queue { transition-property: opacity; }
-@media (prefers-reduced-motion: reduce) { .queue li, .add-queue { transition-property: opacity, background-color; } }
+@media (prefers-reduced-motion: reduce) { .queue li, .add-queue { transition-property: opacity; } .queue footer svg { transition: none; } }
+/* A round button cannot say what it resumes. */
+.ui form[data-ui="ask"] .resume { display: flex; align-items: center; gap: 6px; width: auto; padding: 0 14px 0 11px; border-radius: 17px; font-size: var(--t-m); }
 /* While you write a follow-up, queuing it is the main action and Stop steps back. */
 #go:has(.add-queue) [aria-label="Stop response"] { background: var(--fill); color: var(--ink); }
 
@@ -783,6 +817,7 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
   gap: 8px;
   min-width: 0;
 }
+.site-links li, .site-links ul { min-width: 0; }
 .site-links button {
   padding: 0 8px;
   height: 34px;
@@ -809,6 +844,9 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
   color: var(--ink-2);
 }
 .site-links small { margin-left: auto; }
+.site-links .link { min-height: 0; text-decoration: none; color: var(--ink-2); font-size: 13px; }
+#more section > .link { height: 34px; min-height: 0; color: var(--ink-2); }
+#nothing { margin: 8px; color: var(--ink-2); font-size: 13px; }
 .references {
   flex-wrap: wrap;
   gap: 4px;
@@ -831,6 +869,8 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
   background: transparent;
   color: inherit;
   border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 .context-search input:focus-visible { outline: none; box-shadow: none; }
 .context-search:focus-within { border-bottom-color: var(--ink-2); }

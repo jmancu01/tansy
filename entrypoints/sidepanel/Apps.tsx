@@ -1,5 +1,6 @@
 import { useHealth } from "./AppHealth";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { flushSync } from "react-dom";
 import { IntegrationSetup } from "./integrations/Integrations";
 import { parseTool } from "../../extension/parse.js";
 import { integrations } from "../../shared/integrations/store";
@@ -17,6 +18,7 @@ import {
   type Linked,
 } from "../../shared/linked";
 import type { Chat } from "./state";
+import { AppCode } from "./AppCode";
 import { BackButton, Head, Icon, ScriptsBanner } from "./Chat";
 
 const sites = (app: SiteApp) =>
@@ -95,6 +97,8 @@ export function AppsView(props: {
 }
 
 const linkedKey = (share: string) => "linked:" + share;
+const linkedCode = ({ app }: Pick<Linked, "app">) =>
+  [app.html, app.page].filter(Boolean).join("\n\n");
 function useLinked(report: (error: unknown) => void) {
   const [linked, setLinked] = useState<Linked[]>([]);
   useEffect(() => {
@@ -116,9 +120,12 @@ function LibraryList(
 ) {
   const ref = useRef<HTMLDivElement>(null);
   const library = useLibrary();
-  const latest = useRef({ library, props });
-  latest.current = { library, props };
+  const linked = useLinked(library.report);
+  const latest = useRef({ library, props, linked });
+  latest.current = { library, props, linked };
   const update = useRef<ReturnType<typeof mountLibrary> | null>(null);
+  const code = useRef<HTMLDialogElement>(null);
+  const [shown, setShown] = useState<ComponentProps<typeof AppCode>["app"]>();
   useEffect(() => {
     const ui = mountLibrary(
       ref.current!,
@@ -128,6 +135,22 @@ function LibraryList(
         try {
           if (action === "new") return props.newChat();
           if (action === "template") return await props.install(key);
+          if (action === "code") {
+            const business = latest.current.linked.find(
+              ({ share }) => linkedKey(share) === key,
+            );
+            const app = business
+              ? {
+                  kind: "linked" as const,
+                  name: business.app.name,
+                  html: linkedCode(business),
+                }
+              : apps[key];
+            if (!app) return;
+            flushSync(() => setShown(app));
+            code.current?.showModal();
+            return;
+          }
           if (isLinkedKey(key)) {
             const share = key.slice(linkedKey("").length);
             const windowId = (await browser.windows.getCurrent()).id!;
@@ -167,7 +190,6 @@ function LibraryList(
   const { chats } = props;
   const health = useHealth().items;
   const { apps, running } = library;
-  const linked = useLinked(library.report);
   useEffect(() => {
     const counts = new Map<string, number>();
     for (const chat of chats) {
@@ -198,7 +220,7 @@ function LibraryList(
           linked: true,
           name: app.name,
           description: disabled ? "Turned off" : app.description,
-          html: [app.html, app.page].filter(Boolean).join("\n\n"),
+          html: linkedCode({ app }),
           image: iconOf(app),
           updatedAt: addedAt,
         },
@@ -218,6 +240,7 @@ function LibraryList(
       <main id="view">
         {!props.scripts && <ScriptsBanner />}
         <div ref={ref} style={{ display: "contents" }} />
+        {shown && <AppCode ref={code} app={shown} />}
       </main>
     </>
   );

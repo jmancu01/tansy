@@ -58,7 +58,7 @@ async function signIn(service: Service) {
             !URL.canParse(url) ||
             page(url) !== page(service.oauth!.authorize)
           )
-            throw Error("The connector asked for an unexpected page.");
+            throw Error("The sign-in asked for an unexpected page.");
           void browser.tabs.create({ url }).then(({ id }) => (tab = id));
         },
       },

@@ -30,7 +30,7 @@ try {
 export async function buildInstaller(windows = false) {
   const parts = await Promise.all(Object.entries(files).map(async ([path, source]) => {
     const response = await fetch(chrome.runtime.getURL(source));
-    if (!response.ok) throw new Error('This build of Tansy is missing its connector.');
+    if (!response.ok) throw new Error('This build of Tansy is missing its installer.');
     return [path, await response.text()];
   }));
   // A Web Store upload has no development key. Register only the running extension.
@@ -38,12 +38,12 @@ export async function buildInstaller(windows = false) {
   if (!/^[a-p]{32}$/.test(id)) throw new Error('Invalid Chrome extension ID.');
   parts.unshift(['extension-id.txt', id]);
   const script = windows ? windowsInstaller(parts) : `#!/bin/sh
-# Installs the Tansy connector for this copy of the extension.
+# Connects this copy of the Tansy extension to this Mac.
 set -eu
 umask 077
 PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
 if [ "$(uname -s)" != Darwin ]; then
-  echo "The Tansy connector requires macOS." >&2
+  echo "This Tansy setup requires macOS." >&2
   exit 1
 fi
 if ! command -v claude >/dev/null && ! command -v codex >/dev/null; then
@@ -72,7 +72,7 @@ if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0
       exit 1
     fi
     if ! (cd "$dir" && echo "$sha  node.tar.gz" | shasum -a 256 -c -); then
-      echo "Node.js verification failed. Download the latest connector and try again." >&2
+      echo "Node.js verification failed. Copy the setup from Tansy again and retry." >&2
       exit 1
     fi
     tar -xzf "$dir/node.tar.gz" -C "$dir" "$package/bin/node" "$package/LICENSE"
@@ -98,13 +98,13 @@ echo "Done. Go back to the Tansy tab."
   try { await chrome.userScripts.getScripts(); allowed = true; } catch { /* The switch is off. */ }
   if (windows) {
     const command = `$file = "$HOME\\Downloads\\${name}"; if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq "${sha256}") { node.exe $file } else { throw "Check the Tansy download" }`;
-    const prompt = `Set up the Tansy connector on Windows. Find ${name} in my Downloads folder and verify its SHA-256 is ${sha256}. Stop if it is missing or the hash differs. Run the verified file with node.exe (Node.js 22 or newer) as my current user, without elevation. It installs in LocalAppData and registers the Chrome native host for my user. After setup, tell me to return to the Tansy tab${allowed ? '.' : ' and turn on Allow User Scripts in the extension settings.'}`;
+    const prompt = `Set up Tansy on Windows. Find ${name} in my Downloads folder and verify its SHA-256 is ${sha256}. Stop if it is missing or the hash differs. Run the verified file with node.exe (Node.js 22 or newer) as my current user, without elevation. It installs in LocalAppData and registers the Chrome native host for my user. After setup, tell me to return to the Tansy tab${allowed ? '.' : ' and turn on Allow User Scripts in the extension settings.'}`;
     return { name, script, prompt, command, windows };
   }
   const last = allowed ? 'When it finishes, tell me to go back to the Tansy tab in Chrome.'
     : `When it finishes, run: open -a "Google Chrome" "chrome://extensions/?id=${chrome.runtime.id}". That opens the Tansy settings in Chrome. You cannot change them for me, so tell me to turn on Allow User Scripts there and then go back to the Tansy tab.`;
   // No single quotes or apostrophes: setupCommand puts this inside a single-quoted shell argument.
-  const prompt = `Set up the Tansy connector on this Mac for me. I just saved its installer from the Tansy extension as ~/Downloads/${name}. If it is not there, look for a file with that name elsewhere in my home folder. Check that its SHA-256 is ${sha256}. If the file is missing or the hash differs, stop and tell me. Otherwise run it with sh, as my user, without sudo. It registers the connector in ~/Library/Application Support and may download a private copy of Node.js, so ask for permission to run outside your sandbox if you have one. If it fails, fix what it reports and run it again. ${last}`;
+  const prompt = `Set up Tansy on this Mac for me. I just saved its installer from the Tansy extension as ~/Downloads/${name}. If it is not there, look for a file with that name elsewhere in my home folder. Check that its SHA-256 is ${sha256}. If the file is missing or the hash differs, stop and tell me. Otherwise run it with sh, as my user, without sudo. It installs a small helper in ~/Library/Application Support and may download a private copy of Node.js, so ask for permission to run outside your sandbox if you have one. If it fails, fix what it reports and run it again. ${last}`;
   return { name, script, prompt, command: `sh ~/Downloads/${name}` };
 }
 

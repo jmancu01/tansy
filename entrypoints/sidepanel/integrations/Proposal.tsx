@@ -43,15 +43,9 @@ function parse(detail = "") {
   }
 }
 
-// What an agent proposed, where it said so in the chat. Nothing is connected
-// until the user reviews it.
-export function Proposal({
-  detail,
-  review,
-}: {
-  detail?: string;
-  review: (proposal: Integration) => void;
-}) {
+// What an agent proposed, where it said so in the chat. It connects nothing: a
+// service comes from the app the user opened, never from an agent.
+export function Proposal({ detail }: { detail?: string }) {
   const all = useIntegrations();
   const { proposal, actions = 0 } =
     useMemo(() => parse(detail), [detail]) ?? {};
@@ -70,22 +64,14 @@ export function Proposal({
         <small>
           {new URL(proposal.origin).host}
           {proposal.session && " · your browser sign-in"}
-          {proposal.oauth && " · sign in to connect"}
           {count > 0 &&
-            ` · ${count} ${connected ? "new " : ""}${count === 1 ? "action" : "actions"}`}
+            ` · ${count} ${connected ? "new " : ""}${count === 1 ? "action" : "actions"}${connected ? " not added" : ""}`}
         </small>
+        {!connected && (
+          <small>To connect it, open its app from the original link.</small>
+        )}
       </div>
-      {connected && !added ? (
-        <small>Connected</small>
-      ) : (
-        <button
-          type="button"
-          className="btn small press"
-          onClick={() => review(proposal)}
-        >
-          {connected ? "Review actions" : "Review and connect"}
-        </button>
-      )}
+      {connected && <small>Connected</small>}
     </div>
   );
 }

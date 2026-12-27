@@ -1,7 +1,6 @@
-import { CornerDownLeft, Plug } from "lucide-react";
+import { Check, CornerDownLeft, Play, Plug } from "lucide-react";
 import { connectCommand, commandName } from "./integrations/command";
 import { Proposal } from "./integrations/Proposal";
-import type { Integration } from "../../shared/integrations/types";
 import { ContextPicker, References, SiteLinks } from "./Context";
 import type { Reference } from "../../shared/chat/references";
 import type { Connection } from "../../shared/chat/client";
@@ -14,16 +13,19 @@ import {
   type ReactNode,
 } from "react";
 import { RepairNotice } from "./AppHealth";
+import { Blank, Note } from "./Blank";
 import { AppUndo } from "./AppUndo";
+import { flushSync } from "react-dom";
 import Markdown from "react-markdown";
-import { Queue, type Queued } from "./Queue";
-import { Recents } from "./Recents";
+import { keys, Queue, type Queued } from "./Queue";
+import { when } from "./history";
 import { claudeMark, gptMark, I } from "../../extension/kit.js";
 import {
   ModelMenu,
   Connectors,
   label,
   type Settings,
+  type Solve,
   type Sources,
   apiMark,
 } from "./settings";
@@ -90,7 +92,7 @@ function Running({
   );
 }
 
-function AppPower({ app }: { app: CatalogApp }) {
+export function AppPower({ app, main }: { app: CatalogApp; main?: boolean }) {
   const { running, run, stop } = useLibrary();
   const key = appKey(app);
   const on = !!running[key];
@@ -100,6 +102,7 @@ function AppPower({ app }: { app: CatalogApp }) {
       type="button"
       data-ui="button"
       data-size="small"
+      data-variant={main && !on ? "primary" : undefined}
       aria-label={label + " " + app.name}
       onClick={() => void (on ? stop(key) : run(key))}
     >
@@ -258,12 +261,10 @@ function Parts({
   parts,
   live,
   account,
-  review,
 }: {
   parts: Part[];
   live: boolean;
   account: string;
-  review: (proposal: Integration) => void;
 }) {
   const groups: (string | ToolPart[] | ToolPart)[] = [];
   for (const part of parts) {
@@ -284,7 +285,7 @@ function Parts({
         account={account}
       />
     ) : typeof group === "object" ? (
-      <Proposal key={i} detail={group.detail} review={review} />
+      <Proposal key={i} detail={group.detail} />
     ) : (
       <div key={i} className="say" data-ui="response">
         <Reply text={group} />
@@ -351,7 +352,7 @@ function Code({ children }: { children?: ReactNode }) {
 }
 
 // Elements chosen with the picker, as chips in the composer and in sent messages.
-function Picks({
+export function Picks({
   picks,
   windowId,
   remove,
@@ -409,6 +410,12 @@ function Picks({
   );
 }
 
+// How much of a scrolling element is left under what it shows.
+const below = (el: HTMLElement) =>
+  el.scrollHeight - el.scrollTop - el.clientHeight;
+
+const fixPrompt = (error: string) => "Fix this app error: " + error;
+
 export function targetHost(url?: string) {
   return url && URL.canParse(url) ? new URL(url).host : "";
 }
@@ -424,6 +431,9 @@ export type ComposerDraft = {
   images: Image[];
   attachment: boolean;
   connectors: string[];
+  // The queued message this text edits, as it was, and its picks.
+  edit?: Queued;
+  picks?: Picked[];
 };
 
 export function ChatView({
@@ -436,14 +446,12 @@ export function ChatView({
   storageError,
   send,
   stop,
-  reconnect,
+  solve: solution,
   setProvider,
   openApps,
   details,
   setDetails,
   appPanel,
-  removeChat,
-  clearChats,
   openChat,
   newChat,
   talking,
@@ -453,10 +461,16 @@ export function ChatView({
   state: State;
   queue: {
     items: Queued[];
-    remove: (id: string) => Promise<boolean>;
+    // Both answer with how to undo them.
+    remove: (id: string) => Promise<(() => unknown) | undefined>;
     move: (id: string, to: number) => void;
-    clear: () => void;
+    clear: () => Promise<(() => unknown) | undefined>;
     sendNow: (id: string) => void;
+    // The message in a composer, which waits there until its edit ends.
+    held?: string;
+    paused: boolean;
+    hold: (id?: string) => Promise<boolean>;
+    update: (item: Queued) => Promise<boolean>;
   };
   app?: CatalogApp;
   scripts: boolean;
@@ -470,7 +484,8 @@ export function ChatView({
     references?: Reference[],
   ) => Promise<boolean>;
   stop: () => void;
-  reconnect: () => void;
+  // How to get the account in use working again, while it is offline.
+  solve?: Solve;
   setProvider: (choice: Selection) => void;
   options: {
     settings: Settings;
@@ -489,14 +504,12 @@ export function ChatView({
     waiting: string[];
     answer: (call: Approval, answer: "chat" | "once" | "deny") => void;
     settingsView: () => void;
-    connect: (start: string | Integration) => void;
+    connect: (start: string) => void;
   };
   openApps: () => void;
   details: boolean;
   setDetails: (open: boolean) => void;
   appPanel?: ReactNode;
-  removeChat: (id: string) => void;
-  clearChats: () => void;
   openChat: (id: string) => void;
   newChat: () => void;
   // Whether the conversation is unfolded under the open app.
@@ -504,10 +517,11 @@ export function ChatView({
   setTalking: (open: boolean) => void;
 }) {
   const { provider, error, running } = state;
-  const { run, viewer } = useLibrary();
+  const { run, viewer, tell } = useLibrary();
   const docked = !!viewer;
   const status =
     options.chatConnection === "ready" ? state.status : "connecting";
+  const solve = status === "offline" ? solution : undefined;
   const chat = state.chats.find((c) => c.id === state.active);
   const busy = !!chat && running.has(chat.id);
   const target = chat && running.get(chat.id);
@@ -515,7 +529,11 @@ export function ChatView({
   const queueing = busy || queue.items.length > 0;
   const restricted = state.access === "restricted";
   const optionalPage = restricted || state.api === "cloud";
-  const saved = options.drafts.get(options.composerKey);
+  // An edit has its own draft, so what was being written waits untouched.
+  const editKey = "edit:" + state.active;
+  const [editing, setEditing] = useState(options.drafts.get(editKey)?.edit);
+  const [saving, setSaving] = useState(false);
+  const saved = options.drafts.get(editing ? editKey : options.composerKey);
   const [draft, setDraft] = useState(saved?.text ?? options.prefill);
   const [choosing, setChoosing] = useState(false);
   const [references, setReferences] = useState<Reference[]>(
@@ -567,19 +585,23 @@ export function ChatView({
   const follow = useRef(true);
   const [away, setAway] = useState(false);
   const [images, setImages] = useState<Image[]>(saved?.images ?? []);
+  const [picks, setPicks] = useState<Picked[]>((editing && saved?.picks) || []);
   useLayoutEffect(() => {
-    options.drafts.set(options.composerKey, {
+    options.drafts.set(editing ? editKey : options.composerKey, {
       text: draft,
       images,
       references,
       attachment: options.attachment,
       connectors: options.connectors,
+      ...(editing && { edit: editing, picks }),
     });
   }, [
     options.composerKey,
     draft,
     images,
     references,
+    editing,
+    picks,
     options.attachment,
     options.connectors,
     options.drafts,
@@ -642,24 +664,29 @@ export function ChatView({
   }, [chat, options.writing, approval, talking]);
   useEffect(() => {
     const el = log.current;
-    if (!el || !el.firstElementChild) return;
+    if (!el) return;
     const observer = new ResizeObserver(() => {
       if (follow.current) el.scrollTop = el.scrollHeight;
+      // The end can come on screen, or leave it, without a scroll event.
+      else setAway(below(el) >= 60);
     });
     observer.observe(el);
-    observer.observe(el.firstElementChild);
+    for (const part of el.children) observer.observe(part);
     return () => observer.disconnect();
-  }, [state.active, talking, docked]);
+  }, [state.active, talking, docked, queue.items.length > 0]);
   useEffect(() => {
     follow.current = true;
+    // Removing the chat on screen leaves the menu open, with its focus.
+    if (document.querySelector("#recents:popover-open")) return;
     if (!busy || document.activeElement === document.body)
       input.current?.focus();
   }, [busy, state.active]);
-  const [picks, setPicks] = useState<Picked[]>([]);
   const [picking, setPicking] = useState<PickSession | null>(null);
   const [pickError, setPickError] = useState("");
   useEffect(() => {
-    setPicks([]);
+    aside.current = [];
+    // An edited message keeps its own page.
+    if (!editing) setPicks([]);
     setPickError("");
   }, [page?.tabId, page?.url]);
   async function togglePick() {
@@ -718,6 +745,7 @@ export function ChatView({
   const [dismissed, dismiss] = useState("");
   const connect =
     picking ||
+    editing ||
     images.length ||
     picks.length ||
     references.length ||
@@ -726,14 +754,22 @@ export function ChatView({
       : connectCommand(draft);
   const suggestConnect = connect === "";
   const setup = connect !== undefined && (restricted || !connect);
-  const canSubmit = !picking && written && (setup || status === "ready");
+  const canSubmit =
+    !picking &&
+    written &&
+    (editing
+      ? !saving && options.chatConnection === "ready"
+      : setup || status === "ready");
   const submitLabel = setup
     ? "Connect an API"
-    : queueing
-      ? "Queue message"
-      : "Send message";
+    : editing
+      ? "Update queued message"
+      : queueing
+        ? "Queue message"
+        : "Send message";
   async function submit(now = false) {
     if (!canSubmit) return;
+    if (editing) return void finishEdit(editing);
     if (setup) {
       if (!restricted) return setDraft(commandName + " ");
       setDraft("");
@@ -761,22 +797,107 @@ export function ChatView({
       setPicks([]);
     }
   }
+  // Already waiting in the queue, or what the agent is answering now.
+  function asked(text: string) {
+    const last = chat?.messages.findLast((m) => m.role === "user");
+    return (
+      queue.items.some((item) => item.text === text) ||
+      (busy && last?.role === "user" && last.text === text)
+    );
+  }
+  function fits(added: Image[] = []) {
+    const fit = images.length + added.length <= maxImages;
+    setFileError(fit ? "" : "Remove some images before editing this message.");
+    return fit;
+  }
+  // Goes above what is being written, which is never lost.
+  function compose(m: Pick<Queued, "text" | "references"> & { images?: Image[] }) {
+    setDraft((d) => [m.text, d].filter(Boolean).join("\n"));
+    setImages((list) => [...(m.images ?? []), ...list]);
+    setReferences((list) => [...(m.references ?? []), ...list]);
+    input.current?.focus();
+  }
+  // The picks of the draft that waits. The rest of it is in `options.drafts`.
+  const aside = useRef<Picked[]>([]);
+  function write(d?: Partial<ComposerDraft>) {
+    setDraft(d?.text ?? "");
+    setImages(d?.images ?? []);
+    setReferences(d?.references ?? []);
+    setPicks(d?.picks ?? []);
+    setFileError("");
+    input.current?.focus();
+  }
   async function edit(item: Queued) {
-    if (images.length + item.images.length > maxImages) {
-      setFileError("Remove some images before editing this message.");
+    // The message can already be running by the time this reaches the worker.
+    if (editing || !(await queue.hold(item.id))) return;
+    const { text, images, references = [], picks: chosen } = item;
+    const opened = { text, images, references, picks: chosen, edit: item };
+    // The panel may show another chat by now. The edit waits in this one.
+    options.drafts.set(editKey, {
+      ...opened,
+      attachment: options.attachment,
+      connectors: options.connectors,
+    });
+    aside.current = picks;
+    setTalking(true);
+    setEditing(item);
+    write(opened);
+  }
+  function closeEdit() {
+    options.drafts.delete(editKey);
+    setEditing(undefined);
+    const draft = options.drafts.get(options.composerKey);
+    write(draft && { ...draft, picks: aside.current });
+  }
+  async function finishEdit(item: Queued) {
+    setSaving(true);
+    const updated = await queue.update({
+      ...item,
+      text: draft.trim(),
+      images,
+      picks,
+      references: references.length ? references : undefined,
+    });
+    if (updated) closeEdit();
+    setSaving(false);
+  }
+  const queued = queue.items.some((item) => item.id === editing?.id);
+  useEffect(() => {
+    if (!editing || saving || options.chatConnection !== "ready") return;
+    // A new connection to the worker, which forgets what this panel holds.
+    if (queued) {
+      if (queue.held !== editing.id) void queue.hold(editing.id);
       return;
     }
-    // A row can already be running by the time the edit reaches the worker.
-    if (!(await queue.remove(item.id))) return;
-    setDraft((d) => [item.text, d].filter(Boolean).join("\n"));
-    setImages((list) => [...item.images, ...list]);
-    setReferences((list) => [...(item.references ?? []), ...list]);
-    setPicks(
-      item.target?.tabId === page?.tabId && item.target?.url === page?.url
-        ? item.picks
-        : [],
-    );
-    input.current?.focus();
+    // Removed or sent from another window. What was changed is not lost.
+    const changed =
+      draft !== editing.text ||
+      images.length !== editing.images.length ||
+      references.length !== (editing.references?.length ?? 0);
+    closeEdit();
+    if (!changed) return;
+    compose({ text: draft, images, references });
+    tell("That message left the queue. Your edit is in the composer");
+  }, [editing, saving, queued, queue.held, options.chatConnection]);
+  const locked = editing && "Finish editing the queued message first";
+  // Elements belong to the page the message goes to.
+  const elsewhere =
+    editing &&
+    (editing.target?.tabId !== page?.tabId ||
+      editing.target?.url !== page?.url);
+  // After Stop, the button that takes its place ignores the clicks that were
+  // still meant for it.
+  const stopped = useRef(0);
+  useLayoutEffect(() => {
+    if (!busy && stopped.current === Infinity)
+      stopped.current = performance.now() + 500;
+  }, [busy]);
+  // Shows more or less of the queue below what is on screen, which stays put.
+  function unfold(change: () => void) {
+    follow.current = false;
+    flushSync(change);
+    // Following the end again would move the messages, even by a little.
+    if (log.current) follow.current = below(log.current) < 1;
   }
   const skin = "tansy";
   const filled = !!chat?.messages.length;
@@ -785,14 +906,27 @@ export function ChatView({
     !options.settings.provider &&
     !app &&
     !state.chats.length;
+  // With nothing written yet, what the chat needs first takes its place.
+  const started = written || !!picks.length || !!references.length;
+  const [composing, setComposing] = useState(started);
+  // Clearing the text while offline leaves the composer under the cursor.
+  if (started !== composing && (started || status !== "offline"))
+    setComposing(started);
+  const blocked =
+    !filled && !app && !docked && !composing && !queue.items.length
+      ? solve
+      : undefined;
   const alerts = (
     <>
-      {/* The open app panel carries its own repair notice. */}
-      {!(details && app) && (
-        <RepairNotice fix={(text) => void send(text, [])} />
+      {/* The app's settings say what is wrong by themselves. */}
+      {!(details && app && !docked) && (
+        <RepairNotice
+          fix={(text) => void send(text, [])}
+          openSettings={() => setDetails(true)}
+        />
       )}
       {options.chatConnection === "unavailable" && (
-        <div className="err" role="alert">
+        <Note tone="warn">
           <p>
             Chat can’t connect. Reload Tansy, then reopen the panel. Reloading
             stops active chats and clears unsent drafts.
@@ -803,32 +937,40 @@ export function ChatView({
           >
             Reload Tansy
           </button>
-        </div>
+        </Note>
       )}
       {storageError && (
-        <div className="err" role="alert">
+        <Note>
           <p>Chrome could not save this conversation.</p>
-        </div>
+        </Note>
       )}
-      {error && (
-        <div className="err" role="alert">
-          <p>{error}</p>
-          {status === "offline" && (
-            <button className="btn small press" onClick={reconnect}>
-              Reconnect
+      {error && !blocked && (
+        <Note tone={!solve ? "danger" : solve.waiting ? "waiting" : "warn"}>
+          <p>
+            {!solve
+              ? error
+              : solve.title + (solve.waiting ? " in your browser." : ".")}
+          </p>
+          {solve && (
+            <button
+              data-solve=""
+              className={`btn small press${solve.waiting ? " quiet" : ""}`}
+              onClick={solve.run}
+            >
+              {solve.label}
             </button>
           )}
-        </div>
+        </Note>
       )}
       {pickError && (
-        <div className="err" role="alert">
+        <Note>
           <p>{pickError}</p>
-        </div>
+        </Note>
       )}
       {fileError && (
-        <div className="err" role="alert">
+        <Note>
           <p>{fileError}</p>
-        </div>
+        </Note>
       )}
     </>
   );
@@ -842,9 +984,9 @@ export function ChatView({
         void submit();
       }}
     >
-      {!restricted && page && target && target.tabId !== page.tabId && (
+      {!editing && !restricted && page && target && target.tabId !== page.tabId && (
         <p className="next-tab" title={page.url}>
-          Next message goes to {page.host}
+          This message goes to {page.host}
         </p>
       )}
       <References
@@ -892,19 +1034,21 @@ export function ChatView({
         aria-describedby={suggestConnect ? "connect-help" : undefined}
         aria-label="Message"
         placeholder={
-          queueing
-            ? "Queue a follow-up…"
-            : picks.length
-              ? picks.length > 1 || picks[0]?.all
-                ? "What should happen to these?"
-                : "What should change here?"
-              : docked
-                ? "Ask or change anything…"
-                : app
-                  ? "What should change in this app?"
-                  : filled
-                    ? "Reply…"
-                    : "Ask about this page or build an app…"
+          editing
+            ? "Edit the queued message…"
+            : queueing
+              ? "Queue a follow-up…"
+              : picks.length
+                ? picks.length > 1 || picks[0]?.all
+                  ? "What should happen to these?"
+                  : "What should change here?"
+                : docked
+                  ? "Ask or change anything…"
+                  : app
+                    ? "What should change in this app?"
+                    : filled
+                      ? "Reply…"
+                      : "Ask about this page or build an app…"
         }
         value={draft}
         onChange={(e) => {
@@ -940,11 +1084,16 @@ export function ChatView({
             e.preventDefault();
             void submit(e.metaKey || e.ctrlKey);
           }
-          // Up in an empty box takes back the last queued message.
+          // Up in an empty box, or with Alt in any, edits the last queued message.
           const last = queue.items.at(-1);
-          if (e.key === "ArrowUp" && !draft && !images.length && last) {
+          if (
+            e.key === "ArrowUp" &&
+            (e.altKey || (!draft && !images.length)) &&
+            last &&
+            !editing
+          ) {
             e.preventDefault();
-            edit(last);
+            void edit(last);
           }
         }}
       />
@@ -990,7 +1139,7 @@ export function ChatView({
               <em>{options.connectors.length}</em>
             )}
           </button>
-          {optionalPage && (docked || (scripts && page)) && (
+          {!editing && optionalPage && (docked || (scripts && page)) && (
             <button
               type="button"
               className="ctx"
@@ -1036,6 +1185,13 @@ export function ChatView({
             popoverTarget="models"
             aria-label="AI provider"
             disabled={queueing}
+            title={
+              busy
+                ? "Wait for the reply to change the model"
+                : queueing
+                  ? "Send or clear the queue to change the model"
+                  : undefined
+            }
             style={unnamed ? { visibility: "hidden" } : undefined}
           >
             <i
@@ -1053,21 +1209,29 @@ export function ChatView({
             <Icon html={I.down} />
           </button>
         </span>
-        <span id="go">
-          {busy && written && (
+        <span
+          id="go"
+          onClickCapture={(e) => {
+            if (busy || !e.detail || !(performance.now() < stopped.current))
+              return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
+          {busy && (written || editing) && (
             <button
               type="submit"
               className="go press add-queue"
               data-part="send"
               title={
-                setup
+                setup || editing
                   ? submitLabel
                   : "Add to queue (Enter). ⌘ Enter sends it now"
               }
-              aria-label={setup ? submitLabel : "Add to queue"}
+              aria-label={setup || editing ? submitLabel : "Add to queue"}
               disabled={!canSubmit}
             >
-              <Icon html={I.up} />
+              {editing ? <Check size={18} /> : <Icon html={I.up} />}
             </button>
           )}
           {busy ? (
@@ -1077,9 +1241,23 @@ export function ChatView({
               data-part="send"
               title="Stop response"
               aria-label="Stop response"
-              onClick={stop}
+              onClick={(e) => {
+                stopped.current = e.detail ? Infinity : 0;
+                stop();
+              }}
             >
               <Icon html={I.stop} />
+            </button>
+          ) : queue.paused && !written && !editing && !picking ? (
+            <button
+              type="button"
+              className="go press resume"
+              data-part="send"
+              title={`Resume the queue (${keys.sendNext})`}
+              onClick={() => queue.sendNow(queue.items[0]!.id)}
+            >
+              <Play size={14} />
+              Resume
             </button>
           ) : (
             <button
@@ -1090,7 +1268,7 @@ export function ChatView({
               aria-label={submitLabel}
               disabled={!canSubmit}
             >
-              <Icon html={I.up} />
+              {editing ? <Check size={18} /> : <Icon html={I.up} />}
             </button>
           )}
         </span>
@@ -1104,8 +1282,10 @@ export function ChatView({
     return c ? [{ id, title: c.title, url: target?.url }] : [];
   });
   // The chat on screen needs no pill when it is the only one working.
+  // The app's settings are about the app, so its name keeps that place there.
   const switching =
-    atWork.length > 1 || atWork.some((c) => c.id !== state.active);
+    !(app && details) &&
+    (atWork.length > 1 || atWork.some((c) => c.id !== state.active));
   const title = options.waiting.length ? "Awaiting approval" : chat?.title;
   const appState =
     app &&
@@ -1119,7 +1299,11 @@ export function ChatView({
       type="button"
       className="scope"
       aria-label={details ? "Back to chat" : app.name + " settings"}
-      title={[title, app.name, appState].filter(Boolean).join(" · ")}
+      title={
+        details
+          ? app.name
+          : [title, app.name, appState].filter(Boolean).join(" · ")
+      }
       onClick={() => setDetails(!details)}
       onKeyDown={escape}
     >
@@ -1128,8 +1312,10 @@ export function ChatView({
         <Icon html={I.tool} />
       ) : (
         <span>
-          <b>{title || app.name}</b>
-          <small>{title ? `${app.name} · ${appState}` : appState}</small>
+          <b>{(!details && title) || app.name}</b>
+          {!details && (
+            <small>{title ? `${app.name} · ${appState}` : appState}</small>
+          )}
         </span>
       )}
       {!details && !switching && <Icon html={I.gear} />}
@@ -1163,7 +1349,7 @@ export function ChatView({
           }
         >
           {switching && appButton}
-          {app?.surface === "panel" && (
+          {app?.surface === "panel" && !details && (
             <button
               type="button"
               data-ui="button"
@@ -1173,16 +1359,10 @@ export function ChatView({
               Open app
             </button>
           )}
-          {/* Shown on hover or focus, and always while the app is paused. */}
           {app && (
-            <span
-              className="app-actions"
-              data-show={
-                details || (app.kind === "site" && !app.enabled) || undefined
-              }
-            >
+            <span className="app-actions">
               <AppUndo app={app} busy={busy} />
-              {app.surface !== "panel" && <AppPower app={app} />}
+              {app.surface !== "panel" && !details && <AppPower app={app} />}
             </span>
           )}
           {(filled || app) && (
@@ -1198,15 +1378,6 @@ export function ChatView({
           )}
         </Head>
       )}
-      <Recents
-        state={state}
-        waiting={options.waiting}
-        open={openChat}
-        remove={removeChat}
-        clear={clearChats}
-        openApps={openApps}
-        openSettings={options.settingsView}
-      />
       {app && details && !docked && (
         <div className="app-bar" onKeyDown={escape}>
           {appPanel}
@@ -1217,6 +1388,17 @@ export function ChatView({
         data-docked={docked || undefined}
         hidden={!!app && details && !docked}
         onKeyDown={(e) => {
+          const next = queue.items[0];
+          if (
+            next &&
+            e.key === "Enter" &&
+            e.shiftKey &&
+            (e.metaKey || e.ctrlKey)
+          ) {
+            e.preventDefault();
+            if (!e.repeat && next.id !== queue.held) queue.sendNow(next.id);
+            return;
+          }
           if (docked && e.key === "Escape" && !e.defaultPrevented)
             setTalking(false);
         }}
@@ -1233,8 +1415,17 @@ export function ChatView({
                     onClick={() => setTalking(!talking)}
                   >
                     <Icon html={I.down} />
+                    {/* The queue folds with the conversation, so it is counted here. */}
                     <span className={busy && !talking ? "shine" : undefined}>
-                      {busy && !talking ? "Working…" : chat.title}
+                      {talking || !(busy || queue.items.length)
+                        ? chat.title
+                        : [
+                            busy ? "Working…" : queue.paused && "Paused",
+                            queue.items.length > 0 &&
+                              `${queue.items.length} queued`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                     </span>
                   </button>
                   <button
@@ -1254,9 +1445,7 @@ export function ChatView({
                   data-ui="thread"
                   ref={log}
                   onScroll={(e) => {
-                    const m = e.currentTarget;
-                    follow.current =
-                      m.scrollHeight - m.scrollTop - m.clientHeight < 60;
+                    follow.current = below(e.currentTarget) < 60;
                     setAway(!follow.current);
                   }}
                 >
@@ -1289,14 +1478,11 @@ export function ChatView({
                                 type="button"
                                 className="ib"
                                 aria-label="Edit and send again"
-                                title="Edit and send again"
-                                disabled={busy}
-                                onClick={() => {
-                                  setDraft(m.text);
-                                  setImages(m.images ?? []);
-                                  setReferences(m.references ?? []);
-                                  input.current?.focus();
-                                }}
+                                title={locked ?? "Edit and send again"}
+                                aria-disabled={!!editing || undefined}
+                                onClick={() =>
+                                  !editing && fits(m.images) && compose(m)
+                                }
                               >
                                 <Icon html={I.edit} />
                               </button>
@@ -1313,7 +1499,6 @@ export function ChatView({
                             parts={m.parts}
                             live={live}
                             account={chat.account ?? chat.provider}
-                            review={options.connect}
                           />
                           {live && options.writing && (
                             <Writing text={options.writing} skin={skin} />
@@ -1383,34 +1568,33 @@ export function ChatView({
                               )}
                             </p>
                           ) : m.failed ? (
-                            <div className="err" role="alert">
+                            // Offline, the alert below has the button that helps.
+                            <Note>
                               <p>{m.failed}</p>
-                              {m.fix ? (
-                                <button
-                                  className="btn small"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void send(
-                                      "Fix this app error: " + m.fix,
-                                      [],
-                                    )
-                                  }
-                                >
-                                  Fix it
-                                </button>
+                              {status === "offline" ? null : m.fix ? (
+                                !asked(fixPrompt(m.fix)) && (
+                                  <button
+                                    type="button"
+                                    className="btn small"
+                                    onClick={() =>
+                                      void send(fixPrompt(m.fix!), [])
+                                    }
+                                  >
+                                    Fix it
+                                  </button>
+                                )
                               ) : (
                                 i === chat.messages.length - 1 && (
                                   <button
                                     type="button"
                                     className="btn small"
-                                    disabled={busy}
                                     onClick={() => retry()}
                                   >
                                     Try again
                                   </button>
                                 )
                               )}
-                            </div>
+                            </Note>
                           ) : m.stopped ? (
                             <p className="step">You stopped this reply</p>
                           ) : !m.parts.length ? (
@@ -1419,13 +1603,12 @@ export function ChatView({
                             said && (
                               <div className="acts">
                                 <CopyButton label="Copy" text={() => said} />
-                                {i === chat.messages.length - 1 && (
+                                {status !== "offline" && i === chat.messages.length - 1 && (
                                   <button
                                     type="button"
                                     className="ib"
                                     title="Try again"
                                     aria-label="Try again"
-                                    disabled={busy}
                                     onClick={retry}
                                   >
                                     <Icon html={I.retry} />
@@ -1438,6 +1621,38 @@ export function ChatView({
                       );
                     })}
                   </div>
+                  <Queue
+                    items={queue.items}
+                    busy={busy}
+                    paused={queue.paused}
+                    host={page?.host}
+                    windowId={windowId}
+                    held={queue.held}
+                    editing={editing?.id}
+                    locked={locked}
+                    unfold={unfold}
+                    remove={(id) =>
+                      void queue.remove(id).then(
+                        (undo) =>
+                          undo &&
+                          tell("Message removed", undo, {
+                            many: "messages removed",
+                          }),
+                      )
+                    }
+                    edit={(item) => void edit(item)}
+                    cancel={() => {
+                      closeEdit();
+                      void queue.hold();
+                    }}
+                    sendNow={queue.sendNow}
+                    move={queue.move}
+                    clear={() =>
+                      void queue
+                        .clear()
+                        .then((undo) => undo && tell("Queue cleared", undo))
+                    }
+                  />
                 </div>
               )}
               <div className="foot">
@@ -1457,36 +1672,32 @@ export function ChatView({
                   </button>
                 )}
                 {alerts}
-                <Queue
-                  items={queue.items}
-                  busy={busy}
-                  remove={queue.remove}
-                  edit={edit}
-                  sendNow={queue.sendNow}
-                  move={queue.move}
-                  clear={queue.clear}
-                />
                 {composer}
               </div>
             </>
           ) : needsSetup ? (
             <div className="empty">
-              <h1 className="greet">Get started with Tansy</h1>
-              <button className="btn press" onClick={openApps}>
-                Browse apps and templates
-              </button>
-              <button
-                className="link"
-                onClick={() =>
-                  void browser.tabs.create({ url: "welcome.html" })
-                }
+              <Blank
+                tiles={["color", "eye-off"]}
+                title="Get started with Tansy"
               >
-                Choose a model
-              </button>
+                <p>Add a ready-made app, or choose a model to build your own.</p>
+                <button className="btn press" onClick={openApps}>
+                  Browse apps and templates
+                </button>
+                <button
+                  className="link"
+                  onClick={() =>
+                    void browser.tabs.create({ url: "welcome.html" })
+                  }
+                >
+                  Choose a model
+                </button>
+              </Blank>
             </div>
           ) : (
             <div className="empty">
-              {app?.surface !== "panel" && (
+              {!blocked && app?.surface !== "panel" && (
                 <h1 className="greet">
                   <span>
                     {app ? "Edit " + app.name : "What are we shipping?"}
@@ -1494,7 +1705,35 @@ export function ChatView({
                 </h1>
               )}
               {alerts}
-              {composer}
+              {blocked ? (
+                <Blank
+                  tiles={[
+                    provider === "claude" ? claudeMark(20) : gptMark(20),
+                    "link",
+                  ]}
+                  title={blocked.title}
+                  role="alert"
+                >
+                  {blocked.waiting ? (
+                    <p data-ui="status" data-live="">
+                      {blocked.hint}
+                    </p>
+                  ) : (
+                    <p>{blocked.hint}</p>
+                  )}
+                  <button
+                    className={`btn press${blocked.waiting ? " quiet" : ""}`}
+                    onClick={blocked.run}
+                  >
+                    {blocked.label}
+                  </button>
+                  <button className="link" onClick={options.settingsView}>
+                    Use another model
+                  </button>
+                </Blank>
+              ) : (
+                composer
+              )}
               {page && !app && (
                 <SiteLinks
                   page={page}
@@ -1548,11 +1787,13 @@ export function ChatView({
                 <button
                   type="button"
                   title={
-                    scripts
-                      ? "Select an element on the page"
-                      : "Turn on Allow User Scripts to select elements"
+                    elsewhere
+                      ? "Open the page of the queued message to select elements"
+                      : scripts
+                        ? "Select an element on the page"
+                        : "Turn on Allow User Scripts to select elements"
                   }
-                  disabled={!scripts}
+                  disabled={!scripts || elsewhere}
                   onClick={() => {
                     close("more");
                     if (optionalPage) options.setAttachment(true);
@@ -1566,7 +1807,7 @@ export function ChatView({
                 </button>
               </li>
             </ul>
-            {provider === "claude" && !state.api && menuOpens > 0 && (
+            {provider === "claude" && !state.api && !editing && menuOpens > 0 && (
               <Connectors
                 key={menuOpens}
                 account={state.account ?? "claude"}
@@ -1584,6 +1825,7 @@ export function ChatView({
         value={state}
         choose={setProvider}
         openSettings={options.settingsView}
+        solve={solve}
       />
     </>
   );
@@ -1625,7 +1867,7 @@ export function ChatRow({
         {app ? app.name + " · " : ""}
         {label(chat)}
         {chat.updatedAt
-          ? " · " + new Date(chat.updatedAt).toLocaleDateString()
+          ? " · " + when(chat.updatedAt)
           : ""}
       </small>
     </>

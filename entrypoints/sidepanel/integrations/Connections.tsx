@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { I } from "../../../extension/kit.js";
 import { show } from "../../../shared/linked";
 import { disconnect } from "../../../shared/integrations/store";
@@ -27,6 +27,41 @@ export const integrationError = (error: unknown) =>
 // Its sign-in belongs to an app opened from a link, which is where to change it.
 const openApp = async (share: string) =>
   show((await browser.windows.getCurrent()).id!, share);
+
+// Asks in place, under the row, before something that can't be undone.
+export function Confirm({
+  question,
+  action,
+  busy,
+  cancel,
+  confirm,
+}: {
+  question: string;
+  action: string;
+  busy: boolean;
+  cancel: () => void;
+  confirm: () => void;
+}) {
+  const opener = useRef(document.activeElement as HTMLElement | null);
+  return (
+    <div className="integration-confirm" role="group" aria-label={question}>
+      <span>{question}</span>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          opener.current?.focus();
+          cancel();
+        }}
+      >
+        Cancel
+      </button>
+      <button type="button" disabled={busy} onClick={confirm}>
+        {action}
+      </button>
+    </div>
+  );
+}
 
 export function IntegrationsList({
   open,
@@ -93,20 +128,13 @@ export function IntegrationsList({
                 </button>
               </div>
               {removing === id && (
-                <div className="integration-confirm">
-                  <span>
-                    Disconnect {title(id)}? Apps that use it stop working.
-                  </span>
-                  <button
-                    disabled={busy}
-                    onClick={() => setRemoving(undefined)}
-                  >
-                    Cancel
-                  </button>
-                  <button disabled={busy} onClick={() => void remove(id)}>
-                    Disconnect
-                  </button>
-                </div>
+                <Confirm
+                  question={`Disconnect ${title(id)}? Apps that use it stop working.`}
+                  action="Disconnect"
+                  busy={busy}
+                  cancel={() => setRemoving(undefined)}
+                  confirm={() => void remove(id)}
+                />
               )}
             </div>
           );

@@ -1,16 +1,45 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { text } from "node:stream/consumers";
 import { connectMcp, textOf } from "./mcp-client.mjs";
 
 const args = process.argv.slice(2);
 const titles = { "Tell me your name please": "Title: **Asking for a name**" };
 const write = (e) => console.log(JSON.stringify(e));
+// A test that signs out writes "out" here. Signing in from Tansy writes "in".
+const account = process.env.TANSY_FAKE_ACCOUNT;
+function signedIn() {
+  try {
+    return readFileSync(account, "utf8");
+  } catch {
+    return undefined;
+  }
+}
 if (args[0] === "--version") {
   console.log("Test CLI");
 } else if (args[0] === "auth") {
-  write({ loggedIn: true, email: "never-forward-this@example.com" });
+  if (args[1] === "login") writeFileSync(account, "in");
+  else
+    write({
+      loggedIn: signedIn() !== "out",
+      email: "never-forward-this@example.com",
+    });
+} else if (args.includes("--input-format") && signedIn() === "in") {
+  for await (const line of createInterface({ input: process.stdin })) {
+    const { request, request_id } = JSON.parse(line);
+    if (request?.subtype === "initialize")
+      write({
+        type: "control_response",
+        response: {
+          subtype: "success",
+          request_id,
+          response: { account: { email: "ana@example.com" }, models: [] },
+        },
+      });
+  }
 } else if (args[args.indexOf("--model") + 1] === "haiku") {
   // The title of a chat: no tools, and the message only as text to name.
   assert.equal(args[args.indexOf("--tools") + 1], "");
