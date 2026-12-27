@@ -176,6 +176,18 @@ try {
   await panel.getByText(/Fake failure detail/).waitFor();
   console.log("Chat, resume, stop and error details passed.");
 
+  // A small model names the chat beside its first turn. Without an answer, as
+  // for "Fail", the chat keeps its message.
+  await panel.getByTitle("New chat").click();
+  await send("Tell me your name please");
+  await done();
+  await button("Menu").click();
+  const menu = panel.locator("#past");
+  await menu.getByText("Asking for a name", { exact: true }).waitFor();
+  await menu.getByText("Fail", { exact: true }).waitFor();
+  await panel.keyboard.press("Escape");
+  console.log("A new chat gets a title from a small model.");
+
   const openRecent = async (title) => {
     await button("Menu").click();
     await panel.locator("#past").getByText(title, { exact: true }).click();
@@ -1034,9 +1046,24 @@ try {
   await restarted.getByRole("button", { name: "Menu" }).click();
   const past = restarted.locator("#past");
   await past
-    .getByRole("button", { name: "Hide shorts", exact: true })
+    .getByText("Hide shorts", { exact: true })
     .waitFor();
   const before = await past.locator("li").count();
+  const find = restarted.getByRole("textbox", { name: "Search chats" });
+  assert.ok(await find.evaluate((input) => input === document.activeElement));
+  await find.fill("SHORTS hide");
+  await past.getByText("Hide shorts", { exact: true }).waitFor();
+  assert.ok((await past.locator("li").count()) < before);
+  await find.fill("nothing like this");
+  await past.getByText("No matches").waitFor();
+  await find.fill("");
+  await find.press("ArrowDown");
+  assert.ok(
+    await past
+      .locator("li button")
+      .first()
+      .evaluate((row) => row === document.activeElement),
+  );
   await past.locator("li").last().getByTitle("Remove from history").click();
   await restarted.waitForFunction(
     async (count) =>

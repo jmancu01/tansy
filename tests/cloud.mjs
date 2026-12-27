@@ -34,6 +34,7 @@ const save = {
   },
 };
 const requests = [];
+const titled = [];
 let pendingResponse;
 const server = createServer(async (req, res) => {
   if (req.url !== "/api/agent") {
@@ -47,7 +48,9 @@ const server = createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const body = JSON.parse(Buffer.concat(chunks).toString());
-  requests.push(body);
+  // The title of a chat runs beside its first turn, in no set order.
+  if (body.prompt?.includes("<message>")) titled.push(body);
+  else requests.push(body);
   const run = (model) =>
     agent(
       new Request("http://127.0.0.1/api/agent", {
@@ -269,6 +272,9 @@ try {
   await send("Without the page");
   await panel.getByText("No page attached.", { exact: true }).waitFor();
   assert.ok(!requests.at(-1).messages.at(-1).text.includes("127.0.0.1"));
+  assert.match(titled[0].prompt, /^Site: 127\.0\.0\.1/);
+  assert.ok(!titled.at(-1).prompt.includes("127.0.0.1"));
+  assert.ok(!JSON.stringify(titled).includes("private"));
   assert.equal(requests.length, 7);
   await context.close();
   context = await launch();

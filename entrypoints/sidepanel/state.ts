@@ -54,6 +54,8 @@ export type Chat = Selection & {
   id: string;
   sessionId?: string;
   title: string;
+  // A model wrote the title. Until then it is the start of the first message.
+  named?: true;
   updatedAt: number;
   messages: Message[];
   queue?: Pending[];
@@ -96,6 +98,7 @@ export type Action =
   | { type: "move"; id: string; itemId: string; to: number }
   | { type: "clearQueue"; id: string; itemIds: string[] }
   | { type: "clear" }
+  | { type: "name"; id: string; title: string }
   | ({ type: "provider" } & Selection)
   | { type: "remove"; id: string }
   | { type: "link"; id: string; key: string }
@@ -129,6 +132,15 @@ function validPending(item: Pending | null): item is Pending {
         typeof item.target.url === "string" &&
         typeof item.target.fingerprint === "string"))
   );
+}
+
+// The start of a message, without the marks of a pasted Markdown heading or list.
+function plainTitle(text: string) {
+  return text
+    .replace(/^\s*(?:[#>*-]+\s+)+/, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
 }
 
 // Older versions stored assistant replies as plain text.
@@ -207,9 +219,11 @@ export function normalize(chats: unknown): Chat[] {
               provider: chat.provider === "codex" ? "codex" : "claude",
             }),
         sessionId: chat.api === "cloud" ? undefined : chat.sessionId,
-        title:
+        title: plainTitle(
           chat.title ??
-          (messages[0]?.role === "user" ? messages[0].text : "Chat"),
+            (messages[0]?.role === "user" ? messages[0].text : "Chat"),
+        ),
+        ...(chat.named === true ? { named: true as const } : {}),
         updatedAt: chat.updatedAt ?? 0,
         messages,
         interrupted: chat.interrupted === true,
@@ -460,6 +474,12 @@ export function reducer(
         chats: state.chats.filter((c) => c.id !== action.id),
         active: state.active === action.id ? undefined : state.active,
       };
+    case "name":
+      return edit(state, action.id, (c) => ({
+        ...c,
+        title: action.title,
+        named: true,
+      }));
     case "start": {
       const existing = state.chats.find((c) => c.id === action.id);
       if (
@@ -472,7 +492,7 @@ export function reducer(
         appKeys: state.draftApp ? [state.draftApp] : [],
         ...selection(state),
         access: state.access,
-        title: action.prompt.slice(0, 120) || "Image",
+        title: plainTitle(action.prompt) || "Image",
         updatedAt: Date.now(),
         messages: [],
       };

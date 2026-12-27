@@ -26,11 +26,16 @@ const site = http.createServer((req, res) => {
     let body='';
     req.on('data', chunk=>{body+=chunk});
     req.on('end',async()=>{
-      apiRequest=JSON.parse(body);
-      apiStarted.resolve();
+      const request=JSON.parse(body);
+      // The title of a chat is asked for beside its first turn.
+      const title=/<message>\n([^]*)\n<\/message>/.exec(JSON.stringify(request.messages).replaceAll('\\n','\n'))?.[1];
+      if(!title){
+        apiRequest=request;
+        apiStarted.resolve();
+      }
       await apiReply.promise;
       res.setHeader('content-type','text/event-stream');
-      for(const choice of [{delta:{role:'assistant',content:'From the local API'}},{delta:{},finish_reason:'stop'}])
+      for(const choice of [{delta:{role:'assistant',content:title??'From the local API'}},{delta:{},finish_reason:'stop'}])
         res.write('data: '+JSON.stringify({id:'test',choices:[{index:0,...choice}]})+'\n\n');
       res.end('data: [DONE]\n\n');
     });
@@ -334,9 +339,9 @@ if(!process.env.REAL){
   });
   console.log('API keys');
   const modelDocument = await modelPage(chrome,panel);
-  await modelDocument.ev(`window.__sent = []; window.__fetch = window.fetch; window.fetch = async (url, init) => {
+  await modelDocument.ev(`window.__sent = []; window.__titles = []; window.__fetch = window.fetch; window.fetch = async (url, init) => {
     if (!/api\.(anthropic|openai)\.com|ai-gateway\.vercel\.sh/.test(url)) return __fetch(url, init);
-    __sent.push({ url: String(url), headers: Object.fromEntries(new Headers(init.headers)), body: JSON.parse(init.body) });
+    (init.body.includes('<message>') ? __titles : __sent).push({ url: String(url), headers: Object.fromEntries(new Headers(init.headers)), body: JSON.parse(init.body) });
     const events = list => new Response(list.map(([name, data]) => (name ? 'event: ' + name + String.fromCharCode(10) : '') + 'data: ' + (typeof data === 'string' ? data : JSON.stringify(data)) + String.fromCharCode(10, 10)).join(''), { headers: { 'content-type': 'text/event-stream' } });
     if (url.includes('openai') || url.includes('ai-gateway')) return events([['', { id: '1', choices: [{ index: 0, delta: { role: 'assistant', content: 'From the OpenAI key.' } }] }], ['', { id: '1', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }], ['', '[DONE]']]);
     const stop = window.__stop || 'end_turn';
@@ -358,6 +363,8 @@ if(!process.env.REAL){
     const sent = await modelDocument.ev(`__sent.at(-1)`);
     expect(sent.headers['x-api-key'] === 'test-key' && sent.headers['anthropic-dangerous-direct-browser-access'] === 'true', 'headers: ' + JSON.stringify(sent.headers));
     expect(sent.body.model === 'claude-opus-5-5' && sent.body.fallbacks === 'default' && sent.body.max_tokens === 16000, 'body: ' + JSON.stringify({ ...sent.body, system: 0, messages: 0 }));
+    const [title] = await modelDocument.until(`__titles.length && __titles`);
+    expect(title.body.model === 'claude-haiku-5-5' && !('fallbacks' in title.body), 'title body: ' + JSON.stringify({ ...title.body, system: 0, messages: 0 }));
   });
   await check('a refusal is said, not shown as an empty answer', async () => {
     await modelDocument.ev(`window.__stop = 'refusal'`);
