@@ -101,7 +101,7 @@ export function AppPanel({
               {app.css || app.js ? "Ask for a change to identify its features." : "No active features."}
             </p>
           )}
-          {!app.enabled && <p className="note">Paused. Turn on this app to test edits.</p>}
+          {!app.enabled && <p className="note">Paused. Start the app to test edits or remove features.</p>}
           <RepairSettings app={app} />
         </>
       )}

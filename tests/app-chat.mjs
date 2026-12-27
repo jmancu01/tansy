@@ -155,8 +155,8 @@ try {
   await panel.locator("#toolMenu [data-delete]").click();
   await button("More for Board").waitFor({ state: "detached" });
   await panel.locator("#stage iframe").waitFor({ state: "detached" });
-  const { app, saved } = await everything();
-  assert.deepEqual([app, saved], [undefined, []]);
+  // Its saved data waits on disk: tests/large-data.mjs checks when it goes.
+  assert.equal((await everything()).app, undefined);
   await panel.locator("#toasts").getByRole("button", { name: "Undo" }).click();
   await panel.locator("#stage iframe").waitFor({ state: "attached" });
   assert.deepEqual(await everything(), kept);

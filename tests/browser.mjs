@@ -900,6 +900,14 @@ try {
     await panel.screenshot({
       path: process.env.TANSY_HEADER.replace(".png", "-open.png"),
     });
+  // A paused app says in view how to use what is disabled.
+  await power.click();
+  await panel
+    .getByText("Paused. Start the app to test edits or remove features.")
+    .waitFor();
+  assert(await button("Remove Hide Shorts with AI").isDisabled());
+  await power.click();
+  await shortsHidden(true);
 
   await button("Undo to v1").click();
   await button("Redo to v2").click();
