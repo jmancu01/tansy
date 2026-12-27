@@ -17,6 +17,7 @@ import { RepairNotice } from "./AppHealth";
 import { AppUndo } from "./AppUndo";
 import Markdown from "react-markdown";
 import { Queue, type Queued } from "./Queue";
+import { Recents } from "./Recents";
 import { claudeMark, gptMark, I } from "../../extension/kit.js";
 import {
   ModelMenu,
@@ -408,7 +409,7 @@ function Picks({
   );
 }
 
-function targetHost(url?: string) {
+export function targetHost(url?: string) {
   return url && URL.canParse(url) ? new URL(url).host : "";
 }
 
@@ -424,23 +425,6 @@ export type ComposerDraft = {
   attachment: boolean;
   connectors: string[];
 };
-
-// Today, Yesterday, then everything older. Chats arrive newest first.
-function byDay<T extends { updatedAt: number }>(chats: T[]) {
-  const today = new Date().setHours(0, 0, 0, 0);
-  const yesterday = new Date(today - 1).setHours(0, 0, 0, 0);
-  const days = new Map<string, T[]>();
-  for (const chat of chats) {
-    const day =
-      chat.updatedAt >= today
-        ? "Today"
-        : chat.updatedAt >= yesterday
-          ? "Yesterday"
-          : "Earlier";
-    days.set(day, [...(days.get(day) ?? []), chat]);
-  }
-  return [...days];
-}
 
 export function ChatView({
   queue,
@@ -1214,81 +1198,15 @@ export function ChatView({
           )}
         </Head>
       )}
-      <div id="recents" popover="auto">
-        {/* The one chat history: every chat, newest first, grouped by day. */}
-        <div id="past">
-          {!state.chats.length && <p>No chats</p>}
-          {byDay(state.chats).map(([day, chats]) => (
-            <section key={day}>
-              <h2>{day}</h2>
-              <ul>
-                {chats.map((c) => (
-                  <li key={c.id}>
-                    <button
-                      type="button"
-                      title={c.title}
-                      aria-current={c.id === state.active || undefined}
-                      onClick={() => {
-                        close("recents");
-                        openChat(c.id);
-                      }}
-                    >
-                      <span>{c.title}</span>
-                      {(running.has(c.id) || !!c.queue?.length) && (
-                        <small>
-                          {options.waiting.includes(c.id)
-                            ? "Awaiting approval"
-                            : running.has(c.id)
-                              ? "Running"
-                              : "Paused"}
-                          {c.queue?.length ? ` · ${c.queue.length} queued` : ""}
-                          {running.get(c.id)?.url &&
-                            ` · ${targetHost(running.get(c.id)?.url)}`}
-                        </small>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className="ib"
-                      title="Remove from history"
-                      aria-label={"Remove " + c.title + " from history"}
-                      disabled={running.has(c.id) || !!c.queue?.length}
-                      onClick={() => removeChat(c.id)}
-                    >
-                      <Icon html={I.x} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-          {state.chats.length > 0 && (
-            <button
-              type="button"
-              className="link"
-              disabled={
-                !!running.size || state.chats.some((c) => c.queue?.length)
-              }
-              onClick={() => {
-                close("recents");
-                clearChats();
-              }}
-            >
-              Clear all
-            </button>
-          )}
-        </div>
-        <nav aria-label="Tansy">
-          <button type="button" title="Apps" onClick={openApps}>
-            <Icon html={I.tool} />
-            Apps
-          </button>
-          <button type="button" title="Settings" onClick={options.settingsView}>
-            <Icon html={I.gear} />
-            Settings
-          </button>
-        </nav>
-      </div>
+      <Recents
+        state={state}
+        waiting={options.waiting}
+        open={openChat}
+        remove={removeChat}
+        clear={clearChats}
+        openApps={openApps}
+        openSettings={options.settingsView}
+      />
       {app && details && !docked && (
         <div className="app-bar" onKeyDown={escape}>
           {appPanel}

@@ -15,6 +15,7 @@ import {
 import { claudeMark, gptMark, vercelMark, I } from "../../extension/kit.js";
 import { ModelSelect } from "./ModelSelect";
 import { BackButton, Head, Icon, providerName } from "./Chat";
+import { matchesWords, walkRows } from "./search";
 import type { Selection } from "./state";
 import { cloudEndpoint } from "../../shared/cloud";
 import {
@@ -175,11 +176,6 @@ export function ModelMenu({
   );
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
-  // Every typed word has to appear in the model, its provider or its account.
-  const matches = (...about: (string | undefined)[]) => {
-    const text = about.join(" ").toLowerCase();
-    return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
-  };
   const groups = signedIn
     .map((a) => {
       const active = !value.api && a.id === (value.account ?? value.provider);
@@ -189,33 +185,20 @@ export function ModelMenu({
       return {
         a,
         active,
-        models: all.filter((m) => matches(m.name, providerName[a.agent], a.email)),
+        models: all.filter((m) =>
+          matchesWords(query, m.name, providerName[a.agent], a.email),
+        ),
       };
     })
     .filter((g) => g.models.length);
   const keys = apis.filter((api) =>
-    matches(apiName(api, settings), api === "cloud" ? undefined : settings.apiModel),
+    matchesWords(query, apiName(api, settings), api === "cloud" ? undefined : settings.apiModel),
   );
-  // Arrows walk the models from the search box; Enter takes the first match.
-  const walk = (e: React.KeyboardEvent<HTMLElement>) => {
-    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>("li > button")];
-    const at = rows.indexOf(document.activeElement as HTMLElement);
-    if (e.key === "Enter" && document.activeElement === search.current) {
-      e.preventDefault();
-      rows[0]?.click();
-    } else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      rows[Math.min(at + 1, rows.length - 1)]?.focus();
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      (at > 0 ? rows[at - 1] : search.current)?.focus();
-    }
-  };
   return (
     <div
       id="models"
       popover="auto"
-      onKeyDown={walk}
+      onKeyDown={(e) => walkRows(e, search.current, "li > button")}
       onBeforeToggle={(e) => {
         if (e.newState !== "open") return;
         e.currentTarget.style.minHeight = "";
