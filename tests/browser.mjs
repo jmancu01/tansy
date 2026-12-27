@@ -759,12 +759,15 @@ try {
     "Ask or change anything…",
   );
   await panel.getByTitle("Close viewer").click();
+  // Until the next frame Chrome still sends clicks to the app on screen.
+  await panel.locator("#viewer").waitFor({ state: "hidden" });
   await button("More for Updated clock").click();
   await button("Edit in chat").click();
   await panel.locator(".scope").click();
   const clockSettings = panel.getByRole("group", { name: "Updated clock settings" });
   await button("Open app").click();
   await panel.getByTitle("Close viewer").click();
+  await panel.locator("#viewer").waitFor({ state: "hidden" });
   await button("Undo to v1").click();
   await panel.locator("#stage iframe").waitFor({ state: "attached" });
   await panel.locator(".scope").getByText("Panel clock").waitFor();
