@@ -174,6 +174,19 @@ try {
   await panel.getByTitle("New chat").click();
   await send("Fail");
   await panel.getByText(/Fake failure detail/).waitFor();
+  const turns = panel.locator("#messages .turn");
+  const savedMessages = async () =>
+    (
+      await panel.evaluate(
+        async () => (await chrome.storage.local.get("chats")).chats[0],
+      )
+    ).messages.length;
+  await button("Try again").click();
+  // The retry clears the old error first, so wait for its own.
+  await waitForChats(([chat]) => !chat.interrupted && chat.messages[1].failed);
+  await panel.getByText(/Fake failure detail/).waitFor();
+  assert.equal(await turns.count(), 2);
+  assert.equal(await savedMessages(), 2);
   console.log("Chat, resume, stop and error details passed.");
 
   // A small model names the chat beside its first turn. Without an answer, as
@@ -186,6 +199,10 @@ try {
   await menu.getByText("Asking for a name", { exact: true }).waitFor();
   await menu.getByText("Fail", { exact: true }).waitFor();
   await panel.keyboard.press("Escape");
+  await button("Try again").click();
+  await turns.nth(3).waitFor();
+  await done();
+  assert.equal(await turns.count(), 4);
   console.log("A new chat gets a title from a small model.");
 
   const openRecent = async (title) => {
@@ -199,9 +216,41 @@ try {
   await send("First queued");
   await pending.getByText("First queued").waitFor();
   await send("Discard me");
-  await pending
-    .getByRole("button", { name: "Remove queued message Discard me" })
-    .click();
+  const removeRow = pending.getByRole("button", {
+    name: "Remove queued message Discard me",
+  });
+  const undo = panel.locator("#toasts").getByRole("button", { name: "Undo" });
+  await removeRow.click();
+  await removeRow.waitFor({ state: "detached" });
+  await undo.click();
+  await pending.locator("li").nth(1).getByText("Discard me").waitFor();
+  await removeRow.click();
+  await removeRow.waitFor({ state: "detached" });
+  // Editing a sent message works during a reply and keeps the draft.
+  await message.fill("Still writing");
+  await button("Edit and send again").click();
+  assert.equal(await message.inputValue(), "Wait\nStill writing");
+  await message.fill("");
+  const model = panel.getByRole("button", { name: "AI provider" });
+  assert.ok(await model.isDisabled());
+  assert.match(await model.getAttribute("title"), /Wait for the reply/);
+  // Nothing in a row or a sent message waits for the pointer.
+  await panel.mouse.move(0, 0);
+  for (const name of ["Stop and send this now", "Edit queued message"])
+    assert.equal(
+      await pending
+        .getByRole("button", { name })
+        .first()
+        .evaluate((el) => getComputedStyle(el).opacity),
+      "1",
+    );
+  assert.equal(
+    await panel
+      .locator(".turn.user .acts")
+      .first()
+      .evaluate((el) => getComputedStyle(el).opacity),
+    "1",
+  );
   await send("Second queued");
   await pending.getByText("Second queued").waitFor();
   await pending
@@ -471,8 +520,28 @@ try {
   await send("Remove one");
   await pending.getByText("Remove one").waitFor();
   await send("Remove two");
-  await pending.getByRole("button", { name: "Clear", exact: true }).click();
+  const clear = pending.getByRole("button", { name: "Clear", exact: true });
+  await clear.click();
   await pending.waitFor({ state: "detached" });
+  // The reply stops before Undo: the queue comes back in order and paused.
+  await button("Stop response").click();
+  await done();
+  await undo.click();
+  await button("Resume queue").waitFor();
+  assert.deepEqual(await pending.locator("li > span").allInnerTexts(), [
+    "Remove one",
+    "Remove two",
+  ]);
+  assert.match(await model.getAttribute("title"), /Send or clear the queue/);
+  assert.ok(
+    !(await panel.locator(".turn.user").allInnerTexts()).some((t) =>
+      t.includes("Remove"),
+    ),
+  );
+  await clear.click();
+  await pending.waitFor({ state: "detached" });
+  await send("Wait after reload");
+  await panel.getByText("Still running").nth(1).waitFor();
   await message.fill("Shortcut queued");
   await message.press("Control+Enter");
   await panel.getByText(/^Shortcut queued [a-f0-9-]+$/).waitFor();

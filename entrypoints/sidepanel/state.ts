@@ -97,6 +97,8 @@ export type Action =
   | { type: "discard"; id: string; itemId: string }
   | { type: "move"; id: string; itemId: string; to: number }
   | { type: "clearQueue"; id: string; itemIds: string[] }
+  // Undo of a removal. `ahead` are the messages that were in front of it.
+  | { type: "requeue"; id: string; item: Pending; ahead: string[] }
   | { type: "clear" }
   | { type: "name"; id: string; title: string }
   | ({ type: "provider" } & Selection)
@@ -281,6 +283,18 @@ function finish(
   });
 }
 
+// An attempt that failed before it said or did anything. Trying again takes its
+// place; a reply with any content stays in the chat and in the history.
+function withoutEmptyAttempt(messages: Message[]) {
+  const [prompt, reply] = messages.slice(-2);
+  return prompt?.role === "user" &&
+    reply?.role === "assistant" &&
+    !reply.previewId &&
+    !reply.parts.some((p) => p.kind === "tool" || p.text.trim())
+    ? messages.slice(0, -2)
+    : messages;
+}
+
 export function selection(s: Selection): Selection {
   return {
     provider: s.provider,
@@ -449,6 +463,16 @@ export function reducer(
         ...chat,
         queue: chat.queue?.filter((item) => !action.itemIds.includes(item.id)),
       }));
+    case "requeue":
+      return edit(state, action.id, (chat) => {
+        const queue = [...(chat.queue ?? [])];
+        if (queue.some((item) => item.id === action.item.id)) return chat;
+        // Those already sent are gone, and newer messages stay behind.
+        const at =
+          queue.findLastIndex((item) => action.ahead.includes(item.id)) + 1;
+        queue.splice(at, 0, action.item);
+        return { ...chat, queue };
+      });
     case "discard":
       return edit(state, action.id, (c) => ({
         ...c,
@@ -496,16 +520,19 @@ export function reducer(
         updatedAt: Date.now(),
         messages: [],
       };
+      const kept = action.retry
+        ? withoutEmptyAttempt(chat.messages)
+        : chat.messages;
       const next: Chat = {
         ...chat,
         ...selection(action.queued ? chat : state),
+        // A CLI session that only holds the replaced attempt starts over too.
+        sessionId: kept.length ? chat.sessionId : undefined,
         interrupted: true,
         queue: action.queued ? chat.queue?.slice(1) : chat.queue,
         updatedAt: Date.now(),
         messages: [
-          ...(action.retry && (chat.access === "restricted" || chat.api === "cloud")
-            ? chat.messages.slice(0, -2)
-            : chat.messages),
+          ...kept,
           {
             role: "user",
             text: action.prompt,

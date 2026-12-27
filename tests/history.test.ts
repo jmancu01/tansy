@@ -5,6 +5,8 @@ import {
   normalize,
   reducer,
   type Chat,
+  type Pending,
+  type State,
 } from "../entrypoints/sidepanel/state";
 import { mergeHistory } from "../entrypoints/sidepanel/history";
 
@@ -47,6 +49,91 @@ test("A browser chat keeps its CLI session and app when switching to a builder a
   state = reducer(state, { type: "open", id: "new" });
   assert.equal(state.access, "restricted");
   assert.equal(state.chats[0]?.appKeys[0], "clock");
+});
+
+test("Trying again keeps a reply with content and replaces an empty attempt, in every chat", () => {
+  const kinds = [
+    { access: "full" },
+    { access: "restricted" },
+    { access: "full", api: "cloud" },
+  ] as const;
+  const start = { type: "start", id: "test", prompt: "Prompt" } as const;
+  const failed = { type: "error", message: "offline", chatId: "test" } as const;
+  const prompts = (state: State) =>
+    state.chats[0]!.messages.filter((m) => m.role === "user").length;
+  for (const kind of kinds) {
+    const first = reducer({ ...initial, ...kind }, start);
+    const session = { type: "session", chatId: "test", id: "cli" } as const;
+    const empty = reducer(reducer(first, session), failed);
+    const replaced = reducer(empty, { ...start, retry: true });
+    assert.equal(prompts(replaced), 1);
+    // The CLI session only held the attempt that was replaced.
+    assert.equal(replaced.chats[0]?.sessionId, undefined);
+
+    const said = reducer(
+      reducer(replaced, { type: "delta", chatId: "test", text: "Half" }),
+      failed,
+    );
+    const used = reducer(
+      reducer(replaced, { type: "activity", chatId: "test", name: "save_app" }),
+      failed,
+    );
+    for (const state of [said, used]) {
+      const again = reducer(state, { ...start, retry: true });
+      assert.deepEqual(
+        again.chats[0]!.messages.slice(0, 2),
+        state.chats[0]!.messages,
+      );
+      assert.equal(prompts(again), 2);
+      // A second attempt that fails at once leaves the first one in place.
+      const third = reducer(reducer(again, failed), { ...start, retry: true });
+      assert.equal(prompts(third), 2);
+    }
+  }
+});
+
+test("Undo puts queued messages back in place without starting them", () => {
+  const item = (id: string): Pending => ({
+    id,
+    text: id,
+    picks: [],
+    images: [],
+    connectors: [],
+  });
+  const ids = (state: State) => state.chats[0]!.queue!.map((q) => q.id);
+  const back = (state: State, id: string, ahead: string[]) =>
+    reducer(state, { type: "requeue", id: "test", item: item(id), ahead });
+  const queued = (...list: string[]) =>
+    list.reduce<State>(
+      (state, id) =>
+        reducer(state, { type: "enqueue", id: "test", item: item(id) }),
+      reducer(initial, { type: "start", id: "test", prompt: "Prompt" }),
+    );
+  const without = (state: State, ...itemIds: string[]) =>
+    reducer(state, { type: "clearQueue", id: "test", itemIds });
+
+  const removed = without(queued("a", "b", "c"), "b");
+  assert.deepEqual(ids(back(removed, "b", ["a"])), ["a", "b", "c"]);
+  // "a" was sent meanwhile.
+  const sent = without(removed, "a");
+  assert.deepEqual(ids(back(sent, "b", ["a"])), ["b", "c"]);
+  // A message queued after clearing stays behind the restored ones.
+  let cleared = reducer(without(queued("a", "b"), "a", "b"), {
+    type: "enqueue",
+    id: "test",
+    item: item("new"),
+  });
+  cleared = back(back(cleared, "a", []), "b", ["a"]);
+  assert.deepEqual(ids(cleared), ["a", "b", "new"]);
+  assert.deepEqual(ids(back(cleared, "b", ["a"])), ["a", "b", "new"]);
+  const idle = back(
+    reducer(without(queued("a"), "a"), { type: "done", chatId: "test" }),
+    "a",
+    [],
+  );
+  assert.equal(idle.running.size, 0);
+  assert.equal(idle.chats[0]?.messages.length, 2);
+  assert.deepEqual(ids(idle), ["a"]);
 });
 
 test("Retry replaces just the failed builder turn", () => {

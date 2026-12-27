@@ -253,6 +253,23 @@ try {
     chats.some((chat) => chat.appKeys.some((key) => key.startsWith("site::"))),
   );
 
+  // Trying again keeps the reply in the chat and in what the server receives.
+  await button("New chat").click();
+  await pageChip.click();
+  await send("Without the page");
+  const answers = panel.getByText("No page attached.", { exact: true });
+  await answers.waitFor();
+  await panel.getByTitle("Send message").waitFor();
+  await button("Try again").click();
+  await answers.nth(1).waitFor();
+  await panel.getByTitle("Send message").waitFor();
+  assert.deepEqual(
+    requests.at(-1).messages.map((m) => m.role),
+    ["user", "assistant", "user"],
+  );
+  assert.equal(await panel.locator("#messages .turn").count(), 4);
+  await button("New chat").click();
+
   await send("Ask before running");
   await consent.waitFor();
   await consent.locator(".quiet").click();
@@ -275,7 +292,7 @@ try {
   assert.match(titled[0].prompt, /^Site: 127\.0\.0\.1/);
   assert.ok(!titled.at(-1).prompt.includes("127.0.0.1"));
   assert.ok(!JSON.stringify(titled).includes("private"));
-  assert.equal(requests.length, 7);
+  assert.equal(requests.length, 9);
   await context.close();
   context = await launch();
   // Chrome reinstalls unpacked extensions on startup. Wait until Tansy has
@@ -323,7 +340,7 @@ try {
     });
   });
   assert.deepEqual(ai, { ok: true, result: "A short answer." });
-  assert.equal(requests.length, 8);
+  assert.equal(requests.length, 10);
   assert.deepEqual(requests.at(-1), {
     kind: "inference",
     prompt: "Answer briefly.",

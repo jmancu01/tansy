@@ -57,6 +57,7 @@ export type Command =
           | "discard"
           | "move"
           | "clearQueue"
+          | "requeue"
           | "clear"
           | "remove"
           | "toolError"
@@ -64,7 +65,8 @@ export type Command =
       }
     >;
 export type Update =
-  | { type: "ack"; token: string; error?: string }
+  // `removed` are the queued messages that a clearQueue took out.
+  | { type: "ack"; token: string; error?: string; removed?: string[] }
   | { type: "change"; action: Action & { chatId: string } }
   | { type: "live"; id: string; live?: Live }
   | { type: "storage"; failed: boolean }

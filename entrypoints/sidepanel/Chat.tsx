@@ -453,9 +453,10 @@ export function ChatView({
   state: State;
   queue: {
     items: Queued[];
-    remove: (id: string) => Promise<boolean>;
+    // Both answer with how to undo them.
+    remove: (id: string) => Promise<(() => unknown) | undefined>;
     move: (id: string, to: number) => void;
-    clear: () => void;
+    clear: () => Promise<(() => unknown) | undefined>;
     sendNow: (id: string) => void;
   };
   app?: CatalogApp;
@@ -504,7 +505,7 @@ export function ChatView({
   setTalking: (open: boolean) => void;
 }) {
   const { provider, error, running } = state;
-  const { run, viewer } = useLibrary();
+  const { run, viewer, tell } = useLibrary();
   const docked = !!viewer;
   const status =
     options.chatConnection === "ready" ? state.status : "connecting";
@@ -761,22 +762,28 @@ export function ChatView({
       setPicks([]);
     }
   }
+  function fits(added: Image[] = []) {
+    const fit = images.length + added.length <= maxImages;
+    setFileError(fit ? "" : "Remove some images before editing this message.");
+    return fit;
+  }
+  // Goes above what is being written, which is never lost.
+  function compose(m: Pick<Queued, "text" | "references"> & { images?: Image[] }) {
+    setDraft((d) => [m.text, d].filter(Boolean).join("\n"));
+    setImages((list) => [...(m.images ?? []), ...list]);
+    setReferences((list) => [...(m.references ?? []), ...list]);
+    input.current?.focus();
+  }
   async function edit(item: Queued) {
-    if (images.length + item.images.length > maxImages) {
-      setFileError("Remove some images before editing this message.");
-      return;
-    }
+    if (!fits(item.images)) return;
     // A row can already be running by the time the edit reaches the worker.
     if (!(await queue.remove(item.id))) return;
-    setDraft((d) => [item.text, d].filter(Boolean).join("\n"));
-    setImages((list) => [...item.images, ...list]);
-    setReferences((list) => [...(item.references ?? []), ...list]);
+    compose(item);
     setPicks(
       item.target?.tabId === page?.tabId && item.target?.url === page?.url
         ? item.picks
         : [],
     );
-    input.current?.focus();
   }
   const skin = "tansy";
   const filled = !!chat?.messages.length;
@@ -1036,6 +1043,13 @@ export function ChatView({
             popoverTarget="models"
             aria-label="AI provider"
             disabled={queueing}
+            title={
+              busy
+                ? "Wait for the reply to change the model"
+                : queueing
+                  ? "Send or clear the queue to change the model"
+                  : undefined
+            }
             style={unnamed ? { visibility: "hidden" } : undefined}
           >
             <i
@@ -1290,13 +1304,7 @@ export function ChatView({
                                 className="ib"
                                 aria-label="Edit and send again"
                                 title="Edit and send again"
-                                disabled={busy}
-                                onClick={() => {
-                                  setDraft(m.text);
-                                  setImages(m.images ?? []);
-                                  setReferences(m.references ?? []);
-                                  input.current?.focus();
-                                }}
+                                onClick={() => fits(m.images) && compose(m)}
                               >
                                 <Icon html={I.edit} />
                               </button>
@@ -1460,11 +1468,19 @@ export function ChatView({
                 <Queue
                   items={queue.items}
                   busy={busy}
-                  remove={queue.remove}
+                  remove={(id) =>
+                    void queue
+                      .remove(id)
+                      .then((undo) => undo && tell("Message removed.", undo))
+                  }
                   edit={edit}
                   sendNow={queue.sendNow}
                   move={queue.move}
-                  clear={queue.clear}
+                  clear={() =>
+                    void queue
+                      .clear()
+                      .then((undo) => undo && tell("Queue cleared.", undo))
+                  }
                 />
                 {composer}
               </div>

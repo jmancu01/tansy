@@ -415,7 +415,7 @@ function Root({
   }, []);
   async function request(command: Command) {
     if (!client.current) throw new Error("The chat service is disconnected.");
-    await client.current.send(command);
+    return client.current.send(command);
   }
   function control(command: Command) {
     void request(command).catch((error) =>
@@ -726,28 +726,35 @@ function Root({
 
   // Bind controls to the chat shown when the user acted, even if the view
   // changes before an animation finishes or the worker acknowledges it.
+  // Each removal answers with its undo, or nothing when it did not happen.
   const queue = {
     items: chat?.queue ?? [],
     async remove(itemId: string) {
-      if (!chat) return false;
+      if (!chat) return;
+      const back = restorer(chat.id, chat.queue);
       try {
         await request({ type: "discard", id: chat.id, itemId });
-        return true;
+        return () => back([itemId]);
       } catch (error) {
         dispatch({ type: "notice", message: (error as Error).message });
-        return false;
       }
     },
     move(itemId: string, to: number) {
       if (chat) control({ type: "move", id: chat.id, itemId, to });
     },
-    clear() {
-      if (chat?.queue)
-        control({
+    async clear() {
+      if (!chat?.queue) return;
+      const back = restorer(chat.id, chat.queue);
+      try {
+        const removed = await request({
           type: "clearQueue",
           id: chat.id,
           itemIds: chat.queue.map((item) => item.id),
         });
+        if (removed?.length) return () => back(removed);
+      } catch (error) {
+        dispatch({ type: "notice", message: (error as Error).message });
+      }
     },
     sendNow(itemId: string) {
       if (chat)
@@ -760,6 +767,19 @@ function Root({
         });
     },
   };
+  // One command per message: together, their images can exceed Chrome's limit.
+  function restorer(id: string, before: Pending[] = []) {
+    return async (removed: string[]) => {
+      const ids = before.map((item) => item.id);
+      await Promise.all(
+        before.flatMap((item, i) =>
+          removed.includes(item.id)
+            ? [request({ type: "requeue", id, item, ahead: ids.slice(0, i) })]
+            : [],
+        ),
+      );
+    };
+  }
   function edit(key: string) {
     const { chats } = current.current;
     const existing =

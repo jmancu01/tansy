@@ -249,10 +249,8 @@ export function registerChats() {
         removal,
         allowed,
         signal,
-        history:
-          retry && existing
-            ? { ...existing, messages: existing.messages.slice(0, -2) }
-            : existing,
+        // What the chat shows above this turn, so both always agree.
+        history: { ...chat, messages: chat.messages.slice(0, -2) },
         emit(action) {
           if (signal.aborted || jobs.get(id) !== job) return;
           const change = { ...action, chatId: id };
@@ -357,7 +355,7 @@ export function registerChats() {
     void run(id, item, windowId, false, retry, removal).catch(console.warn);
   }
 
-  async function handle(command: Command) {
+  async function handle(command: Command): Promise<string[] | void> {
     if (command.type === "send") return send(command);
     if (command.type === "answer" || command.type === "stop") {
       const job = jobs.get(command.id);
@@ -398,6 +396,17 @@ export function registerChats() {
       throw new Error("This message is no longer queued.");
     if (command.type === "toolError" && jobs.has(command.id)) return;
     const previous = state.chats;
+    const chat =
+      "id" in command ? previous.find((c) => c.id === command.id) : undefined;
+    // A restored message only waits in the queue. Without a running reply it
+    // stays paused until the user resumes it.
+    if (command.type === "requeue" && !chat)
+      throw new Error("This chat no longer exists.");
+    // A message can start before the command arrives. Undo must not repeat it.
+    const removed =
+      command.type === "clearQueue"
+        ? command.itemIds.filter((id) => chat?.queue?.some((q) => q.id === id))
+        : undefined;
     state = reducer(
       state,
       command.type === "focus" ? { ...command, type: "open" } : command,
@@ -411,6 +420,7 @@ export function registerChats() {
     }
     sync(undefined, previous);
     await flush();
+    return removed;
   }
 
   browser.tabs.onRemoved.addListener((id) => {
@@ -474,7 +484,8 @@ export function registerChats() {
             return handle(command);
           })
           .then(
-            () => post(panel, { type: "ack", token }),
+            (removed) =>
+              post(panel, { type: "ack", token, ...(removed && { removed }) }),
             (error) =>
               post(panel, { type: "ack", token, error: error.message }),
           );
