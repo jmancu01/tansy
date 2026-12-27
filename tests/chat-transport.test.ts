@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { postUpdate, readUpdates, type Update } from "../shared/chat/protocol";
+import {
+  postLarge,
+  postUpdate,
+  readUpdates,
+  type Update,
+} from "../shared/chat/protocol";
 
 test("An oversized history reaches a reopened panel as one snapshot before the next update", () => {
   const history: Update = {
@@ -57,4 +62,26 @@ test("An oversized history reaches a reopened panel as one snapshot before the n
       ),
     /Disconnected/,
   );
+});
+
+test("Chats too large for one message reach the worker whole, before the next command", () => {
+  const restore = {
+    token: "restore",
+    command: { type: "restore", text: "a".repeat(5 * 1024 * 1024) },
+  };
+  const received: unknown[] = [];
+  const read = readUpdates<unknown>((message) => received.push(message));
+  let parts = 0;
+  const port = {
+    postMessage(frame: unknown) {
+      if (frame === restore)
+        throw new Error("Message length exceeded maximum allowed length.");
+      parts++;
+      read(frame);
+    },
+  };
+  postLarge(port, restore);
+  port.postMessage({ token: "next" });
+  assert.equal(parts, 3);
+  assert.deepEqual(received, [restore, { token: "next" }]);
 });

@@ -103,6 +103,8 @@ export type Action =
   | { type: "name"; id: string; title: string }
   | ({ type: "provider" } & Selection)
   | { type: "remove"; id: string }
+  // Puts removed chats back where they were in `order`, the list at the time.
+  | { type: "restore"; chats: Chat[]; order: string[] }
   | { type: "link"; id: string; key: string }
   | { type: "unlink"; key: string }
   // Undo of unlink, with the apps each chat had before it.
@@ -295,6 +297,15 @@ function withoutEmptyAttempt(messages: Message[]) {
     !reply.parts.some((p) => p.kind === "tool" || p.text.trim())
     ? messages.slice(0, -2)
     : messages;
+}
+
+// Why chats cannot be removed now: something in them is still to happen.
+export function unfinished({ running }: State, chats: Chat[]) {
+  return chats.some((c) => running.has(c.id))
+    ? "A chat is running"
+    : chats.some((c) => c.queue?.length)
+      ? "A chat has queued messages"
+      : "";
 }
 
 export function selection(s: Selection): Selection {
@@ -493,7 +504,7 @@ export function reducer(
         queue: c.queue?.filter((item) => item.id !== action.itemId),
       }));
     case "clear":
-      return state.running.size || state.chats.some((c) => c.queue?.length)
+      return unfinished(state, state.chats)
         ? state
         : {
             ...state,
@@ -503,8 +514,10 @@ export function reducer(
           };
     case "remove":
       if (
-        state.running.has(action.id) ||
-        state.chats.find((c) => c.id === action.id)?.queue?.length
+        unfinished(
+          state,
+          state.chats.filter((c) => c.id === action.id),
+        )
       )
         return state;
       return {
@@ -512,6 +525,17 @@ export function reducer(
         chats: state.chats.filter((c) => c.id !== action.id),
         active: state.active === action.id ? undefined : state.active,
       };
+    case "restore": {
+      const chats = [...state.chats];
+      const place = (id: string) => action.order.indexOf(id);
+      for (const chat of normalize(action.chats)) {
+        if (chats.some((c) => c.id === chat.id)) continue;
+        // After every chat that was above it, and any created since (-1).
+        const above = chats.findLastIndex((c) => place(c.id) < place(chat.id));
+        chats.splice(above + 1, 0, chat);
+      }
+      return chats.length === state.chats.length ? state : { ...state, chats };
+    }
     case "name":
       return edit(state, action.id, (c) => ({
         ...c,

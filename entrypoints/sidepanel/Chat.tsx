@@ -496,8 +496,8 @@ export function ChatView({
   details: boolean;
   setDetails: (open: boolean) => void;
   appPanel?: ReactNode;
-  removeChat: (id: string) => void;
-  clearChats: () => void;
+  removeChat: (id: string) => Promise<() => Promise<void>>;
+  clearChats: () => Promise<() => Promise<void>>;
   openChat: (id: string) => void;
   newChat: () => void;
   // Whether the conversation is unfolded under the open app.

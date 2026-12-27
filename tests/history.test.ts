@@ -4,6 +4,7 @@ import {
   initial,
   normalize,
   reducer,
+  unfinished,
   type Chat,
   type Pending,
   type State,
@@ -279,4 +280,98 @@ test("Opening an app focuses the right record in a shared chat without granting 
   assert.deepEqual(again.chats[0]?.appKeys, ["site::same", "same"]);
   const restored = reducer(again, { type: "open", id: "shared", key: "same" });
   assert.deepEqual(restored.chats[0]?.appKeys, ["same", "site::same"]);
+});
+
+test("Removed chats come back where they were, without touching what is there now", () => {
+  const chats = normalize(
+    ["a", "b", "c", "d"].map((id, i) => ({
+      id,
+      sessionId: "session-" + id,
+      title: "Chat " + id,
+      named: true,
+      updatedAt: 10 - i,
+      appKeys: ["clock"],
+      messages: [
+        { role: "user", text: "Question", site: "example.com" },
+        { role: "assistant", parts: [{ kind: "text", text: "Answer" }] },
+      ],
+      queue: [{ id: "q", text: "Next", picks: [], images: [], connectors: [] }],
+    })),
+  );
+  const order = chats.map((c) => c.id);
+  const ids = (state: { chats: Chat[] }) =>
+    state.chats.map((c) => c.id).join("");
+  const without = (...gone: string[]) => ({
+    ...initial,
+    chats: chats.filter((c) => !gone.includes(c.id)),
+  });
+  // Every combination returns the same records in the same order.
+  for (const gone of [["a"], ["b"], ["d"], ["a", "c"], ["b", "c"], order]) {
+    const restored = reducer(without(...gone), {
+      type: "restore",
+      chats: JSON.parse(
+        JSON.stringify(chats.filter((c) => gone.includes(c.id))),
+      ),
+      order,
+    });
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(restored.chats)),
+      JSON.parse(JSON.stringify(chats)),
+    );
+  }
+
+  // A chat started since stays on top, and one that moved keeps its place.
+  const started = reducer(without("b"), {
+    type: "start",
+    id: "new",
+    prompt: "Newer",
+  });
+  const later = reducer(started, {
+    type: "restore",
+    chats: [chats[1]!],
+    order,
+  });
+  assert.equal(ids(later), "newabcd");
+  assert.equal(later.active, "new");
+  assert.ok(later.running.has("new"));
+  const [a, , c, d] = chats;
+  const moved = { ...initial, chats: [d!, a!, c!] };
+  assert.equal(
+    ids(reducer(moved, { type: "restore", chats: [chats[1]!], order })),
+    "dabc",
+  );
+
+  // A chat that exists is never replaced, and broken records are left out.
+  const kept = { ...a!, title: "Renamed" };
+  const now = { ...initial, chats: [kept] };
+  assert.equal(
+    reducer(now, {
+      type: "restore",
+      chats: [a!, { id: "broken" } as Chat],
+      order,
+    }),
+    now,
+  );
+});
+
+test("Chats with something still to happen are not removed, and say why", () => {
+  const [idle, queued] = normalize([
+    { id: "idle", messages: [] },
+    {
+      id: "queued",
+      messages: [],
+      queue: [{ id: "q", text: "Next", picks: [], images: [], connectors: [] }],
+    },
+  ]);
+  const state = { ...initial, chats: [idle!, queued!] };
+  assert.equal(unfinished(state, state.chats), "A chat has queued messages");
+  assert.equal(reducer(state, { type: "clear" }), state);
+  assert.equal(reducer(state, { type: "remove", id: "queued" }), state);
+  assert.equal(unfinished(state, [idle!]), "");
+  assert.deepEqual(reducer(state, { type: "remove", id: "idle" }).chats, [
+    queued,
+  ]);
+  const running = { ...state, running: new Map([["idle", undefined]]) };
+  assert.equal(unfinished(running, state.chats), "A chat is running");
+  assert.equal(reducer(running, { type: "remove", id: "idle" }), running);
 });

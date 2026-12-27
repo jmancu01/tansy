@@ -60,6 +60,7 @@ export type Command =
           | "requeue"
           | "clear"
           | "remove"
+          | "restore"
           | "toolError"
           | "unlink"
           | "relink";
@@ -96,17 +97,23 @@ export async function fingerprint(url = "") {
 
 // History can span many turns with image attachments. Chrome rejects oversized
 // messages synchronously. Split only those snapshots, keeping deltas cheap.
-type Frame = Update | { type: "fragment"; data: string; last: boolean };
+type Fragment = { type: "fragment"; data: string; last: boolean };
 export function postUpdate(
-  port: { postMessage(frame: Frame): void },
+  port: { postMessage(frame: Update | Fragment): void },
   update: Update,
 ) {
+  if (update.type === "sync") postLarge(port, update);
+  else port.postMessage(update);
+}
+export function postLarge<T>(
+  port: { postMessage(frame: T | Fragment): void },
+  message: T,
+) {
   try {
-    port.postMessage(update);
+    port.postMessage(message);
   } catch (error) {
-    if (update.type !== "sync" || !/length|size|too large/i.test(String(error)))
-      throw error;
-    const json = JSON.stringify(update);
+    if (!/length|size|too large/i.test(String(error))) throw error;
+    const json = JSON.stringify(message);
     const step = 4 * 1024 * 1024;
     for (let i = 0; i < json.length; i += step) {
       port.postMessage({
@@ -119,14 +126,15 @@ export function postUpdate(
 }
 
 // Ports preserve send order. Discard an unfinished snapshot on disconnect.
-export function readUpdates(receive: (update: Update) => void) {
+export function readUpdates<T = Update>(receive: (message: T) => void) {
   let chunks: string[] = [];
-  return (frame: Frame) => {
-    if (frame.type !== "fragment") return receive(frame);
-    chunks.push(frame.data);
-    if (!frame.last) return;
-    const update = JSON.parse(chunks.join(""));
+  return (frame: T | Fragment) => {
+    const part = frame as Fragment;
+    if (part.type !== "fragment") return receive(frame as T);
+    chunks.push(part.data);
+    if (!part.last) return;
+    const message = JSON.parse(chunks.join(""));
     chunks = [];
-    receive(update);
+    receive(message);
   };
 }

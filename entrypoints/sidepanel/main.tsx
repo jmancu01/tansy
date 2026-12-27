@@ -147,6 +147,8 @@ function Root({
   }
   const busy = !!state.active && state.running.has(state.active);
   const drafts = useRef(new Map<string, ComposerDraft>());
+  // Counts the chats shown, to tell whether the person moved on.
+  const visits = useRef(0);
   const composerKey = draftKey(location, state.draftApp, state.active);
   // An open app brings its own chat. Closing it returns to the tab's chat, so
   // that one is not replaced meanwhile.
@@ -593,12 +595,60 @@ function Root({
     setView({ screen: "chat" });
   }
 
+  // Removes one chat, or all of them with every draft. Returns the way back.
+  async function removeChats(id?: string) {
+    const before = current.current;
+    const { chats, active, draftApp } = before;
+    const visit = visits.current;
+    const written = [...drafts.current].filter(([key]) =>
+      id
+        ? key.endsWith(":chat:" + id)
+        : // A new chat on screen keeps its text, so there is nothing to put back.
+          active || key !== draftKey(locationRef.current, draftApp),
+    );
+    for (const [key] of written) drafts.current.delete(key);
+    const isEmpty = (draft?: ComposerDraft) =>
+      !draft || !(draft.text || draft.images.length || draft.references.length);
+    const putDraftsBack = () => {
+      for (const [key, draft] of written)
+        if (isEmpty(drafts.current.get(key))) drafts.current.set(key, draft);
+    };
+    try {
+      await request(id ? { type: "remove", id } : { type: "clear" });
+    } catch (error) {
+      putDraftsBack();
+      throw error;
+    }
+    return async () => {
+      await request({
+        type: "restore",
+        chats: id ? chats.filter((c) => c.id === id) : chats,
+        order: chats.map((c) => c.id),
+      });
+      const now = current.current;
+      // Back on screen too, unless something else was opened, chosen or written.
+      const reopen =
+        active &&
+        !now.active &&
+        visits.current === visit &&
+        sameAccount(now, before) &&
+        now.model === before.model &&
+        now.chats.some((c) => c.id === active) &&
+        isEmpty(
+          drafts.current.get(draftKey(locationRef.current, now.draftApp)),
+        );
+      putDraftsBack();
+      if (reopen) showChat(locationRef.current, active);
+    };
+  }
+
   function showChat(
     where: Location,
     id?: string,
     key?: string,
     access?: Access,
   ) {
+    visits.current++;
     const draft = drafts.current.get(draftKey(where, key, id));
     setPrefill("");
     setDetails(false);
@@ -970,15 +1020,8 @@ function Root({
             details={details}
             setDetails={setDetails}
             appPanel={scope && appPanel(scope)}
-            removeChat={(id) => {
-              for (const key of drafts.current.keys())
-                if (key.endsWith(":chat:" + id)) drafts.current.delete(key);
-              control({ type: "remove", id });
-            }}
-            clearChats={() => {
-              drafts.current.clear();
-              control({ type: "clear" });
-            }}
+            removeChat={(id) => removeChats(id)}
+            clearChats={() => removeChats()}
             openChat={openChat}
             newChat={() => openChat(undefined, viewer)}
             talking={talking}
