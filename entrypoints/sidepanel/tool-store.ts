@@ -64,7 +64,8 @@ export async function removeTool({ id, updatedAt }: HtmlApp) {
   }
   return {
     expire,
-    putBack: () => command("putBack", { id, undo }).finally(expire),
+    // After an error the data stays, so Undo can be tried again.
+    putBack: () => command<void>("putBack", { id, undo }).then(expire),
   };
 }
 

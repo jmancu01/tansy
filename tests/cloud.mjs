@@ -410,18 +410,25 @@ try {
     }
     throw new Error("Unexpected settings: " + matches);
   };
+  const undoOf = (message) =>
+    restored
+      .locator(".toast:not(.gone)")
+      .filter({ has: restored.getByText(message, { exact: true }) })
+      .getByRole("button", { name: "Undo" });
   await openSettings();
   const connected = await settings();
   await control("Remove Tansy Cloud").click();
   await until((s) => !s.cloud && s.provider === "claude-code");
-  await control("Undo").click();
+  await undoOf("Tansy Cloud removed").click();
   assert.deepEqual(await until((s) => s.cloud), connected);
   await control("Remove Tansy Cloud").click();
   await until((s) => !s.cloud);
   const newer = { url: "https://new.example/api/agent", token: "n".repeat(40) };
   await change({ cloud: newer });
-  await control("Undo").click();
+  await undoOf("Tansy Cloud removed").click();
   await restored.getByText(/^Not restored/).waitFor();
+  // What could not be put back can be tried again, beside the reason.
+  await undoOf("Tansy Cloud removed").waitFor();
   assert.deepEqual((await settings()).cloud, newer);
   await control("Close message").click();
 
@@ -440,8 +447,40 @@ try {
   assert.equal(removed.model, "example");
   // A choice made since the removal stays. Only the key comes back.
   await change({ provider: "codex", account: "codex", model: "" });
-  await control("Undo").click();
+  await undoOf("API key removed").click();
   assert.equal((await until((s) => s.apiKey)).provider, "codex");
+
+  // Another kind of removal does not take the Undo of the key.
+  // The keyboard takes back the latest one first.
+  const list = () =>
+    restored.evaluate(async () => {
+      const { chats } = await chrome.storage.local.get("chats");
+      return chats.map((c) => c.id);
+    });
+  const ids = await list();
+  const withKey = await change({ provider: "openai" }).then(settings);
+  await control("Remove API key").click();
+  await until((s) => !s.apiKey);
+  await restored.getByTitle("Back to chat").click();
+  await control("Menu").click();
+  await restored
+    .locator("#past li")
+    .first()
+    .getByTitle("Remove from history")
+    .click();
+  await undoOf("Chat removed").waitFor();
+  await undoOf("API key removed").waitFor();
+  await restored.keyboard.press("Control+z");
+  await undoOf("Chat removed").waitFor({ state: "detached" });
+  for (let i = 0; i < 100 && (await list()).length < ids.length; i++)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(await list(), ids);
+  assert.equal((await settings()).apiKey, undefined);
+  await restored.keyboard.press("Control+z");
+  assert.deepEqual(await until((s) => s.apiKey), withKey);
+  await restored.keyboard.press("Escape");
+  await change({ provider: "codex", account: "codex", model: "" });
+  await openSettings();
 
   // The tab remembers full access from its last draft. A key chosen elsewhere
   // still answers itself, never through the browser agent of another account.
@@ -479,7 +518,7 @@ try {
   await openSettings();
   await removeKey.click();
   await until((s) => !s.apiKey);
-  await control("Undo").click();
+  await undoOf("API key removed").click();
   await until((s) => s.apiKey);
   await restored.getByTitle("Back to chat").click();
   await write("Hold it again");

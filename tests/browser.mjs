@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, cpSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { chromium } from "playwright";
 import { extensionId, install } from "../scripts/install.mjs";
 
@@ -221,7 +222,9 @@ try {
   const removeRow = pending.getByRole("button", {
     name: "Remove queued message Discard me",
   });
-  const undo = panel.locator("#toasts").getByRole("button", { name: "Undo" });
+  const undo = panel
+    .locator(".toast:not(.gone)")
+    .getByRole("button", { name: "Undo" });
   await removeRow.click();
   await removeRow.waitFor({ state: "detached" });
   await undo.click();
@@ -1293,6 +1296,36 @@ try {
       (e) => getComputedStyle(e).display === "none",
     ),
   );
+  // Each kind of removal keeps its own Undo, in any order. The chat removed
+  // after its app is about that app again.
+  const undoOf = (message) =>
+    restarted
+      .locator(".toast:not(.gone)")
+      .filter({ has: restarted.getByText(message, { exact: true }) })
+      .getByRole("button", { name: "Undo" });
+  await restarted.getByRole("button", { name: "Delete app" }).click();
+  await undoOf("App deleted").waitFor();
+  await restarted.getByTitle("Back to chat").click();
+  await restarted.getByRole("button", { name: "Menu" }).click();
+  await restarted
+    .getByRole("button", {
+      name: "Remove Hide shorts from history",
+      exact: true,
+    })
+    .click();
+  await undoOf("Chat removed").waitFor();
+  await undoOf("App deleted").click();
+  await undoOf("App deleted").waitFor({ state: "detached" });
+  await undoOf("Chat removed").click();
+  for (let i = 0; i < 100; i++) {
+    if (isDeepStrictEqual(await everything(), kept)) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.deepEqual(await everything(), kept);
+  await fromMenu(restarted, "Apps");
+  await restarted
+    .getByRole("button", { name: kept.app.name, exact: true })
+    .click();
   await restarted.getByRole("button", { name: "Delete app" }).click();
   await restarted
     .getByRole("button", { name: "Mark videos", exact: true })
@@ -1348,12 +1381,27 @@ try {
       await new Promise((resolve) => setTimeout(resolve, 30));
     assert.equal(await saved(), expected);
   };
-  const undoRemoval = restarted.getByRole("button", { name: "Undo", exact: true });
-  await undoRemoval.click();
-  await past.locator("li").nth(before - 1).waitFor({ state: "attached" });
-  // Pressing the toast closes the menu, like any press outside it.
-  await past.waitFor({ state: "hidden" });
-  await restarted.getByRole("button", { name: "Menu" }).click();
+  await undoOf("Chat removed").click();
+  // The menu stays open, so the chat is seen coming back to its place.
+  await past.locator("li").nth(before - 1).waitFor();
+  assert.ok(await past.isVisible());
+  // Removals in a row share a toast. The keyboard takes back the latest one,
+  // the button all of them.
+  const all = await saved();
+  const titles = () => past.locator("li > button:not(.ib)").allInnerTexts();
+  const listed = await titles();
+  for (let i = 0; i < 3; i++) {
+    await past.locator("li").nth(1).getByTitle("Remove from history").click();
+    await undoOf(i ? `${i + 1} chats removed` : "Chat removed").waitFor();
+  }
+  await restarted.keyboard.press("Control+z");
+  await undoOf("2 chats removed").waitFor();
+  await past.locator("li").nth(before - 3).waitFor();
+  assert.deepEqual(await titles(), [listed[0], ...listed.slice(3)]);
+  await undoOf("2 chats removed").click();
+  await savedAs(all);
+  assert.deepEqual(await titles(), listed);
+  assert.ok(await past.isVisible());
   await past.getByText("Hide shorts", { exact: true }).click();
   const writing = restarted.getByRole("textbox", { name: "Message" });
   await writing.fill("Still writing");
@@ -1369,12 +1417,14 @@ try {
   await restarted.waitForFunction(
     () => document.querySelector("#msg").value === "",
   );
-  await undoRemoval.click();
+  // Not even the chat on screen takes the menu with it.
+  assert.ok(await past.isVisible());
+  await undoOf("Chat removed").click();
   await restarted.waitForFunction(
     () => document.querySelector("#msg").value === "Still writing",
   );
   await savedAs(complete);
-  await restarted.getByRole("button", { name: "Menu" }).click();
+  assert.ok(await past.isVisible());
   await restarted.getByRole("button", { name: "Clear all" }).click();
   await restarted
     .getByText(before + " chats removed", { exact: true })
@@ -1382,7 +1432,7 @@ try {
   await savedAs("[]");
   // A message written meanwhile stays on screen, and the old draft waits.
   await writing.fill("Something newer");
-  await undoRemoval.click();
+  await undoOf(before + " chats removed").click();
   await savedAs(complete);
   assert.equal(await writing.inputValue(), "Something newer");
   await writing.fill("");

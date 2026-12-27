@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { chromium } from "playwright";
 import { extensionId } from "../scripts/install.mjs";
 
@@ -145,9 +146,82 @@ try {
   await remove(panel);
   assert.equal((await stored()).parts.length, 1);
   await panel.clock.fastForward(7000);
-  await panel.locator("#toasts .toast.gone").waitFor({ state: "attached" });
+  await undo(panel).waitFor({ state: "detached" });
   await erased();
   console.log("Nothing stays on disk once Undo is gone.");
+  await panel.close();
+
+  // Two apps deleted in a row keep their data until each one is restored or
+  // its Undo is gone.
+  const library = () =>
+    outside.evaluate(async () => {
+      const { appCatalog, deletedApps, ...all } =
+        await chrome.storage.local.get(null);
+      return {
+        apps: appCatalog.apps.map((a) => a.name).sort(),
+        data: Object.entries(all)
+          .filter(([key]) => key.startsWith("data:"))
+          .sort(),
+        waiting: Object.keys(deletedApps ?? {}).sort(),
+      };
+    });
+  const settled = async (expected) => {
+    const end = Date.now() + 8000;
+    while (
+      !isDeepStrictEqual(await library(), expected) &&
+      Date.now() < end
+    )
+      await outside.waitForTimeout(100);
+    assert.deepEqual(await library(), expected);
+  };
+  await outside.evaluate(async () => {
+    for (const name of ["Notes", "Timer"]) {
+      const id = name.toLowerCase();
+      const html = `<!-- tansy ${JSON.stringify({ name, surface: "panel" })} --><p>${name}</p>`;
+      const reply = await chrome.runtime.sendMessage({ type: "save", id, html });
+      if (!reply.ok) throw new Error(reply.error);
+      await chrome.storage.local.set({ [`data:${id}:saved`]: [name, 1] });
+    }
+  });
+  const both = await library();
+  assert.deepEqual([both.apps, both.data.length], [["Notes", "Timer"], 2]);
+  panel = await openApps();
+  await panel.clock.install();
+  const rowGone = (name) =>
+    panel
+      .getByRole("button", { name: "More for " + name, exact: true })
+      .waitFor({ state: "detached" });
+  const removeBoth = async () => {
+    for (const name of ["Notes", "Timer"]) {
+      await panel
+        .getByRole("button", { name: "More for " + name, exact: true })
+        .click();
+      await panel.locator("#toolMenu [data-delete]").click();
+      await rowGone(name);
+    }
+    await panel.getByText("2 apps deleted", { exact: true }).waitFor();
+    assert.deepEqual(await library(), {
+      apps: [],
+      data: both.data,
+      waiting: ["notes", "timer"],
+    });
+  };
+  await removeBoth();
+  await undo(panel).click();
+  await settled(both);
+  // Restored apps keep their data after the time of their Undo.
+  await undo(panel).waitFor({ state: "detached" });
+  await panel.clock.fastForward(7000);
+  await panel.waitForTimeout(500);
+  assert.deepEqual(await library(), both);
+  await removeBoth();
+  await panel.keyboard.press("Control+z");
+  await panel.getByText("App deleted", { exact: true }).waitFor();
+  await settled({ ...both, apps: ["Timer"], waiting: ["notes"] });
+  await panel.clock.fastForward(7000);
+  await undo(panel).waitFor({ state: "detached" });
+  await settled({ apps: ["Timer"], data: [both.data[1]], waiting: [] });
+  console.log("Two deleted apps come back with their data, or go one by one.");
 } finally {
   await context?.close();
   rmSync(directory, { recursive: true, force: true });

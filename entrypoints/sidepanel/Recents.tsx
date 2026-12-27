@@ -60,7 +60,11 @@ export function Recents({
   async function removed(count: number, work: Promise<() => Promise<void>>) {
     try {
       const undo = await work;
-      tell(count === 1 ? "Chat removed" : `${count} chats removed`, undo);
+      tell("Chat removed", undo, {
+        many: "chats removed",
+        count,
+        menu: menu.current?.id,
+      });
     } catch (error) {
       report(error);
     }

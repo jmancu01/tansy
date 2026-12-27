@@ -16,7 +16,6 @@ import { RepairNotice } from "./AppHealth";
 import { AppUndo } from "./AppUndo";
 import Markdown from "react-markdown";
 import { Queue, type Queued } from "./Queue";
-import { Recents } from "./Recents";
 import { when } from "./history";
 import { claudeMark, gptMark, I } from "../../extension/kit.js";
 import {
@@ -443,8 +442,6 @@ export function ChatView({
   details,
   setDetails,
   appPanel,
-  removeChat,
-  clearChats,
   openChat,
   newChat,
   talking,
@@ -498,8 +495,6 @@ export function ChatView({
   details: boolean;
   setDetails: (open: boolean) => void;
   appPanel?: ReactNode;
-  removeChat: (id: string) => Promise<() => Promise<void>>;
-  clearChats: () => Promise<() => Promise<void>>;
   openChat: (id: string) => void;
   newChat: () => void;
   // Whether the conversation is unfolded under the open app.
@@ -656,6 +651,8 @@ export function ChatView({
   }, [state.active, talking, docked]);
   useEffect(() => {
     follow.current = true;
+    // Removing the chat on screen leaves the menu open, with its focus.
+    if (document.querySelector("#recents:popover-open")) return;
     if (!busy || document.activeElement === document.body)
       input.current?.focus();
   }, [busy, state.active]);
@@ -1220,15 +1217,6 @@ export function ChatView({
           )}
         </Head>
       )}
-      <Recents
-        state={state}
-        waiting={options.waiting}
-        open={openChat}
-        remove={removeChat}
-        clear={clearChats}
-        openApps={openApps}
-        openSettings={options.settingsView}
-      />
       {app && details && !docked && (
         <div className="app-bar" onKeyDown={escape}>
           {appPanel}
@@ -1473,9 +1461,13 @@ export function ChatView({
                   items={queue.items}
                   busy={busy}
                   remove={(id) =>
-                    void queue
-                      .remove(id)
-                      .then((undo) => undo && tell("Message removed", undo))
+                    void queue.remove(id).then(
+                      (undo) =>
+                        undo &&
+                        tell("Message removed", undo, {
+                          many: "messages removed",
+                        }),
+                    )
                   }
                   edit={edit}
                   sendNow={queue.sendNow}
