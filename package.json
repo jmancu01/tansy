@@ -28,7 +28,7 @@
     "test:brand": "node --import tsx --test tests/brand.test.ts && node tests/brand.mjs",
     "test:links": "node tests/links.mjs",
     "test:tools": "pnpm build && node tests/e2e.mjs",
-    "test:all": "pnpm typecheck && pnpm test && pnpm test:browser && node tests/sidepanel.mjs && node tests/app-chat.mjs && node --import tsx tests/cloud.mjs && node tests/welcome.mjs && node tests/e2e.mjs && node tests/ui.mjs && node tests/shifts.mjs && pnpm test:brand && pnpm test:links",
+    "test:all": "pnpm typecheck && pnpm test && pnpm test:browser && node tests/sidepanel.mjs && node tests/app-chat.mjs && node tests/large-data.mjs && node --import tsx tests/cloud.mjs && node tests/welcome.mjs && node tests/e2e.mjs && node tests/ui.mjs && node tests/shifts.mjs && pnpm test:brand && pnpm test:links",
     "test:cloud": "pnpm build && node --import tsx --test tests/cloud.test.ts && node --import tsx tests/cloud.mjs",
     "cloud": "node --env-file-if-exists=.env.cloud --import tsx cloud/serve.ts"
   },

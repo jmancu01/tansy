@@ -38,6 +38,36 @@ export function saveTool(html: string, tool?: Tool) {
   });
 }
 
+// Deletes an app and leaves its saved data on disk while it can come back. The
+// worker erases it when this lock is free: it expired, or this panel closed.
+export async function removeTool({ id, updatedAt }: HtmlApp) {
+  const undo = crypto.randomUUID();
+  const { promise: over, resolve: expire } = Promise.withResolvers<void>();
+  await new Promise<void>((held) => {
+    void navigator.locks.request("undo:" + undo, () => {
+      held();
+      return over;
+    });
+  });
+  try {
+    await command("remove", { id, updatedAt, undo });
+  } catch (error) {
+    // The app can be gone although stopping it failed. Then it can come back.
+    const stored = await browser.storage.local.get("deletedApps");
+    const deleted = stored.deletedApps as
+      Record<string, { undo: string }> | undefined;
+    if (deleted?.[id]?.undo !== undo) {
+      expire();
+      throw error;
+    }
+    console.warn(error);
+  }
+  return {
+    expire,
+    putBack: () => command("putBack", { id, undo }).finally(expire),
+  };
+}
+
 export async function checkSdkApp({ id, updatedAt }: HtmlApp) {
   const labels = {
     stopped: "Stopped",

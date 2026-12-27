@@ -23,7 +23,7 @@ import { loadToolUI } from "./tool-ui";
 import { ServiceIcon } from "./integrations/ServiceIcon";
 import { parseTool, previewable } from "../../extension/parse.js";
 
-import { command, type Tool } from "./tool-store";
+import { command, removeTool, type Tool } from "./tool-store";
 import { appKey, type CatalogApp } from "../../shared/catalog";
 import { deleteApp, putBackApp, saveApp } from "../../shared/apps";
 type Inventory = {
@@ -415,24 +415,34 @@ export function LibraryProvider({
       return false;
     }
   }
+  // What a deleted app leaves on disk goes when its Undo does.
+  const expiry = useRef(new WeakMap<() => unknown, () => void>());
+  useEffect(() => {
+    const undo = notice?.undo;
+    return () => {
+      if (undo) expiry.current.get(undo)?.();
+    };
+  }, [notice]);
   async function remove(app: CatalogApp) {
-    const { id, updatedAt } = app;
     const key = appKey(app);
     const relink = keepLinks(key);
     const open = hasFrame(key);
-    let putBack: () => Promise<unknown>;
-    if (app.kind === "site") {
-      const deleted = await deleteApp(id, updatedAt);
-      putBack = () => putBackApp(deleted);
-    } else {
-      const removed = await command<object>("remove", { id, updatedAt });
-      putBack = () => command("putBack", { removed });
-    }
-    tell("App deleted", async () => {
+    const undo = async () => {
+      expiry.current.delete(undo);
       await putBack();
       await relink();
       if (open) await latest.current.run(key, false, true);
-    });
+    };
+    let putBack: () => Promise<void>;
+    if (app.kind === "site") {
+      const deleted = await deleteApp(app.id, app.updatedAt);
+      putBack = () => putBackApp(deleted);
+    } else {
+      const removed = await removeTool(app);
+      putBack = removed.putBack;
+      expiry.current.set(undo, removed.expire);
+    }
+    tell("App deleted", undo);
   }
   const latest = useRef({ run, viewer, setViewer, onFailure });
   latest.current = { run, viewer, setViewer, onFailure };
