@@ -30,6 +30,7 @@ import {
   builderOnly,
   selection,
   sameAccount,
+  unfinished,
 } from "./state";
 
 import {
@@ -49,6 +50,7 @@ import {
   SettingsView,
   applied,
   fromSettings,
+  sameConnection,
   useAccounts,
   type Saved,
   type Settings,
@@ -1083,6 +1085,10 @@ function Root({
             sources={sources}
             choose={choose}
             disconnect={disconnect}
+            held={unfinished(
+              state,
+              state.chats.filter((c) => sameConnection(c, settings)),
+            )}
             back={back}
           />
         );
@@ -1225,8 +1231,13 @@ async function mount() {
         status: chosen.api ? "ready" : "connecting",
         access:
           active?.access ??
-          (chosen.api === "cloud" ? "full" : choice?.access) ??
-          (builderOnly(chosen) ? "restricted" : "full"),
+          // An API key only builds. What the tab remembers was for another account.
+          (builderOnly(chosen)
+            ? "restricted"
+            : chosen.api === "cloud"
+              ? "full"
+              : choice?.access) ??
+          "full",
         chats: saved,
         active: active?.id,
         draftApp: apps.some((a: CatalogApp) => appKey(a) === choice?.key)
