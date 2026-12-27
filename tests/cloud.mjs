@@ -36,7 +36,30 @@ const save = {
 const requests = [];
 const titled = [];
 let pendingResponse;
+// What an OpenAI-compatible API key received, and how to end the reply it holds.
+const keyed = [];
+let endKeyed;
+async function keyedReply(req, res) {
+  assert.equal(req.headers.authorization, "Bearer sk-example");
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  const chunk = (delta, finish_reason = null) =>
+    `data: ${JSON.stringify({ id: "reply", object: "chat.completion.chunk", created: 1, model: "example", choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+  const end = (content) => {
+    res.write(chunk({ content }));
+    res.end(chunk({}, "stop") + "data: [DONE]\n\n");
+  };
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  if (body.includes("<message>")) return end("Example title");
+  const last = JSON.parse(body).messages.at(-1).content;
+  keyed.push(last);
+  if (last.includes("Hold")) {
+    res.write(chunk({ content: "Working on it. " }));
+    endKeyed = end;
+  } else end("Answered with the key.");
+}
 const server = createServer(async (req, res) => {
+  if (req.url === "/v1/chat/completions") return keyedReply(req, res);
   if (req.url !== "/api/agent") {
     res.writeHead(200, { "content-type": "text/html" });
     return res.end(
@@ -232,6 +255,19 @@ try {
   await hidden(shop);
   await send("Wait for me");
   await panel.getByText("Waiting for your signal.", { exact: true }).waitFor();
+  // A server in use cannot be removed, and the button says why.
+  await button("Menu").click();
+  await panel.locator("#recents").getByTitle("Settings").click();
+  const removeCloud = button("Remove Tansy Cloud");
+  await removeCloud.getByText("A chat is running").waitFor();
+  assert.equal(await removeCloud.getAttribute("aria-disabled"), "true");
+  await removeCloud.evaluate((el) => el.click());
+  assert.ok(
+    await panel.evaluate(
+      async () => (await chrome.storage.local.get("settings")).settings.cloud,
+    ),
+  );
+  await panel.getByTitle("Back to chat").click();
   await button("Stop response").click();
   if (!pendingResponse.destroyed)
     await once(pendingResponse, "close", {
@@ -406,6 +442,64 @@ try {
   await change({ provider: "codex", account: "codex", model: "" });
   await control("Undo").click();
   assert.equal((await until((s) => s.apiKey)).provider, "codex");
+
+  // The tab remembers full access from its last draft. A key chosen elsewhere
+  // still answers itself, never through the browser agent of another account.
+  await restored.getByTitle("Back to chat").click();
+  await restored.goto("chrome-extension://" + id + "/ui/index.html");
+  await change({ provider: "openai", baseUrl: url + "v1" });
+  await restored.goto("chrome-extension://" + id + "/sidepanel.html");
+  await restored.locator(".ready").waitFor();
+  const write = async (text) => {
+    await restored.locator("#msg").fill(text);
+    await restored.locator("#msg").press("Enter");
+  };
+  await write("Hold this reply");
+  await restored.getByText("Working on it.").waitFor();
+  assert.equal(keyed.length, 1);
+  await write("Send this next");
+  const queue = restored.locator(".queue");
+  await queue.getByText("Send this next").waitFor();
+  // The key stays while a chat still needs it: running, then queued.
+  const removeKey = control("Remove API key");
+  await openSettings();
+  await removeKey.getByText("A chat is running").waitFor();
+  await removeKey.evaluate((el) => el.click());
+  assert.equal((await settings()).apiKey, "sk-example");
+  // The reply does not load, so it is asked to repair it. Then the queue waits.
+  endKeyed("<!-- tansy {broken} -->\n<p>Hi</p>");
+  await removeKey.getByText("A chat has queued messages").waitFor();
+  assert.equal(keyed.length, 2);
+  await removeKey.evaluate((el) => el.click());
+  assert.equal((await settings()).apiKey, "sk-example");
+  await restored.getByTitle("Back to chat").click();
+  await control("Resume queue").click();
+  await restored.getByText("Answered with the key.").waitFor();
+  // Nothing needs it now. Undo leaves the chat as it was, and usable.
+  await openSettings();
+  await removeKey.click();
+  await until((s) => !s.apiKey);
+  await control("Undo").click();
+  await until((s) => s.apiKey);
+  await restored.getByTitle("Back to chat").click();
+  await write("Hold it again");
+  await restored.getByText("Working on it.").nth(1).waitFor();
+  await write("Wait for the key");
+  await queue.getByText("Wait for the key").waitFor();
+  const sentWithKey = keyed.length;
+  // Another window can take the key away at the same moment. The reply stops
+  // there, with no repair, and the queue waits below the reason.
+  await change({ provider: "codex", apiProvider: "", apiKey: "" });
+  await restored
+    .getByText("Set up this API provider again in Settings.")
+    .waitFor();
+  await queue.getByText("Queue paused").waitFor();
+  await queue.getByText("Wait for the key").waitFor();
+  assert.equal(keyed.length, sentWithKey);
+  await control("Remove queued message Wait for the key").click();
+  await control("New chat").click();
+  await change({ model: "example" });
+  await openSettings();
 
   // The folder asks in place, with no native dialog.
   restored.on("dialog", () => assert.fail("Unexpected native dialog"));
