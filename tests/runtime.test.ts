@@ -914,7 +914,7 @@ test("An app reads only the pages of the reader it declares", async () => {
 test("An app works with pages only on its sites, and a new site asks again", async () => {
   const { chrome, send } = setup();
   const tabs = [
-    { id: 1, url: "https://liftygtm.com/protected", active: true },
+    { id: 1, url: "https://crm.example/protected", active: true },
     { id: 2, url: "https://bank.example/", active: false },
   ];
   const ran: RecordMap[] = [];
@@ -941,11 +941,11 @@ test("An app works with pages only on its sites, and a new site asks again", asy
   });
   const app = (matches?: string[]) =>
     html({ surface: "background", capabilities: ["pages"], matches });
-  const lifty = ["https://liftygtm.com/*"];
-  const saved = await send("save", { html: app(lifty) });
+  const site = ["https://crm.example/*"];
+  const saved = await send("save", { html: app(site) });
   const asked = await send("run", saved);
   assert.deepEqual(asked.needsApproval, ["pages"]);
-  assert.deepEqual(asked.sites, lifty);
+  assert.deepEqual(asked.sites, site);
   await send("approve", { ...saved, capabilities: ["pages"] });
   let { token } = await send("run", saved);
 
@@ -963,12 +963,12 @@ test("An app works with pages only on its sites, and a new site asks again", asy
   // The same sites keep the approval, and one more takes it back.
   const same = await send("save", {
     ...saved,
-    html: app(lifty) + "<p>Edited</p>",
+    html: app(site) + "<p>Edited</p>",
   });
   assert.equal((await send("status", { summary: true })).running[saved.id], true);
   const wider = await send("save", {
     ...same,
-    html: app([...lifty, "https://mail.example/*"]),
+    html: app([...site, "https://mail.example/*"]),
   });
   assert.equal(
     (await send("status", { summary: true })).running[saved.id],
