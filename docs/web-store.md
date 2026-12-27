@@ -4,7 +4,7 @@
 
 Run `pnpm build:store` with the default production site. Load `build/store/` for local checks. The upload is `build/store-<version>.zip` with the manifest at its root and no development key. Use the original item `gihmahaakgnnodcmelejecbmahiaehja` to retain the ID, callback and existing data. For a custom output directory use `node scripts/store.mjs --out <folder>`.
 
-Check the [extension privacy notice](https://tansy-privacy.vercel.app/) and the [Business privacy page](https://tansy-business.vercel.app/privacy) against the release before requesting review. Confirm that the original listing and its data disclosures cover both flows. Chrome can ask existing users to accept access to all websites, notifications and native applications.
+Check the [privacy policy](https://tansy-business.vercel.app/privacy) against the release before requesting review. Confirm that the original listing and its data disclosures cover both flows. Chrome can ask existing users to accept access to all websites, notifications and native applications.
 
 ## Store description
 
