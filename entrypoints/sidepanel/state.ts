@@ -59,6 +59,9 @@ export type Chat = Selection & {
   updatedAt: number;
   messages: Message[];
   queue?: Pending[];
+  // The queued message open in a composer. It is not sent until the edit ends.
+  // `windowId` is there once its turn came, and the queue goes on from it then.
+  held?: { id: string; windowId?: number };
   interrupted?: boolean;
 };
 export type State = Selection & {
@@ -97,6 +100,10 @@ export type Action =
   | { type: "toolError"; id: string; text: string }
   | { type: "enqueue"; id: string; item: Pending }
   | { type: "discard"; id: string; itemId: string }
+  // Without an item, the edit is over.
+  | { type: "hold"; id: string; itemId?: string; windowId?: number }
+  // The edited message keeps its place, wherever it was moved meanwhile.
+  | { type: "update"; id: string; item: Pending }
   | { type: "move"; id: string; itemId: string; to: number }
   | { type: "clearQueue"; id: string; itemIds: string[] }
   // Undo of a removal. `ahead` are the messages that were in front of it.
@@ -247,6 +254,17 @@ function edit(state: State, id: string | undefined, change: (c: Chat) => Chat) {
   return {
     ...state,
     chats: state.chats.map((c) => (c.id === id ? change(c) : c)),
+  };
+}
+
+// A message that left the queue is no longer being edited.
+function requeued(chat: Chat, queue: Pending[] = []): Chat {
+  return {
+    ...chat,
+    queue,
+    held: queue.some((item) => item.id === chat.held?.id)
+      ? chat.held
+      : undefined,
   };
 }
 
@@ -488,9 +506,33 @@ export function reducer(
         return { ...chat, queue };
       });
     case "clearQueue":
+      return edit(state, action.id, (chat) =>
+        requeued(
+          chat,
+          chat.queue?.filter((item) => !action.itemIds.includes(item.id)),
+        ),
+      );
+    case "hold":
       return edit(state, action.id, (chat) => ({
         ...chat,
-        queue: chat.queue?.filter((item) => !action.itemIds.includes(item.id)),
+        held: action.itemId
+          ? {
+              id: action.itemId,
+              windowId:
+                action.windowId ??
+                (chat.held?.id === action.itemId
+                  ? chat.held.windowId
+                  : undefined),
+            }
+          : undefined,
+      }));
+    case "update":
+      return edit(state, action.id, (chat) => ({
+        ...chat,
+        queue: chat.queue?.map((q) =>
+          q.id === action.item.id ? action.item : q,
+        ),
+        held: chat.held?.id === action.item.id ? undefined : chat.held,
       }));
     case "requeue":
       return edit(state, action.id, (chat) => {
@@ -503,10 +545,12 @@ export function reducer(
         return { ...chat, queue };
       });
     case "discard":
-      return edit(state, action.id, (c) => ({
-        ...c,
-        queue: c.queue?.filter((item) => item.id !== action.itemId),
-      }));
+      return edit(state, action.id, (c) =>
+        requeued(
+          c,
+          c.queue?.filter((item) => item.id !== action.itemId),
+        ),
+      );
     case "clear":
       return unfinished(state, state.chats)
         ? state
@@ -571,6 +615,7 @@ export function reducer(
         // A CLI session that only holds the replaced attempt starts over too.
         sessionId: kept.length ? chat.sessionId : undefined,
         interrupted: true,
+        held: chat.held && { id: chat.held.id },
         queue: action.queued ? chat.queue?.slice(1) : chat.queue,
         updatedAt: Date.now(),
         messages: [

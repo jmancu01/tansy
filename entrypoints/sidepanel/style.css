@@ -747,46 +747,39 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
 .latest:active, .pick button:active { transform: scale(0.95); }
 .say pre code { padding: 0; border-radius: 0; background: none; font: inherit; }
 
-/* Queued messages: the top of the composer, above the message being written. */
-.queue { --row: 34px; padding-bottom: var(--s2); border-bottom: 1px solid var(--line); }
-.queue header { display: flex; align-items: center; gap: var(--s1); padding-left: var(--s2); }
-.queue h2 { flex: 1; min-width: 0; font-size: var(--t-m); white-space: nowrap; }
-.queue h2 small { margin-left: 6px; font-weight: 400; font-variant-numeric: tabular-nums; }
-/* Half a row shows that there are more, and the edge fades until the last one. */
-.queue ol {
-  max-height: calc(var(--row) * 3.5); margin-top: var(--s1); overflow: auto; overscroll-behavior: contain; scrollbar-width: none;
-  mask: linear-gradient(transparent, #000 var(--above) calc(100% - var(--below)), transparent);
-  animation: queue-edges linear; animation-timeline: scroll(self);
-}
-@media (min-height: 700px) { .queue ol { max-height: calc(var(--row) * 4.5); } }
-#view[data-docked] .queue ol { max-height: calc(var(--row) * 2.5); }
-@property --above { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --below { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@keyframes queue-edges { 0% { --above: 0px; --below: 20px; } 10%, 90% { --above: 20px; --below: 20px; } 100% { --above: 20px; --below: 0px; } }
-.queue li { display: flex; align-items: center; min-height: var(--row); padding: 0 2px 0 var(--s2); border-radius: var(--r-m); transition: opacity 160ms ease, transform 220ms var(--out), background-color 150ms ease; }
-.queue li[draggable="true"] { cursor: grab; }
-.queue li[data-dragged] { background: var(--fill-press); cursor: grabbing; }
-.queue li:focus-visible { outline-offset: -2px; }
-.queue li > i { flex: none; min-width: 22px; font-style: normal; font-size: var(--t-s); font-variant-numeric: tabular-nums; color: var(--ink-2); }
-.queue li > img { width: 26px; height: 26px; margin-right: var(--s2); object-fit: cover; }
-.queue li > div { flex: 1; min-width: 0; padding: 3px 0; line-height: 18px; }
-.queue li :is(span:not(.i), small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.queue li small { line-height: 16px; }
-.queue li .ib { width: 30px; height: 30px; color: var(--ink-2); }
-/* Their larger press area would make a short list scroll. */
-.queue li .ib::before { inset: 0; }
-.queue li .ib svg { width: 15px; height: 15px; }
+/* Queued messages: what the conversation says next. They look like the person's
+   messages, dashed and empty until they are sent. */
+.queue { margin-top: 24px; }
+.queue li { position: relative; display: flex; flex-direction: column; align-items: flex-end; border-radius: var(--r-l); transition: opacity 160ms ease, transform 220ms var(--out); }
+.queue li + li { margin-top: var(--s3); }
+.queue li:focus-visible { outline-offset: 4px; }
+.unsent { display: flex; flex-direction: column; gap: var(--s2); max-width: 85%; padding: 9px 14px; border: 1px dashed var(--mark); border-radius: 18px; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-editing] > .unsent { border-color: var(--ink); color: var(--ink); }
+.unsent :is(.thumbs, .picks, .references) { margin: 0; padding: 0; justify-content: flex-start; }
+.unsent .thumb .view { width: 44px; height: 44px; border-radius: var(--r-s); }
+.queue .acts { display: flex; align-items: center; max-width: 100%; margin: 2px -7px 0 0; color: var(--ink-2); font-size: var(--t-s); }
+.queue .acts .ib svg { width: 15px; height: 15px; stroke-width: 1.8; }
+.queue .acts span { padding: 0 var(--s1); }
+.queue .acts [aria-disabled] { opacity: 0.35; cursor: default; }
+.queue footer { min-height: var(--h-s); display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--s1); margin-right: -7px; }
+.queue footer:not(:has(button, svg)) { min-height: 0; }
+.queue footer [role="status"] { display: flex; align-items: center; gap: 6px; margin-right: auto; font-size: var(--t-s); color: var(--ink-2); }
+.queue [data-ui="button"] { color: var(--ink-2); }
+.queue footer [aria-expanded="true"] svg { transform: rotate(180deg); }
+.queue footer svg { transition: transform 150ms ease; }
 @starting-style { .queue li { opacity: 0; transform: translateY(8px); } }
 @media (hover: hover) and (pointer: fine) {
-  .queue li:not([aria-hidden]):hover { background: var(--fill); }
-  .queue li .ib:hover { color: var(--ink); }
+  .queue :is(.ib, [data-ui="button"]):not([aria-disabled]):hover { color: var(--ink); }
+  .queue .ib[aria-disabled]:hover { background: none; }
 }
 /* The queue button arrives beside Stop, so Stop never moves out of reach. */
 #go { display: flex; gap: 6px; }
 .add-queue { transition: opacity 140ms ease, transform 180ms var(--out); }
 @starting-style { .add-queue { opacity: 0; transform: scale(0.85); } }
 [data-still] .queue li, [data-still] .add-queue { transition-property: opacity; }
-@media (prefers-reduced-motion: reduce) { .queue li, .add-queue { transition-property: opacity, background-color; } }
+@media (prefers-reduced-motion: reduce) { .queue li, .add-queue { transition-property: opacity; } .queue footer svg { transition: none; } }
+/* A round button cannot say what it resumes. */
+.ui form[data-ui="ask"] .resume { display: flex; align-items: center; gap: 6px; width: auto; padding: 0 14px 0 11px; border-radius: 17px; font-size: var(--t-m); }
 /* While you write a follow-up, queuing it is the main action and Stop steps back. */
 #go:has(.add-queue) [aria-label="Stop response"] { background: var(--fill); color: var(--ink); }
 

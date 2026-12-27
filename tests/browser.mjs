@@ -141,6 +141,12 @@ try {
   };
   const done = () => panel.getByTitle("Send message").waitFor();
   const ready = () => panel.locator(".ready").waitFor();
+  // Resume takes the place of Stop, and ignores the clicks meant for that one.
+  const resume = async () => {
+    await button("Resume").waitFor();
+    await panel.waitForTimeout(550);
+    await button("Resume").click();
+  };
   await panel.goto("chrome-extension://" + id + "/sidepanel.html");
   await ready();
   assert.equal(
@@ -213,6 +219,7 @@ try {
     await panel.locator("#past").getByText(title, { exact: true }).click();
   };
   const pending = panel.getByRole("region", { name: "Queued messages" });
+  const waiting = () => pending.locator(".unsent > p").allInnerTexts();
   await panel.getByTitle("New chat").click();
   await send("Wait");
   await panel.getByText("Hello 🌊").waitFor();
@@ -241,7 +248,7 @@ try {
   assert.match(await model.getAttribute("title"), /Wait for the reply/);
   // Nothing in a row or a sent message waits for the pointer.
   await panel.mouse.move(0, 0);
-  for (const name of ["Stop and send next", "Edit queued message"])
+  for (const name of ["Send now", "Edit queued message"])
     assert.equal(
       await pending
         .getByRole("button", { name })
@@ -272,8 +279,14 @@ try {
   await panel.waitForFunction(
     () => document.querySelector("#msg").value === "Second queued",
   );
-  await message.press("Enter");
-  await pending.getByText("Second queued").waitFor();
+  // It keeps its place while it is edited.
+  await pending.getByText("Editing in the composer").waitFor();
+  assert.deepEqual(await waiting(), ["First queued", "Second queued"]);
+  assert.equal(await button("Clear queue").count(), 0);
+  await button("Update queued message").click();
+  await pending.getByText("Editing").waitFor({ state: "detached" });
+  assert.equal(await message.inputValue(), "");
+  assert.deepEqual(await waiting(), ["First queued", "Second queued"]);
   await button("New chat").click();
   await send("Parallel wait");
   await panel.getByText("Still running").waitFor();
@@ -291,11 +304,13 @@ try {
   await clearAll.getByText("A chat is running").waitFor();
   await panel.keyboard.press("Escape");
   await runs.getByRole("button", { name: /^Wait ·/ }).click();
-  await button("Stop response").click();
+  // Clicking Stop again must not resume what waits.
+  await button("Stop response").click({ clickCount: 3, delay: 60 });
   await button("Resume").waitFor();
+  await pending.getByText("Queue paused").waitFor();
   await runs.getByRole("button", { name: /^Parallel wait ·/ }).waitFor();
   assert.equal(await runs.getByRole("button").count(), 1);
-  await button("Resume").click();
+  await resume();
   await openRecent("Parallel wait");
   await button("Stop response").waitFor();
   const records = await waitForChats((chats) => {
@@ -320,7 +335,7 @@ try {
   await send("After failure");
   await pending.getByText("After failure").waitFor();
   await button("Stop response").click();
-  await button("Resume").click();
+  await resume();
   await panel.getByText(/Fake failure detail/).waitFor();
   await button("Resume").waitFor();
   await panel.reload();
@@ -441,7 +456,7 @@ try {
   await button("Resume").waitFor();
   await site.goto(siteUrl + "?different=1");
   await site.bringToFront();
-  await button("Resume").click();
+  await resume();
   await panel.getByText(/target tab closed or changed/).waitFor();
   assert.equal(await panel.getByText("New target is Videos").count(), 0);
   await site.goto(siteUrl);
@@ -550,8 +565,8 @@ try {
   await send("Remove three");
   const rows = pending.locator("li");
   await rows.nth(2).getByText("Remove three").waitFor();
-  // The queue is part of the composer and only names another site.
-  assert.equal(await panel.locator("#ask .queue").count(), 1);
+  // The queue ends the conversation and only names another site.
+  assert.equal(await panel.locator(".log > .queue:last-child").count(), 1);
   assert.equal(await rows.locator("small").count(), 0);
   // The rows around a removed one wait for the pointer to leave.
   const removeOf = (name) =>
@@ -563,7 +578,7 @@ try {
   await removeOf("Remove two").click();
   await removeOf("Remove two").waitFor({ state: "detached" });
   assert.deepEqual([await top("Remove one"), await top("Remove three")], places);
-  await panel.mouse.move(5, 200);
+  await panel.mouse.move(200, 20);
   await rows.nth(2).waitFor({ state: "detached" });
   await undo.click();
   await rows.nth(1).getByText("Remove two").waitFor();
@@ -572,11 +587,11 @@ try {
   await removeOf("Remove two").waitFor({ state: "detached" });
   assert.match(
     await panel.evaluate(() => document.activeElement.ariaLabel),
-    /^2 of 2: Remove three/,
+    /^Queued message 2 of 2, not sent: Remove three/,
   );
   await undo.click();
   await rows.nth(1).getByText("Remove two").waitFor();
-  const clear = pending.getByRole("button", { name: "Clear", exact: true });
+  const clear = pending.getByRole("button", { name: "Clear queue" });
   await clear.click();
   await pending.waitFor({ state: "detached" });
   // The reply stops before Undo: the queue comes back in order and paused.
@@ -584,7 +599,7 @@ try {
   await done();
   await undo.click();
   await button("Resume").waitFor();
-  assert.deepEqual(await pending.locator("li > div > span").allInnerTexts(), [
+  assert.deepEqual(await waiting(), [
     "Remove one",
     "Remove two",
     "Remove three",
@@ -600,7 +615,7 @@ try {
   await send("Wait after reload");
   await panel.getByText("Still running").nth(1).waitFor();
   await send("Button queued");
-  await pending.getByRole("button", { name: "Stop and send next" }).click();
+  await pending.getByRole("button", { name: "Send now" }).click();
   await panel.getByText(/^Button queued [a-f0-9-]+$/).waitFor();
   await done();
   await send("Wait after reload");
@@ -609,7 +624,123 @@ try {
   await message.press("Control+Enter");
   await panel.getByText(/^Shortcut queued [a-f0-9-]+$/).waitFor();
   await done();
-  console.log("Queue reorder, edit, clear and both send-now controls passed.");
+  await send("Wait after reload");
+  await panel.getByText("Still running").nth(3).waitFor();
+  await send("Next queued");
+  await pending.getByText("Next queued").waitFor();
+  await message.press("Control+Shift+Enter");
+  await panel.getByText(/^Next queued [a-f0-9-]+$/).waitFor();
+  await done();
+  console.log("Queue reorder, edit, clear and the send-now controls passed.");
+
+  await button("New chat").click();
+  await site.evaluate(() => delete document.body.dataset.hold);
+  await send("Hold videos");
+  await site.waitForFunction(() => document.body.dataset.hold === "yes");
+  for (const text of ["First", "Second", "Third"]) {
+    await send(text + " queued");
+    await pending.getByText(text + " queued").waitFor();
+  }
+  await send("Fourth queued");
+  await pending.getByText("Show all 4 queued").waitFor();
+  assert.deepEqual(await waiting(), ["First queued", "Second queued"]);
+  // Moving the last one on screen down opens the list, and nothing else moves.
+  const placeOf = async (text) => (await pending.getByText(text).boundingBox()).y;
+  const firstPlace = await placeOf("First queued");
+  const down = await button("Move down Second queued").boundingBox();
+  await panel.mouse.click(down.x + 10, down.y + 10);
+  await pending.locator("li").nth(2).getByText("Second queued").waitFor();
+  assert.equal(await placeOf("First queued"), firstPlace);
+  // Another message is under the pointer now, but the same one moves on.
+  await panel.mouse.click(down.x + 10, down.y + 10);
+  await pending.locator("li").nth(3).getByText("Second queued").waitFor();
+  assert.deepEqual(
+    await waiting(),
+    ["First", "Third", "Fourth", "Second"].map((n) => n + " queued"),
+  );
+  assert.equal(
+    await button("Move down Second queued").getAttribute("title"),
+    "Already the last one",
+  );
+  await button("Show fewer").click();
+  assert.deepEqual(await waiting(), ["First queued", "Third queued"]);
+
+  // An edited message waits when its turn comes, even after it moved. The
+  // queue goes on from it, in order, once it is updated.
+  await message.fill("Keep writing");
+  await button("Edit queued message First queued").click();
+  await pending.getByText("Editing in the composer").waitFor();
+  assert.equal(await message.inputValue(), "First queued");
+  await message.fill("First changed queued");
+  await button("Move up Third queued").click();
+  await pending.locator("li").first().getByText("Third queued").waitFor();
+  await site.evaluate(() => document.dispatchEvent(new Event("release")));
+  await panel.getByText(/^Third queued [a-f0-9-]+$/).waitFor();
+  await waitForChats(
+    ([chat]) => chat.held?.windowId !== undefined && !chat.interrupted,
+  );
+  await button("Stop response").waitFor({ state: "detached" });
+  assert.equal(await panel.locator(".turn.user").count(), 2);
+  assert.equal(await pending.getByText("Queue paused").count(), 0);
+  await message.press("Enter");
+  await panel.getByText(/^Second queued [a-f0-9-]+$/).waitFor();
+  await done();
+  assert.equal(await message.inputValue(), "Keep writing");
+  assert.deepEqual(await panel.locator(".turn.user .me").allInnerTexts(), [
+    "Hold videos",
+    "Third queued",
+    "First changed queued",
+    "Fourth queued",
+    "Second queued",
+  ]);
+
+  // Cancel leaves the message and the draft as they were.
+  await message.fill("");
+  await send("Wait after reload");
+  await panel.getByText("Still running").waitFor();
+  await send("One queued");
+  await pending.getByText("One queued").waitFor();
+  await message.fill("Keep writing");
+  await message.press("Alt+ArrowUp");
+  await button("Cancel editing").waitFor();
+  await message.fill("Not this");
+  // The buttons that take each other's place ignore a second click.
+  await button("Cancel editing").dblclick();
+  await button("Edit queued message One queued").dblclick({ delay: 60 });
+  await button("Cancel editing").click({ delay: 600 });
+  assert.equal(await message.inputValue(), "Keep writing");
+  assert.deepEqual(await waiting(), ["One queued"]);
+  // It can leave the queue from another window. The edit is not lost.
+  await message.press("Alt+ArrowUp");
+  await button("Cancel editing").waitFor();
+  await message.fill("My edit");
+  await panel.evaluate(async () => {
+    const { chats } = await chrome.storage.local.get("chats");
+    const port = chrome.runtime.connect({ name: "tansy-chat" });
+    await new Promise((resolve) => {
+      port.onMessage.addListener((m) => m.type === "ack" && resolve());
+      const { id, queue } = chats[0];
+      const command = { type: "discard", id, itemId: queue[0].id };
+      port.postMessage({ token: "gone", command });
+    });
+    port.disconnect();
+  });
+  await panel.getByText("That message left the queue").waitFor();
+  assert.equal(await message.inputValue(), "My edit\nKeep writing");
+  // Closing the panel ends the edit, and the message only waits its turn.
+  await message.fill("");
+  await send("Two queued");
+  await pending.getByText("Two queued").waitFor();
+  await message.press("ArrowUp");
+  await button("Cancel editing").waitFor();
+  await panel.reload();
+  await ready();
+  await button("Edit queued message Two queued").waitFor();
+  await waitForChats(([chat]) => !chat.held && chat.queue.length === 1);
+  await button("Send now").click();
+  await panel.getByText(/^Two queued [a-f0-9-]+$/).waitFor();
+  await done();
+  console.log("A queued message is edited in place and never sent meanwhile.");
 
   // An app error in the chat can be fixed during a later reply. The fix waits
   // in the queue once, and what the user is writing stays.
@@ -658,7 +789,10 @@ try {
   assert.equal(await message.inputValue(), "Still writing");
   assert.equal(await attached.count(), 1);
   await button("Stop response").click();
-  await button("Resume").click();
+  // A draft keeps the send button, so the message itself goes on.
+  await pending.getByText("Queue paused").waitFor();
+  assert.equal(await button("Resume").count(), 0);
+  await pending.getByRole("button", { name: "Send now" }).click();
   await pending.waitFor({ state: "detached" });
   const [fixed] = await waitForChats(
     ([chat]) => !chat.interrupted && chat.messages.length === 7,

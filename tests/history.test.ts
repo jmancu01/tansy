@@ -137,6 +137,44 @@ test("Undo puts queued messages back in place without starting them", () => {
   assert.deepEqual(ids(idle), ["a"]);
 });
 
+test("An edited queued message is held until its edit ends", () => {
+  const item = (id: string, text = id): Pending => ({
+    id,
+    text,
+    picks: [],
+    images: [],
+    connectors: [],
+  });
+  const id = "test";
+  let state = reducer(initial, { type: "start", id, prompt: "Prompt" });
+  for (const name of ["a", "b"])
+    state = reducer(state, { type: "enqueue", id, item: item(name) });
+  state = reducer(state, { type: "hold", id, itemId: "a" });
+  state = reducer(state, { type: "done", chatId: id });
+  state = reducer(state, { type: "hold", id, itemId: "a", windowId: 7 });
+  // The same panel holds it again after a new connection.
+  state = reducer(state, { type: "hold", id, itemId: "a" });
+  assert.deepEqual(state.chats[0]!.held, { id: "a", windowId: 7 });
+  // Nobody edits it after a restart.
+  assert.equal(normalize(state.chats)[0]!.held, undefined);
+
+  const moved = reducer(state, { type: "move", id, itemId: "a", to: 1 });
+  const { queue, held } = reducer(moved, {
+    type: "update",
+    id,
+    item: item("a", "changed"),
+  }).chats[0]!;
+  assert.deepEqual(
+    queue!.map((q) => q.text),
+    ["b", "changed"],
+  );
+  assert.equal(held, undefined);
+  assert.equal(
+    reducer(state, { type: "discard", id, itemId: "a" }).chats[0]!.held,
+    undefined,
+  );
+});
+
 test("Retry replaces just the failed builder turn", () => {
   const start = { type: "start", id: "test", prompt: "Prompt" } as const;
   let state = reducer({ ...initial, access: "restricted" }, start);

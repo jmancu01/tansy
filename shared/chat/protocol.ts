@@ -42,6 +42,8 @@ export type Command =
       windowId: number;
     }
   | { type: "stop"; id: string; turn: string }
+  // Holds a queued message while it is edited, or lets it go without an item.
+  | { type: "hold"; id: string; itemId?: string }
   | {
       type: "answer";
       id: string;
@@ -57,6 +59,7 @@ export type Command =
           | "discard"
           | "move"
           | "clearQueue"
+          | "update"
           | "requeue"
           | "clear"
           | "remove"

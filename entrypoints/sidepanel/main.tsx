@@ -614,6 +614,17 @@ function Root({
       control({ type: "stop", id: state.active, turn: live.turn });
   }
 
+  // An older connector would drop the images.
+  function takes(images: Image[]) {
+    const { api, host = 0 } = current.current;
+    if (!images.length || api || host >= HOST_VERSION) return true;
+    dispatch({
+      type: "notice",
+      message:
+        "Update the connector to send images: Settings, then Setup and permissions.",
+    });
+    return false;
+  }
   const sending = useRef(new Set<string>());
   async function send(
     text: string,
@@ -633,14 +644,7 @@ function Root({
       chatConnection !== "ready"
     )
       return false;
-    if (images.length && !s.api && (s.host ?? 0) < HOST_VERSION) {
-      dispatch({
-        type: "notice",
-        message:
-          "Update the connector to send images: Settings, then Setup and permissions.",
-      });
-      return false;
-    }
+    if (!takes(images)) return false;
     const enqueue =
       !!id &&
       (s.running.has(id) ||
@@ -960,6 +964,28 @@ function Root({
         return () => back([itemId]);
       } catch (error) {
         dispatch({ type: "notice", message: (error as Error).message });
+      }
+    },
+    held: chat?.held?.id,
+    paused: !busy && !!chat?.queue?.length && chat.held?.windowId === undefined,
+    async hold(itemId?: string) {
+      if (!chat) return false;
+      try {
+        await request({ type: "hold", id: chat.id, itemId });
+        return true;
+      } catch (error) {
+        dispatch({ type: "notice", message: (error as Error).message });
+        return false;
+      }
+    },
+    async update(item: Pending) {
+      if (!chat || !takes(item.images)) return false;
+      try {
+        await request({ type: "update", id: chat.id, item });
+        return true;
+      } catch (error) {
+        dispatch({ type: "notice", message: (error as Error).message });
+        return false;
       }
     },
     move(itemId: string, to: number) {
