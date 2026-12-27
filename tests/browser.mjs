@@ -172,6 +172,32 @@ try {
   await message.fill("");
   assert.equal(await height(), initialHeight);
 
+  // A downloaded version is offered only while a restart loses nothing.
+  const downloaded = (updateReady) =>
+    panel.evaluate(
+      (updateReady) =>
+        updateReady
+          ? chrome.storage.session.set({ updateReady })
+          : chrome.storage.session.remove("updateReady"),
+      updateReady,
+    );
+  const offer = panel.getByRole("button", { name: "Update now" });
+  await downloaded("9.9.9");
+  await offer.waitFor();
+  await panel.getByText("Tansy 9.9.9 is ready").waitFor();
+  await message.fill("Not sent yet");
+  await offer.waitFor({ state: "detached" });
+  await message.fill("");
+  await offer.waitFor();
+  await send("Wait");
+  await panel.getByText("Hello 🌊").waitFor();
+  assert.equal(await offer.count(), 0);
+  await panel.getByRole("button", { name: "Stop response" }).click();
+  await offer.waitFor();
+  await downloaded();
+  await offer.waitFor({ state: "detached" });
+  await panel.getByTitle("New chat").click();
+
   await send("Hi");
   await panel.getByText("Hello 🌊", { exact: true }).waitFor();
   await done();

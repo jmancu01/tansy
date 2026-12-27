@@ -3,7 +3,7 @@
 // legacy fixture are built for that site in their own folders and
 // go through the same steps. There is no local connector and no model, and Allow
 // User Scripts is on only where an app works with pages.
-//   node tests/links.mjs [full | store | pages | tabs | updates | services]
+//   node tests/links.mjs [full | store | pages | tabs | updates | services | versions]
 //   SHOTS=dir  also saves screenshots at 320 and 420 px, in a folder per build
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
@@ -116,8 +116,10 @@ button.onclick = async () => { window.answer = await ask({ type: "tansy:open", a
 </script>`;
 const requests = [];
 const site = createServer((request, response) => {
-  const [, a, share, name] = request.url.split("/");
+  const { pathname, search } = new URL(request.url, "http://localhost");
+  const [, a, share, name] = pathname.split("/");
   if (name === "app.json") {
+    assert.match(search, /^(\?tansy=\d+(\.\d+)+)?$/);
     if (share === "harbor-1") requests.push(request.headers);
     const app = served[share];
     if (typeof app === "function") return app(response);
@@ -1959,6 +1961,69 @@ async function pagesJourney() {
   }
 }
 
+async function gone(chrome, { targetId }) {
+  for (let left = 50; left; left--) {
+    const { targetInfos } = await chrome.cdp("Target.getTargets");
+    if (!targetInfos.some((target) => target.targetId === targetId)) return;
+    await sleep(100);
+  }
+  throw Error("The panel is still open.");
+}
+
+// Chrome never updates an unpacked folder, so the event of a downloaded version
+// comes from the test, and Tansy restarts as the same version.
+async function versionsJourney() {
+  served["renew-1"] = harbor;
+  // Chrome turns an unpacked folder off when it restarts without developer mode,
+  // which comes with the switch for user scripts.
+  const { chrome, worker, tab, panel, shoot, stored } = await stage(
+    "renew-1",
+    { userScripts: true },
+  );
+  try {
+    const { version } = read(join(builds.full, "manifest.json"));
+    const update = () =>
+      tab.ev(`ask({ type: "tansy:update" }).then((r) => JSON.stringify(r))`);
+    const refused = (error) => JSON.stringify({ ok: false, error });
+    const downloaded = () =>
+      worker.ev(`chrome.runtime.onUpdateAvailable.dispatch({version:"9.9.9"})`);
+    const notice = `[...document.querySelectorAll(".err")].find(e=>e.textContent.includes("Tansy 9.9.9 is ready"))`;
+
+    // Nothing newer to install.
+    assert.equal(await update(), refused("NO_UPDATE"));
+
+    // Tansy's own panel offers it.
+    await worker.ev(
+      "chrome.windows.getAll().then(ws => Promise.all(ws.map(w => chrome.storage.session.set({['linkedPanel:'+w.id]: ''}))))",
+    );
+    await panel.until(`!document.querySelector("iframe")`);
+    await downloaded();
+    await panel.until(`!!${notice}`);
+    await shoot("ready");
+    const kept = Object.keys(await stored()).sort();
+
+    await tab.ev("window.before = true");
+    // From the site, which hears back before Tansy restarts.
+    assert.equal(await update(), JSON.stringify({ ok: true }));
+    // Its panel closes with it. The offer goes, and what was saved stays.
+    await gone(chrome, panel);
+    // The page loads again by itself, as it cannot reach Tansy until then.
+    await tab.until(
+      `!window.before && ${text("open")} === "Open ${version}"`,
+      15000,
+    );
+    const next = await find(chrome, "service_worker", base + "background.js");
+    assert.deepEqual(
+      await next.ev("chrome.storage.session.get('updateReady')"),
+      {},
+    );
+    const after = Object.keys(await next.ev("chrome.storage.local.get()"));
+    for (const key of kept) assert(after.includes(key), key);
+  } finally {
+    await chrome.close();
+  }
+}
+
 const journeys = {
   // Both use the same link, so one goes after the other.
   full: async () => {
@@ -1969,6 +2034,7 @@ const journeys = {
   tabs: tabsJourney,
   updates: updatesJourney,
   services: servicesJourney,
+  versions: versionsJourney,
 };
 const says = {
   full: "A link opens a business's app in the panel, each one stays apart, and the links-only 0.3.0 fixture upgrades to unified Tansy with its session.",
@@ -1979,6 +2045,7 @@ const says = {
     "An open panel takes a new version and the end of an app without losing work.",
   services:
     "An app works with two services or none, and today's packages turn into either.",
+  versions: "A newer Tansy is offered in the panel, and a site can ask for it.",
 };
 const only = process.argv[2];
 try {

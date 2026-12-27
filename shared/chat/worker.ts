@@ -554,4 +554,7 @@ export function registerChats() {
       }),
     );
   });
+
+  return () =>
+    !!(jobs.size || naming.size || pendingWrites || timer || editors.size);
 }

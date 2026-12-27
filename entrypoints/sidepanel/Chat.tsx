@@ -32,6 +32,7 @@ import {
 import { useLibrary, ToolPreview, Writing } from "./library";
 import type { Approval } from "./builder";
 import { copyText } from "../../extension/connect.js";
+import { onReadyUpdate, readyUpdate } from "../../shared/updates";
 import type { Selection } from "./state";
 import { appKey, type CatalogApp } from "../../shared/catalog";
 import type { Picked } from "../../shared/inspection";
@@ -742,6 +743,19 @@ export function ChatView({
       );
   }
   const written = !!draft.trim() || images.length > 0;
+  // A restart would lose what is written here or for any other page.
+  const [newer, setNewer] = useState<string>();
+  useEffect(() => {
+    void readyUpdate().then(setNewer);
+    return onReadyUpdate(setNewer);
+  }, []);
+  const unsent =
+    written ||
+    !!editing ||
+    [...options.drafts].some(
+      ([key, { text, images }]) =>
+        key !== options.composerKey && (text.trim() || images.length),
+    );
   const [dismissed, dismiss] = useState("");
   const connect =
     picking ||
@@ -916,6 +930,17 @@ export function ChatView({
     !filled && !app && !docked && !composing && !queue.items.length
       ? solve
       : undefined;
+  const renew = newer && !state.running.size && !unsent && (
+    <Note tone="ok">
+      <p>Tansy {newer} is ready. Updating closes this panel.</p>
+      <button
+        className="btn small press"
+        onClick={() => browser.runtime.reload()}
+      >
+        Update now
+      </button>
+    </Note>
+  );
   const alerts = (
     <>
       {/* The app's settings say what is wrong by themselves. */}
@@ -925,6 +950,7 @@ export function ChatView({
           openSettings={() => setDetails(true)}
         />
       )}
+      {renew}
       {options.chatConnection === "unavailable" && (
         <Note tone="warn">
           <p>
@@ -1677,6 +1703,7 @@ export function ChatView({
             </>
           ) : needsSetup ? (
             <div className="empty">
+              {renew}
               <Blank
                 tiles={["color", "eye-off"]}
                 title="Get started with Tansy"

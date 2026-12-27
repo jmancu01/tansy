@@ -36,7 +36,7 @@ Tansy lets people run and customize browser tools in Chrome, including personal 
 
 - Account and authentication information includes API keys, access codes, OAuth grants and service or workspace identifiers. The extension stores local credentials and authenticates with the selected services.
 - Linked apps that declare page access can read and change pages on the sites named before the user agrees, after the user enables Allow User Scripts. When the same screen says so, they can also open those pages and go through them on their own, or run on every visit to them, including while the panel is closed. They can send what they read to their services.
-- While a linked app is open, Tansy asks its site for a newer version every five minutes. The request carries the app's identifier, without cookies or user data.
+- While a linked app is open, Tansy asks its site for a newer version every five minutes. The request carries the app's identifier and Tansy's version, without cookies or user data.
 - Website content and user activity can include page text, forms, selections, screenshots, tab URLs, actions, chats, attachments and tool outputs. These can include personal identifiers and private communications. A configured agent, cloud server or model provider can process this context.
 - When a person writes in the chat of an open app, the message carries the text the app shows and what its controls are set to, never a password field. It goes to the agent or provider of that chat.
 - A small model of the same account writes the title of each chat from the start of its first message, with the site it is about, unless page context is off, and the name of its app.

@@ -257,7 +257,9 @@ async function replace(now: Linked, app: Package, agreed: boolean) {
 // The app as the site has it now, or nothing when the site turned it off. Only
 // that exact answer does: any failure throws, and the kept copy goes on.
 async function download(share: string) {
-  const response = await fetch(`${site}/a/${share}/app.json`, {
+  // The site can ask people with an old Tansy to update it.
+  const { version } = browser.runtime.getManifest();
+  const response = await fetch(`${site}/a/${share}/app.json?tansy=${version}`, {
     credentials: "omit",
     redirect: "error",
     referrerPolicy: "no-referrer",

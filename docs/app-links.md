@@ -35,7 +35,7 @@ An update of the same item preserves linked apps, sign-ins and drafts. The unifi
 
 The site provides HTML and JavaScript. The following steps describe how the extension runs that code and handles its requests.
 
-1. **Download.** `download` in `shared/linked.ts` reads `<site>/a/<share>/app.json` from the one site in the manifest. `readPackage` in `branded/app.ts` refuses it unless it is a known format, with a fixed list of the operations of each service. Each operation has its method, its route and the shape of its input and output. It is stored as data.
+1. **Download.** `download` in `shared/linked.ts` reads `<site>/a/<share>/app.json?tansy=<version>` from the one site in the manifest. Versions before 0.7.0 send no `tansy`. `readPackage` in `branded/app.ts` refuses it unless it is a known format, with a fixed list of the operations of each service. Each operation has its method, its route and the shape of its input and output. It is stored as data.
 2. **Isolation.** The panel embeds `linked-sandbox.html` with only scripts enabled on the iframe. The document has an opaque origin, a restricted SDK and a policy starting with `default-src 'none'`. It allows the packaged scripts and evaluation of app code. It blocks direct fetches, external images and form submissions. The panel restricts frames to its own origin. `extension/isolate.js` removes WebRTC and the residual Chrome object before the app runs.
 3. **Bridge.** The app can only send messages to its panel, which passes them to the worker. `appCalls` in `branded/calls.ts` lists all the methods and refuses any other:
 
@@ -131,6 +131,8 @@ Changing from one to the other keeps what the person has: the sign-in and accoun
 
 A version of Tansy from before `pages`, `tabs`, `visit` or `services` refuses a package that has them. It keeps the copy it has, and cannot add the app for the first time.
 
+Chrome installs a new version of Tansy by itself, once no part of it is in use. When one is downloaded, the panel offers **Update now**, except while a chat is running or something is written and not sent. A site can require a minimum: it knows the version from `tansy:hello` and from the address of each download, and `tansy:update` installs the new one.
+
 ## What the site serves
 
 | Address | Content |
@@ -146,6 +148,7 @@ The page talks to Tansy with `chrome.runtime.sendMessage(<extension id>, message
 |---|---|
 | `{ type: "tansy:hello" }` | `{ ok: true, version }` |
 | `{ type: "tansy:open", app: "<share>" }` | `{ ok: true }` or `{ ok: false, error }` |
+| `{ type: "tansy:update" }` | `{ ok: true }` just before Tansy restarts as the newer version and loads the page again, or `{ ok: false, error }`: `NO_UPDATE` or `BUSY`. From 0.7.0 on |
 
 Send `tansy:open` straight from the click. Chrome opens a side panel only for a few seconds after one, and refuses with an error otherwise. The answer comes once the app is added. If the app cannot be added, the panel is already open and offers to try again.
 

@@ -1,10 +1,10 @@
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { zip } from "wxt";
+import { build } from "wxt";
 
 const site = "build/landing";
 await rm(site, { recursive: true, force: true });
 await mkdir(site, { recursive: true });
-await zip({ zip: { artifactTemplate: "landing/Tansy.zip" } });
+await build();
 
 // Publish only the welcome assets outside the installable extension.
 for (const file of [
