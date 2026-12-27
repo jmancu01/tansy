@@ -149,7 +149,6 @@
 .app-actions {
   display: flex;
   align-items: center;
-  transition: opacity 140ms ease;
 }
 .app-actions .err {
   position: fixed;
@@ -160,9 +159,6 @@
 @media (hover: hover) and (pointer: fine) {
   .scope:hover {
     background: var(--fill);
-  }
-  .phead:not(:hover, :has(:focus-visible)) .app-actions:not([data-show]) {
-    opacity: 0;
   }
 }
 #view[hidden] {
@@ -176,6 +172,8 @@
 }
 .app-panel {
   display: grid;
+  /* Titles are cut instead of widening the screen past its own buttons. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s3);
   font-size: 13px;
   text-align: start;
@@ -260,9 +258,6 @@
   font: 12px/1.6 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.confirm {
-  margin-top: 24px;
 }
 .say + .trail {
   margin-top: 12px;
@@ -445,6 +440,14 @@
 }
 #app-consent {
   overflow-wrap: anywhere;
+}
+#app-consent .btn.danger {
+  background: var(--danger);
+}
+@media (hover: hover) and (pointer: fine) {
+  #app-consent .btn.danger:hover {
+    background: color-mix(in srgb, var(--danger) 88%, #000);
+  }
 }
 #app-consent :is(p, ul) {
   margin-block: 12px;
@@ -651,7 +654,7 @@
 #warn > span { flex: 1 1 180px; }
 .pick small, .pick b { flex: none; white-space: nowrap; }
 .plain > h2:first-child { margin-top: 8px; }
-.plain > .note, .confirm > .note { margin-inline: 4px; }
+.plain > .note { margin-inline: 4px; }
 
 /* Settings is one flat list: rows on the page, no cards or tiles. A row shows its shape only under the pointer. */
 .settings h2 { margin: 8px 10px 4px; font: 500 12px/1.4 var(--sans); letter-spacing: 0; color: var(--ink-2); }

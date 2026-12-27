@@ -57,7 +57,11 @@ export function AppUndo({ app, busy }: { app: CatalogApp; busy: boolean }) {
         aria-label={`${action} to v${app.previous.version}`}
         disabled={busy || pending}
         onClick={() => void restore()}
-        title={`${action} to version ${app.previous.version} without AI`}
+        title={
+          busy
+            ? "Available when the current reply finishes"
+            : `${action} to version ${app.previous.version} without AI`
+        }
       >
         <Arrow size={17} aria-hidden="true" />
       </button>

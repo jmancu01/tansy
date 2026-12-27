@@ -33,12 +33,21 @@ export function AppPanel({
 }) {
   const { running, stop, remove } = useLibrary();
   const [error, setError] = useState("");
-  const [confirm, setConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const code = useRef<HTMLDialogElement>(null);
   const key = appKey(app);
   const on = !!running[key];
   const panel = app.surface === "panel";
   const synced = app.kind === "html" && app.source === "cli";
+  const wait = "Available when the current reply finishes";
+  // Why a feature cannot be removed right now.
+  const blocked = busy
+    ? wait
+    : app.kind === "site" && !app.enabled
+      ? "Start the app to remove features"
+      : canEdit
+        ? undefined
+        : "Connect a browser agent to remove features";
   return (
     <div className="app-panel" role="group" aria-label={app.name + " settings"}>
       {error && (
@@ -76,8 +85,8 @@ export function AppPanel({
                 type="button"
                 className="ib"
                 aria-label={`Remove ${feature.name} with AI`}
-                title={canEdit ? "Remove with AI" : "Connect a browser agent to remove features"}
-                disabled={busy || !canEdit || !app.enabled}
+                title={blocked ?? "Remove with AI"}
+                disabled={!!blocked}
                 onClick={() => {
                   setError("");
                   void removeFeature(feature.id).catch((e) => setError(e.message));
@@ -107,6 +116,7 @@ export function AppPanel({
             data-size="small"
             data-variant="ghost"
             aria-label="New chat about this app"
+            title={busy ? wait : undefined}
             disabled={busy}
             onClick={newChat}
           >
@@ -143,36 +153,28 @@ export function AppPanel({
           </>
         )}
       </dialog>
-      {!synced && !panel &&
-        (confirm ? (
-          <div className="confirm">
-            <p className="note">Delete this app? Its chats stay in your history.</p>
-            <div className="two-btn">
-              <button type="button" data-ui="button" data-variant="ghost" onClick={() => setConfirm(false)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                data-ui="button"
-                data-variant="danger"
-                onClick={async () => {
-                  try {
-                    await remove(app);
-                    removed();
-                  } catch (e) {
-                    setError((e as Error).message);
-                  }
-                }}
-              >
-                Delete app
-              </button>
-            </div>
-          </div>
-        ) : (
-          <button type="button" data-ui="button" data-size="small" data-variant="ghost" className="app-delete" onClick={() => setConfirm(true)}>
-            Delete app
-          </button>
-        ))}
+      {!synced && (
+        <button
+          type="button"
+          data-ui="button"
+          data-size="small"
+          data-variant="ghost"
+          className="app-delete"
+          disabled={deleting}
+          onClick={async () => {
+            setDeleting(true);
+            try {
+              await remove(app);
+              removed();
+            } catch (e) {
+              setDeleting(false);
+              setError((e as Error).message);
+            }
+          }}
+        >
+          Delete app
+        </button>
+      )}
     </div>
   );
 }

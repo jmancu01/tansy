@@ -217,6 +217,11 @@ export function mountLibrary(view, action, report) {
   }
   // Fades where it stood while the rows below close the gap.
   function leaveRow(li) {
+    // Keep the keyboard in the list when the row it was on goes away.
+    if (li.contains(document.activeElement))
+      (li.nextElementSibling ?? li.previousElementSibling)
+        ?.querySelector("button")
+        ?.focus({ preventScroll: true, focusVisible: S.still });
     if (S.still) return li.remove();
     li.style.top = li.offsetTop + "px";
     delete li.dataset.key;
@@ -244,7 +249,8 @@ export function mountLibrary(view, action, report) {
       toolMenu((S.menu = d.menu));
       return;
     }
-    if (d.delete && !d.sure) {
+    // Deleting can be undone. Removing an app from a link also ends its sign-in.
+    if (d.delete && S.tools[d.delete]?.linked && !d.sure) {
       b.dataset.sure = "1";
       b.textContent = b.textContent + " it?";
       return;

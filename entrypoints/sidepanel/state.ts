@@ -103,6 +103,8 @@ export type Action =
   | { type: "remove"; id: string }
   | { type: "link"; id: string; key: string }
   | { type: "unlink"; key: string }
+  // Undo of unlink, with the apps each chat had before it.
+  | { type: "relink"; key: string; chats: Record<string, string[]> }
   | {
       type: "start";
       id: string;
@@ -403,6 +405,18 @@ export function reducer(
             ? { ...c, appKeys: c.appKeys.filter((key) => key !== action.key) }
             : c,
         ),
+      };
+    case "relink":
+      return {
+        ...state,
+        chats: state.chats.map((c) => {
+          const before = action.chats[c.id];
+          if (!before || c.appKeys.includes(action.key)) return c;
+          const rest = before.filter((key) => key !== action.key);
+          // A chat that moved on to another app keeps that one first.
+          const same = rest.join("\n") === c.appKeys.join("\n");
+          return { ...c, appKeys: same ? before : [...c.appKeys, action.key] };
+        }),
       };
     case "reply":
       return edit(state, action.id, (c) =>

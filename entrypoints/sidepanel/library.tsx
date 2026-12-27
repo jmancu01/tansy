@@ -25,7 +25,7 @@ import { parseTool, previewable } from "../../extension/parse.js";
 
 import { command, type Tool } from "./tool-store";
 import { appKey, type CatalogApp } from "../../shared/catalog";
-import { deleteApp, saveApp } from "../../shared/apps";
+import { deleteApp, putBackApp, saveApp } from "../../shared/apps";
 type Inventory = {
   apps: Record<string, CatalogApp>;
   running: Record<string, boolean>;
@@ -247,6 +247,7 @@ export function LibraryProvider({
   setViewer,
   covered,
   busy,
+  keepLinks,
 }: {
   apps: Record<string, CatalogApp>;
   children: ReactNode;
@@ -257,6 +258,8 @@ export function LibraryProvider({
   // Another screen, such as Settings, is over the open app.
   covered: boolean;
   busy: (id: string) => boolean;
+  // Remembers which chats are about an app. Returns how to link them again.
+  keepLinks: (id: string) => () => Promise<void>;
 }) {
   const [active, setActive] = useState<Record<string, boolean>>({});
   const running = useMemo(() => {
@@ -390,8 +393,23 @@ export function LibraryProvider({
     }
   }
   async function remove(app: CatalogApp) {
-    if (app.kind === "site") await deleteApp(app.id, app.updatedAt);
-    else await command("remove", { id: app.id, updatedAt: app.updatedAt });
+    const { id, updatedAt } = app;
+    const key = appKey(app);
+    const relink = keepLinks(key);
+    const open = hasFrame(key);
+    let putBack: () => Promise<unknown>;
+    if (app.kind === "site") {
+      const deleted = await deleteApp(id, updatedAt);
+      putBack = () => putBackApp(deleted);
+    } else {
+      const removed = await command<object>("remove", { id, updatedAt });
+      putBack = () => command("putBack", { removed });
+    }
+    tell("App deleted", async () => {
+      await putBack();
+      await relink();
+      if (open) await latest.current.run(key, false, true);
+    });
   }
   const latest = useRef({ run, viewer, setViewer, onFailure });
   latest.current = { run, viewer, setViewer, onFailure };

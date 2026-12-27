@@ -133,6 +133,22 @@ test("A native HTML preview retains its CLI session, site link and streamed repl
   const detached = reducer(state, { type: "unlink", key: "clock" });
   assert.deepEqual(detached.chats[0]?.appKeys, ["site::site"]);
   assert.equal(detached.chats[0]?.messages.length, 2);
+
+  // Undoing the deletion puts the app back where it was in the chat.
+  const undo = {
+    type: "relink" as const,
+    key: "clock",
+    chats: { mixed: ["clock", "site::site"], gone: ["clock"] },
+  };
+  const back = reducer(detached, undo);
+  assert.deepEqual(back.chats, state.chats);
+  assert.deepEqual(reducer(back, undo).chats, back.chats);
+  const moved = reducer(detached, { type: "link", id: "mixed", key: "newer" });
+  assert.deepEqual(reducer(moved, undo).chats[0]?.appKeys, [
+    "newer",
+    "site::site",
+    "clock",
+  ]);
 });
 
 test("Legacy HTML and API chats stay restricted when reopened", () => {
