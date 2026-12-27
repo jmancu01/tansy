@@ -83,6 +83,10 @@ body {
 }
 #bar b {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* The other screens already show the logo and the name. */
 #bar:has(~ #app[hidden]) {

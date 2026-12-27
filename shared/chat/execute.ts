@@ -71,6 +71,7 @@ export async function execute({
       id,
       chat: history,
       references: item.references,
+      screen: item.screen,
       generate: chat.api ? generate : undefined,
       text,
       picks,
@@ -143,7 +144,7 @@ export async function execute({
       if (!page) context.tabId = undefined;
       const safePicks = picks.map((p) => ({ ...p, url: pageAddress(p.url) }));
       const prompt =
-        contextBlock(page, scope, safePicks, item.references) +
+        contextBlock(page, scope, safePicks, item.references, item.screen) +
         (text || imagesOnly);
       await cloudTurn({
         chat,
@@ -163,7 +164,7 @@ export async function execute({
           account: chat.account,
           model: chat.model,
           prompt:
-            contextBlock(tab, scope, picks, item.references) +
+            contextBlock(tab, scope, picks, item.references, item.screen) +
             (text || imagesOnly),
           ...(images.length ? { images } : {}),
           system: systemPrompt,

@@ -139,7 +139,7 @@ export function mountLibrary(view, action, report) {
       item = (attr, label, kind = "") =>
         `<li><button type="button" ${attr}="${esc(id)}" class="${kind}">${label}</button></li>`;
     $("#toolMenu").innerHTML =
-      `${t.description ? `<p>${esc(t.description)}</p>` : ""}<ul>${item("data-edit", t.linked ? "Make your own version" : t.source === "cli" ? "Edit a copy in chat" : "Edit in chat")}${S.running[id] && t.surface === "panel" ? item("data-end", "Stop") : ""}${item("data-code", "View code")}${t.source === "cli" ? "" : item("data-delete", t.linked ? "Remove" : "Delete", "danger")}</ul>`;
+      `${t.description ? `<p>${esc(t.description)}</p>` : ""}<ul>${item("data-edit", t.linked ? "Customize" : t.source === "cli" ? "Edit a copy in chat" : "Edit in chat")}${S.running[id] && t.surface === "panel" ? item("data-end", "Stop") : ""}${item("data-code", "View code")}${t.source === "cli" ? "" : item("data-delete", t.linked ? "Remove" : "Delete", "danger")}</ul>`;
   }
   function renderTools(view) {
     const fresh = !$("#tools");

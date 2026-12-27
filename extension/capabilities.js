@@ -28,7 +28,7 @@ export const CAPABILITIES = {
   system: 'Read CPU, memory and display info',
   network: 'Send and receive data from any website',
   ai: 'Call your AI provider (may cost money)',
-  pages: 'Run code inside any open page'
+  pages: 'Read and change pages'
   // </full>
 };
 

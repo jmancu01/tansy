@@ -154,7 +154,7 @@ export const browserTools = [
   {
     name: "save_app",
     description:
-      "Create an app or update the id read from list_apps. For direct site changes use CSS and/or JavaScript, matches and features. Chrome applies these on each visit and reloads matching tabs for verification. For SDK apps use only the complete html from the tool_guide format and optional id. The user reviews and starts new SDK apps. Editing a synced file creates a local copy.",
+      "Create an app or update the id read from list_apps. For direct site changes use CSS and/or JavaScript, matches and features. Chrome applies these on each visit and reloads matching tabs for verification. To change a saved SDK app pass its id and edits, which is much faster than sending it whole. For a new SDK app, or a rewrite of most of one, pass the complete html from the tool_guide format. The user reviews and starts new SDK apps. Editing a synced file creates a local copy.",
     inputSchema: {
       type: "object",
       properties: {
@@ -163,6 +163,23 @@ export const browserTools = [
           type: "string",
           description:
             "Complete SDK app, including the metadata header with its surface and capabilities. Read tool_guide first. Pass no site-specific fields with html.",
+        },
+        edits: {
+          type: "array",
+          description:
+            "Changes to parts of a saved SDK app, applied in order to the source you read. Pass only id with them.",
+          items: {
+            type: "object",
+            properties: {
+              find: {
+                type: "string",
+                description:
+                  "Text copied exactly from the source. It must appear once.",
+              },
+              replace: { type: "string", description: "Empty to remove it." },
+            },
+            required: ["find", "replace"],
+          },
         },
         name: { type: "string" },
         matches: {

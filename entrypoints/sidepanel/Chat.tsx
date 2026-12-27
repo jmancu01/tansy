@@ -216,7 +216,12 @@ function Trail({
       <dialog ref={activity} aria-label="Activity">
         <div className="app-line">
           <h2 className="grow">Activity</h2>
-          <button type="button" className="ib" aria-label="Close activity" onClick={() => activity.current?.close()}>
+          <button
+            type="button"
+            className="ib"
+            aria-label="Close activity"
+            onClick={() => activity.current?.close()}
+          >
             <Icon html={I.x} />
           </button>
         </div>
@@ -457,6 +462,8 @@ export function ChatView({
   clearChats,
   openChat,
   newChat,
+  talking,
+  setTalking,
 }: {
   windowId: number;
   state: State;
@@ -508,9 +515,13 @@ export function ChatView({
   clearChats: () => void;
   openChat: (id: string) => void;
   newChat: () => void;
+  // Whether the conversation is unfolded under the open app.
+  talking: boolean;
+  setTalking: (open: boolean) => void;
 }) {
   const { provider, error, running } = state;
-  const { run } = useLibrary();
+  const { run, viewer } = useLibrary();
+  const docked = !!viewer;
   const status =
     options.chatConnection === "ready" ? state.status : "connecting";
   const chat = state.chats.find((c) => c.id === state.active);
@@ -644,7 +655,7 @@ export function ChatView({
   useLayoutEffect(() => {
     if (follow.current && log.current)
       log.current.scrollTop = log.current.scrollHeight;
-  }, [chat, options.writing, approval]);
+  }, [chat, options.writing, approval, talking]);
   useEffect(() => {
     const el = log.current;
     if (!el || !el.firstElementChild) return;
@@ -654,7 +665,7 @@ export function ChatView({
     observer.observe(el);
     observer.observe(el.firstElementChild);
     return () => observer.disconnect();
-  }, [state.active]);
+  }, [state.active, talking, docked]);
   useEffect(() => {
     follow.current = true;
     if (!busy || document.activeElement === document.body)
@@ -903,11 +914,13 @@ export function ChatView({
               ? picks.length > 1 || picks[0]?.all
                 ? "What should happen to these?"
                 : "What should change here?"
-              : app
-                ? "What should change in this app?"
-                : filled
-                  ? "Reply…"
-                  : "Ask about this page or build an app…"
+              : docked
+                ? "Ask or change anything…"
+                : app
+                  ? "What should change in this app?"
+                  : filled
+                    ? "Reply…"
+                    : "Ask about this page or build an app…"
         }
         value={draft}
         onChange={(e) => {
@@ -993,7 +1006,7 @@ export function ChatView({
               <em>{options.connectors.length}</em>
             )}
           </button>
-          {optionalPage && scripts && page && (
+          {optionalPage && (docked || (scripts && page)) && (
             <button
               type="button"
               className="ctx"
@@ -1001,9 +1014,13 @@ export function ChatView({
               aria-pressed={options.attachment}
               data-use-page=""
               title={
-                options.attachment
-                  ? "Include this page’s text and layout"
-                  : "Page context is off"
+                !options.attachment
+                  ? docked
+                    ? "What the app shows is not included"
+                    : "Page context is off"
+                  : docked
+                    ? "Include what the app shows and this page"
+                    : "Include this page’s text and layout"
               }
               onClick={() => {
                 options.setAttachment(!options.attachment);
@@ -1011,7 +1028,7 @@ export function ChatView({
               }}
             >
               <Icon html={I.page} />
-              <span>{page.host}</span>
+              <span>{docked && app ? app.name : page?.host}</span>
             </button>
           )}
         </span>
@@ -1136,65 +1153,67 @@ export function ChatView({
   );
   return (
     <>
-      <Head
-        title={appButton || title}
-        tabs={
-          switching && (
-            <Running
-              chats={atWork}
-              active={state.active}
-              waiting={options.waiting}
-              open={openChat}
-            />
-          )
-        }
-        left={
-          <button
-            type="button"
-            className="ib"
-            popoverTarget="recents"
-            aria-label="Menu"
-            title="Menu"
-          >
-            <Icon html={I.side} />
-          </button>
-        }
-      >
-        {switching && appButton}
-        {app?.surface === "panel" && (
-          <button
-            type="button"
-            data-ui="button"
-            data-size="small"
-            onClick={() => void run(appKey(app))}
-          >
-            Open app
-          </button>
-        )}
-        {/* Shown on hover or focus, and always while the app is paused. */}
-        {app && (
-          <span
-            className="app-actions"
-            data-show={
-              details || (app.kind === "site" && !app.enabled) || undefined
-            }
-          >
-            <AppUndo app={app} busy={busy} />
-            {app.surface !== "panel" && <AppPower app={app} />}
-          </span>
-        )}
-        {(filled || app) && (
-          <button
-            type="button"
-            className="ib"
-            title="New chat"
-            aria-label="New chat"
-            onClick={newChat}
-          >
-            <Icon html={I.edit} />
-          </button>
-        )}
-      </Head>
+      {!docked && (
+        <Head
+          title={appButton || title}
+          tabs={
+            switching && (
+              <Running
+                chats={atWork}
+                active={state.active}
+                waiting={options.waiting}
+                open={openChat}
+              />
+            )
+          }
+          left={
+            <button
+              type="button"
+              className="ib"
+              popoverTarget="recents"
+              aria-label="Menu"
+              title="Menu"
+            >
+              <Icon html={I.side} />
+            </button>
+          }
+        >
+          {switching && appButton}
+          {app?.surface === "panel" && (
+            <button
+              type="button"
+              data-ui="button"
+              data-size="small"
+              onClick={() => void run(appKey(app))}
+            >
+              Open app
+            </button>
+          )}
+          {/* Shown on hover or focus, and always while the app is paused. */}
+          {app && (
+            <span
+              className="app-actions"
+              data-show={
+                details || (app.kind === "site" && !app.enabled) || undefined
+              }
+            >
+              <AppUndo app={app} busy={busy} />
+              {app.surface !== "panel" && <AppPower app={app} />}
+            </span>
+          )}
+          {(filled || app) && (
+            <button
+              type="button"
+              className="ib"
+              title="New chat"
+              aria-label="New chat"
+              onClick={newChat}
+            >
+              <Icon html={I.edit} />
+            </button>
+          )}
+        </Head>
+      )}
       <div id="recents" popover="auto">
         {/* The one chat history: every chat, newest first, grouped by day. */}
         <div id="past">
@@ -1270,193 +1289,241 @@ export function ChatView({
           </button>
         </nav>
       </div>
-      {app && details && (
+      {app && details && !docked && (
         <div className="app-bar" onKeyDown={escape}>
           {appPanel}
         </div>
       )}
-      <main id="view" hidden={!!app && details}>
-        {!scripts && <ScriptsBanner />}
+      <main
+        id="view"
+        data-docked={docked || undefined}
+        hidden={!!app && details && !docked}
+        onKeyDown={(e) => {
+          if (docked && e.key === "Escape" && !e.defaultPrevented)
+            setTalking(false);
+        }}
+      >
+        {!scripts && !docked && <ScriptsBanner />}
         <div className="chat">
-          {filled ? (
+          {filled || docked ? (
             <>
-              <div
-                className="log"
-                data-ui="thread"
-                ref={log}
-                onScroll={(e) => {
-                  const m = e.currentTarget;
-                  follow.current =
-                    m.scrollHeight - m.scrollTop - m.clientHeight < 60;
-                  setAway(!follow.current);
-                }}
-              >
-                <div id="messages" role="log" aria-label="Conversation">
-                  {chat.messages.map((m, i) => {
-                    if (m.role === "user")
-                      return (
-                        <div key={i} className="turn user">
-                          {m.references && <References items={m.references} />}
-                          {m.images && <Thumbs images={m.images} />}
-                          {m.text && (
-                            <p
-                              className="me"
-                              data-ui="message"
-                              data-from="user"
-                            >
-                              {m.text}
-                            </p>
-                          )}
-                          {m.picks?.length ? (
-                            <Picks picks={m.picks} windowId={windowId} />
-                          ) : null}
-                          <div className="acts">
-                            {m.text && (
-                              <CopyButton label="Copy" text={() => m.text} />
+              {docked && filled && (
+                <div className="talk">
+                  <button
+                    type="button"
+                    aria-expanded={talking}
+                    onClick={() => setTalking(!talking)}
+                  >
+                    <Icon html={I.down} />
+                    <span className={busy && !talking ? "shine" : undefined}>
+                      {busy && !talking ? "Working…" : chat.title}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ib"
+                    title="New chat"
+                    aria-label="New chat"
+                    onClick={newChat}
+                  >
+                    <Icon html={I.edit} />
+                  </button>
+                </div>
+              )}
+              {filled && (talking || !docked) && (
+                <div
+                  className="log"
+                  data-ui="thread"
+                  ref={log}
+                  onScroll={(e) => {
+                    const m = e.currentTarget;
+                    follow.current =
+                      m.scrollHeight - m.scrollTop - m.clientHeight < 60;
+                    setAway(!follow.current);
+                  }}
+                >
+                  <div id="messages" role="log" aria-label="Conversation">
+                    {chat.messages.map((m, i) => {
+                      if (m.role === "user")
+                        return (
+                          <div key={i} className="turn user">
+                            {m.references && (
+                              <References items={m.references} />
                             )}
-                            <button
-                              type="button"
-                              className="ib"
-                              aria-label="Edit and send again"
-                              title="Edit and send again"
-                              disabled={busy}
-                              onClick={() => {
-                                setDraft(m.text);
-                                setImages(m.images ?? []);
-                                setReferences(m.references ?? []);
-                                input.current?.focus();
-                              }}
-                            >
-                              <Icon html={I.edit} />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    const live = busy && i === chat.messages.length - 1;
-                    const said = m.parts
-                      .flatMap((p) => (p.kind === "text" ? [p.text] : []))
-                      .join("\n\n");
-                    return (
-                      <div key={i} className="turn assistant">
-                        <Parts
-                          parts={m.parts}
-                          live={live}
-                          account={chat.account ?? chat.provider}
-                          review={options.connect}
-                        />
-                        {live && options.writing && (
-                          <Writing text={options.writing} skin={skin} />
-                        )}
-                        {m.previewId &&
-                          (chat.messages
-                            .slice(i + 1)
-                            .some(
-                              (n) =>
-                                n.role === "assistant" &&
-                                n.previewId === m.previewId,
-                            ) ? (
-                            <p className="note">Earlier version</p>
-                          ) : (
-                            <ToolPreview id={m.previewId} skin={skin} />
-                          ))}
-                        {live && approval && (
-                          <div className="ask" data-ui="approval">
-                            <p>
-                              <b>{shortName(approval.connector)}</b> ·{" "}
-                              {approval.tool.replaceAll("_", " ")}
-                            </p>
-                            <pre>{JSON.stringify(approval.input, null, 2)}</pre>
-                            <div>
-                              <button
-                                className="btn small press"
-                                onClick={() => options.answer(approval, "once")}
+                            {m.images && <Thumbs images={m.images} />}
+                            {m.text && (
+                              <p
+                                className="me"
+                                data-ui="message"
+                                data-from="user"
                               >
-                                Allow
+                                {m.text}
+                              </p>
+                            )}
+                            {m.picks?.length ? (
+                              <Picks picks={m.picks} windowId={windowId} />
+                            ) : null}
+                            <div className="acts">
+                              {m.text && (
+                                <CopyButton label="Copy" text={() => m.text} />
+                              )}
+                              <button
+                                type="button"
+                                className="ib"
+                                aria-label="Edit and send again"
+                                title="Edit and send again"
+                                disabled={busy}
+                                onClick={() => {
+                                  setDraft(m.text);
+                                  setImages(m.images ?? []);
+                                  setReferences(m.references ?? []);
+                                  input.current?.focus();
+                                }}
+                              >
+                                <Icon html={I.edit} />
                               </button>
-                              {approval.readOnly && (
+                            </div>
+                          </div>
+                        );
+                      const live = busy && i === chat.messages.length - 1;
+                      const said = m.parts
+                        .flatMap((p) => (p.kind === "text" ? [p.text] : []))
+                        .join("\n\n");
+                      return (
+                        <div key={i} className="turn assistant">
+                          <Parts
+                            parts={m.parts}
+                            live={live}
+                            account={chat.account ?? chat.provider}
+                            review={options.connect}
+                          />
+                          {live && options.writing && (
+                            <Writing text={options.writing} skin={skin} />
+                          )}
+                          {m.previewId &&
+                            m.previewId !== viewer &&
+                            (chat.messages
+                              .slice(i + 1)
+                              .some(
+                                (n) =>
+                                  n.role === "assistant" &&
+                                  n.previewId === m.previewId,
+                              ) ? (
+                              <p className="note">Earlier version</p>
+                            ) : (
+                              <ToolPreview id={m.previewId} skin={skin} />
+                            ))}
+                          {live && approval && (
+                            <div className="ask" data-ui="approval">
+                              <p>
+                                <b>{shortName(approval.connector)}</b> ·{" "}
+                                {approval.tool.replaceAll("_", " ")}
+                              </p>
+                              <pre>
+                                {JSON.stringify(approval.input, null, 2)}
+                              </pre>
+                              <div>
+                                <button
+                                  className="btn small press"
+                                  onClick={() =>
+                                    options.answer(approval, "once")
+                                  }
+                                >
+                                  Allow
+                                </button>
+                                {approval.readOnly && (
+                                  <button
+                                    className="btn small quiet press"
+                                    onClick={() =>
+                                      options.answer(approval, "chat")
+                                    }
+                                  >
+                                    Allow for this chat
+                                  </button>
+                                )}
                                 <button
                                   className="btn small quiet press"
                                   onClick={() =>
-                                    options.answer(approval, "chat")
+                                    options.answer(approval, "deny")
                                   }
                                 >
-                                  Allow for this chat
+                                  Don’t allow
                                 </button>
-                              )}
-                              <button
-                                className="btn small quiet press"
-                                onClick={() => options.answer(approval, "deny")}
-                              >
-                                Don’t allow
-                              </button>
+                              </div>
                             </div>
-                          </div>
-                        )}
-                        {live ? (
-                          <p className="step">
-                            <span className="shine">Working…</span>
-                            {host && (
-                              <small className="turn-host" title={target?.url}>
-                                {host}
-                              </small>
-                            )}
-                          </p>
-                        ) : m.failed ? (
-                          <div className="err" role="alert">
-                            <p>{m.failed}</p>
-                            {m.fix ? (
-                              <button
-                                className="btn small"
-                                disabled={busy}
-                                onClick={() =>
-                                  void send("Fix this app error: " + m.fix, [])
-                                }
-                              >
-                                Fix it
-                              </button>
-                            ) : (
-                              i === chat.messages.length - 1 && (
+                          )}
+                          {live ? (
+                            <p className="step">
+                              <span className="shine">Working…</span>
+                              {host && (
+                                <small
+                                  className="turn-host"
+                                  title={target?.url}
+                                >
+                                  {host}
+                                </small>
+                              )}
+                            </p>
+                          ) : m.failed ? (
+                            <div className="err" role="alert">
+                              <p>{m.failed}</p>
+                              {m.fix ? (
                                 <button
-                                  type="button"
                                   className="btn small"
                                   disabled={busy}
-                                  onClick={() => retry()}
+                                  onClick={() =>
+                                    void send(
+                                      "Fix this app error: " + m.fix,
+                                      [],
+                                    )
+                                  }
                                 >
-                                  Try again
+                                  Fix it
                                 </button>
-                              )
-                            )}
-                          </div>
-                        ) : m.stopped ? (
-                          <p className="step">You stopped this reply</p>
-                        ) : !m.parts.length ? (
-                          <p className="step">Response interrupted</p>
-                        ) : (
-                          said && (
-                            <div className="acts">
-                              <CopyButton label="Copy" text={() => said} />
-                              {i === chat.messages.length - 1 && (
-                                <button
-                                  type="button"
-                                  className="ib"
-                                  title="Try again"
-                                  aria-label="Try again"
-                                  disabled={busy}
-                                  onClick={retry}
-                                >
-                                  <Icon html={I.retry} />
-                                </button>
+                              ) : (
+                                i === chat.messages.length - 1 && (
+                                  <button
+                                    type="button"
+                                    className="btn small"
+                                    disabled={busy}
+                                    onClick={() => retry()}
+                                  >
+                                    Try again
+                                  </button>
+                                )
                               )}
                             </div>
-                          )
-                        )}
-                      </div>
-                    );
-                  })}
+                          ) : m.stopped ? (
+                            <p className="step">You stopped this reply</p>
+                          ) : !m.parts.length ? (
+                            <p className="step">Response interrupted</p>
+                          ) : (
+                            said && (
+                              <div className="acts">
+                                <CopyButton label="Copy" text={() => said} />
+                                {i === chat.messages.length - 1 && (
+                                  <button
+                                    type="button"
+                                    className="ib"
+                                    title="Try again"
+                                    aria-label="Try again"
+                                    disabled={busy}
+                                    onClick={retry}
+                                  >
+                                    <Icon html={I.retry} />
+                                  </button>
+                                )}
+                              </div>
+                            )
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
               <div className="foot">
-                {away && (
+                {away && (talking || !docked) && (
                   <button
                     type="button"
                     className="latest"

@@ -157,11 +157,11 @@ Send `tansy:open` straight from the click. Chrome opens a side panel only for a 
 2. **Choose an account**, when the service has several.
 3. **Use it.** A write is sent when the user presses the app's own button, because the app is exactly the one the site published.
 
-The menu has **Change workspace** (or the service's own word for it), **Make your own version**, **Open Tansy**, **Sign out** and **Remove**. In Tansy, **Menu → Apps** lists the app next to the others.
+The menu has **Change workspace** (or the service's own word for it), **Open Tansy**, **Sign out** and **Remove**. In Tansy, **Menu → Apps** lists the app next to the others.
 
 Each window remembers what its panel shows, on every tab, since an app may work with other sites. A new window starts with the last choice made in any window.
 
-**Make your own version** saves a copy in the library under its own name and opens a chat to edit it. The copy follows Tansy's rules: it asks for access on Run and before every write. It calls each service with the sign-in of the app it comes from, so it needs no connector. It is a copy of the panel, without the script for every visit. When several apps use the same service, that is the last one copied. Editing it in chat needs an account or a model, as any other app does.
+**Customize**, beside the menu, saves a copy in the library under its own name and opens a chat to edit it. The copy follows Tansy's rules: it asks for access on Run and before every write. It calls each service with the sign-in of the app it comes from, so it needs no connector. It is a copy of the panel, without the script for every visit. When several apps use the same service, that is the last one copied. Editing it in chat needs an account or a model, as any other app does.
 
 **Remove** signs out and deletes the app and its data from Chrome. The registration of the client at the service stays, as after **Sign out**. A copy stays in the library and answers `AUTH_EXPIRED` until the user opens the link and signs in again.
 

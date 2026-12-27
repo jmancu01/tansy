@@ -5,6 +5,7 @@ import { parseTool } from './parse.js';
 import { callIntegration } from '../shared/integrations/dispatch.ts';
 import { infer, getSettings } from './ai.js';
 import { nextHtmlApp, readHtmlApps, writeHtmlApps } from '../shared/catalog.ts';
+import { pageOn } from '../branded/pages.ts';
 
 let local, session;
 const get = async (key, fallback) => (await local.get(key))[key] ?? fallback;
@@ -168,8 +169,8 @@ async function checkCode(t) {
 // never grants or code, so each call can check live permissions without loading
 // every app and its previous revision.
 const instances = new Map();
-function remember({ id, name, capabilities }, token) {
-  const entry = { id, name, capabilities, token };
+function remember({ id, name, capabilities, matches }, token) {
+  const entry = { id, name, capabilities, matches, token };
   instances.set(id, entry);
   return entry;
 }
@@ -217,7 +218,7 @@ async function run(id, updatedAt, owner) {
   const t = await getTool(id);
   if (updatedAt != null && updatedAt !== t.updatedAt) throw new Error('Tool changed. Review its permissions again.');
   const missing = await missingCaps(t);
-  if (missing.length) return { needsApproval: missing, name: t.name, updatedAt: t.updatedAt };
+  if (missing.length) return { needsApproval: missing, name: t.name, sites: t.matches, updatedAt: t.updatedAt };
   await checkCode(t);
   const result = await activate(t);
   if (t.surface === 'panel' && owner) {
@@ -228,7 +229,7 @@ async function run(id, updatedAt, owner) {
   return result;
 }
 
-async function stop(id, changes, deferRevision) {
+async function stop(id, changes, deferRevision, updated) {
   validateId(id);
   const tools = await readHtmlApps();
   const { running = {}, tokens = {}, deferredPages = {} } = await local.get(['running', 'tokens', 'deferredPages']);
@@ -240,7 +241,8 @@ async function stop(id, changes, deferRevision) {
   instances.delete(id);
   if (!tools[id] || tools[id].surface === 'panel') await update(session, 'panelOwners', owners => { delete owners[id]; });
   await cleanup(id, tools[id]?.surface);
-  notify({ type: 'stopped', id });
+  // An update that needs new access: the panel asks again if the app is open.
+  notify({ type: 'stopped', id, updated });
 }
 
 function checkRevision(before, expected) {
@@ -274,15 +276,18 @@ async function save({ id, html, source, updatedAt: expected }, operation = 'edit
   tools[id] = app;
   const { approved = {}, running = {} } = await local.get(['approved', 'running']);
   const previousGrants = approved[id] || [];
-  approved[id] = previousGrants.filter(c => capabilities.includes(c));
+  // "pages" was allowed for the sites of that version. A new site asks again.
+  let previous;
+  try { previous = before && parseTool(before.html); } catch { /* Saved by an older Tansy. */ }
+  const moreSites = !!before && parsed.matches.some(pattern => !previous?.matches.includes(pattern));
+  approved[id] = previousGrants.filter(c => capabilities.includes(c) && !(c === 'pages' && moreSites));
 
   if (before && running[id]) {
     const next = { ...app, ...parsed };
-    const previous = parseTool(before.html);
-    const expanded = surface !== previous.surface ||
-      (surface === 'page' && parsed.matches.some(pattern => !previous.matches.includes(pattern)));
+    const expanded = surface !== previous?.surface ||
+      (moreSites && (surface === 'page' || capabilities.includes('pages')));
     if (expanded || (await missingCaps(next)).length) {
-      await stop(id, { tools, approved });
+      await stop(id, { tools, approved }, undefined, true);
     } else {
       try {
         await activate(next, { tools, approved });
@@ -437,7 +442,7 @@ async function authenticatedCall(token, method, params = {}) {
     // reading the catalog in case another instance started during that read.
     const app = (await readHtmlApps())[id];
     if (!app || (await get('tokens', {}))[id] !== token) throw new Error('This tool is not running');
-    instance = remember(app, token);
+    instance = remember({ ...app, ...parseTool(app.html) }, token);
   }
   const t = { ...instance, approved: (approved?.[id] || []).filter(c => instance.capabilities.includes(c)) };
   const need = cap => { if (!t.approved.includes(cap)) throw new Error(`This tool needs the "${cap}" capability`); };
@@ -483,9 +488,11 @@ async function authenticatedCall(token, method, params = {}) {
     }
     case 'page.run': {
       need('pages');
-      const tabId = params.tabId ?? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id;
+      const target = t.matches.includes('<all_urls>')
+        ? { tabId: params.tabId ?? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id }
+        : await pageOn(t.matches, params.tabId ?? undefined);
       const world = params.world === 'MAIN' ? { world: 'MAIN' } : { world: 'USER_SCRIPT', worldId: 'ts-run-' + encodeURIComponent(id) };
-      const [r] = await chrome.userScripts.execute({ target: { tabId }, js: [{ code: params.code }], ...world });
+      const [r] = await chrome.userScripts.execute({ target, js: [{ code: params.code }], ...world });
       if (r.error) throw new Error(r.error);
       return r.result;
     }

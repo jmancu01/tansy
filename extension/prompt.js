@@ -26,7 +26,7 @@ art (optional, in the header): your own drawing, shown instead of icon. Add it o
 
 surface:
 - "page": runs on web pages matching "matches". The markup appears in a small floating card (about 250px wide) that already shows the tool's name. The script can read and change the page through \`document\`. Add "ui": false for a tool with no card (like a content script), and "runAt":"document_start" if it must run before the page loads.
-- "panel": full-width UI in the browser side panel. \`document\` is the tool's own document, not the web page. Tansy already shows the tool's name above it, so do not repeat the name as a heading. Say each thing once: no label that repeats a selected tab or button. Start straight with the main content and keep rarely used options out of the way.
+- "panel": full-width UI in the browser side panel. \`document\` is the tool's own document, not the web page. Tansy already shows the tool's name above it, so do not repeat the name as a heading. Say each thing once: no label that repeats a selected tab or button. Start straight with the main content and keep rarely used options out of the way. Tansy's own chat sits under the tool and already answers questions about what it shows, so do not add a chat or question box unless the user asks for one.
 - "background": no UI. Keeps running. For schedules, menus, shortcuts and reacting to browser events.
 
 Inside <script> (already an async function body, so top-level await works):
@@ -36,7 +36,7 @@ Inside <script> (already an async function body, so top-level await works):
 - tk.toast(text, {action, onAction, tone}), tk.copy(text), await tk.pickColor() (must be called directly from a click), await tk.pickElement() (page only; returns the clicked element or null), tk.onCleanup(fn) (page only: remove listeners, timers and page changes when stopped), tk.log(...values) (or tk.log("error", message) to report a failure), tk.stop().
 - await tk.fetch(url, {method, headers, body}) -> {ok, status, json(), text()} with no CORS limits. Capability "network".
 - await tk.ai(prompt, system) -> string. Capability "ai".
-- await tk.page.run(codeString, {tabId?, world?:"MAIN"}) runs code in a tab (the active one by default) and returns the value of its last expression. For panel and background tools. Capability "pages".
+- await tk.page.run(codeString, {tabId?, world?:"MAIN"}) runs code in a tab (the active one by default) and returns the value of its last expression. For panel and background tools. It works only on the sites in "matches" and throws "NO_PAGE" on any other tab, so list the sites the tool needs and no more: the user sees them before allowing it. Capability "pages".
 - await tk.page.read("maps", {tabId?}) returns {name, website, phone} for the business open in Google Maps (the active tab by default; website and phone may be ""), or null when no business is open. Use it for this instead of tk.page.run. Capability "read:maps".
 
 ${uiGuide(icons)}

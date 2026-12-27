@@ -16,6 +16,7 @@ import { integrations } from "../../shared/integrations/store";
 import type { Integration } from "../../shared/integrations/types";
 import { I } from "../../extension/kit.js";
 
+import { AppUndo } from "./AppUndo";
 import { BackButton, Head, Icon } from "./Chat";
 import { loadToolUI } from "./tool-ui";
 import { ServiceIcon } from "./integrations/ServiceIcon";
@@ -39,12 +40,15 @@ type Approval = {
 };
 type RunResult = Approval & {
   needsApproval?: string[];
+  sites?: string[];
   token: string;
   tool: object;
   surface: Tool["surface"];
   tabs?: number;
 };
 type Actions = Inventory & {
+  // The panel app open above the chat.
+  viewer?: string;
   run: (id: string) => Promise<boolean>;
   stop: (id: string) => Promise<boolean>;
   edit: (id: string) => void;
@@ -159,11 +163,20 @@ export function LibraryProvider({
   edit,
   onFailure,
   apps,
+  viewer,
+  setViewer,
+  covered,
+  busy,
 }: {
   apps: Record<string, CatalogApp>;
   children: ReactNode;
   edit: (id: string) => void;
   onFailure: (id: string, text: string) => boolean;
+  viewer?: string;
+  setViewer: (id?: string) => void;
+  // Another screen, such as Settings, is over the open app.
+  covered: boolean;
+  busy: (id: string) => boolean;
 }) {
   const [active, setActive] = useState<Record<string, boolean>>({});
   const running = useMemo(() => {
@@ -172,7 +185,6 @@ export function LibraryProvider({
       if (app.kind === "site") statuses[appKey(app)] = app.enabled;
     return statuses;
   }, [active, apps]);
-  const [viewer, setViewer] = useState<string>();
   const stage = useRef<HTMLDivElement>(null);
   const [approval, setApproval] = useState<Approval>();
   const pending = useRef<{
@@ -243,7 +255,7 @@ export function LibraryProvider({
         const allowed = await new Promise<boolean>((resolve) => {
           const review = {
             ...request,
-            about: describeAccess(request.capabilities, all),
+            about: describeAccess(request.capabilities, all, result.sites),
             services: Object.values(all).filter((s) => used.has(s.id)),
           };
           pending.current = { request: review, resolve };
@@ -299,15 +311,22 @@ export function LibraryProvider({
     if (app.kind === "site") await deleteApp(app.id, app.updatedAt);
     else await command("remove", { id: app.id, updatedAt: app.updatedAt });
   }
-  const latest = useRef({ run, viewer, onFailure });
-  latest.current = { run, viewer, onFailure };
+  const latest = useRef({ run, viewer, setViewer, onFailure });
+  latest.current = { run, viewer, setViewer, onFailure };
   useEffect(() => {
     void refresh().catch(report);
     const receive = (m: any) => {
       if (m?.to !== "panel") return;
       if (m.type === "stopped") {
         closeFrame(m.id);
-        setViewer((id) => (id === m.id ? undefined : id));
+        const { run, viewer, setViewer } = latest.current;
+        if (viewer === m.id) {
+          const close = () =>
+            latest.current.viewer === m.id && setViewer(undefined);
+          if (m.updated)
+            void run(m.id, true, true).then((open) => open || close());
+          else close();
+        }
       }
       if (m.type === "reloaded" && hasFrame(m.id)) {
         closeFrame(m.id);
@@ -335,12 +354,14 @@ export function LibraryProvider({
   useEffect(() => {
     if (!viewer) return;
     const opener = document.activeElement as HTMLElement | null;
+    const { setViewer } = latest.current;
     document
       .querySelector<HTMLElement>('#viewer [title="Close viewer"]')
       ?.focus({ preventScroll: true });
     const escape = (e: KeyboardEvent) => {
       if (
         e.key === "Escape" &&
+        !(e.target as Element).closest?.("#view") &&
         !document.querySelector(":popover-open, dialog[open]")
       )
         setViewer(undefined);
@@ -356,15 +377,16 @@ export function LibraryProvider({
   if (notice) lastNotice.current = notice;
   return (
     <Library.Provider
-      value={{ apps, running, run, stop, edit, remove, report }}
+      value={{ apps, running, viewer, run, stop, edit, remove, report }}
     >
       {children}
       <section
         id="viewer"
         aria-label={apps[lastViewer.current ?? ""]?.name}
-        hidden={!viewer}
-        inert={!viewer}
-        aria-hidden={!viewer}
+        data-docked={!!viewer && !covered}
+        hidden={!viewer || covered}
+        inert={!viewer || covered}
+        aria-hidden={!viewer || covered}
       >
         <Head
           title={apps[lastViewer.current ?? ""]?.name}
@@ -375,18 +397,9 @@ export function LibraryProvider({
             />
           }
         >
-          <button
-            data-ui="button"
-            data-variant="ghost"
-            data-size="small"
-            title="Change this app in chat"
-            onClick={() => {
-              if (viewer) edit(viewer);
-              setViewer(undefined);
-            }}
-          >
-            <Icon html={I.edit} /> Edit
-          </button>
+          {viewer && apps[viewer] && (
+            <AppUndo app={apps[viewer]} busy={busy(viewer)} />
+          )}
         </Head>
         <div id="stage" ref={stage} />
       </section>

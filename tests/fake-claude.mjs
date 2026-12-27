@@ -161,6 +161,43 @@ if (args[0] === "--version") {
     assert.match(textOf(verification), /Syntax valid .* Stopped/);
     assert(!("previous" in full));
     reply = name + " is ready.";
+  } else if (
+    ["Build a board", "Put the reason first", "List my tabs"].includes(prompt)
+  ) {
+    // The same chat asks about an open app and changes it.
+    const guide = await use("tool_guide");
+    const original = guide.content[1] && JSON.parse(guide.content[1].text);
+    if (prompt !== "Build a board") assert(context.includes(original.id));
+    const capabilities = prompt === "List my tabs" ? ["tabs"] : [];
+    const rows = ["enrich-company failed", "Rate limited by provider"];
+    if (prompt !== "Build a board") rows.reverse();
+    const html = `<!-- tansy {"name":"Board","surface":"panel","capabilities":${JSON.stringify(capabilities)}} -->
+<h2>Acme Dental</h2>${rows.map((row) => `<p>${row}</p>`).join("")}<p hidden>Not on screen</p>
+<label>Range <select><option>Last day</option><option selected>Last 7 days</option></select></label>
+<label>Key <input type="password" value="s3cret"></label>
+<script>root.dataset.ready = "yes"</script>`;
+    // A small change sends only its own lines.
+    const [failed, reason] = [...rows].reverse().map((row) => `<p>${row}</p>`);
+    const saved = await use(
+      "save_app",
+      prompt === "Put the reason first"
+        ? {
+            id: original.id,
+            edits: [{ find: failed + reason, replace: reason + failed }],
+          }
+        : { id: original?.id, html },
+    );
+    assert(!saved.isError, textOf(saved));
+    reply = prompt + ": done.";
+  } else if (prompt === "Why did it fail?") {
+    assert(context.includes("only when the user asks for a change"), context);
+    assert(context.includes("Acme Dental"), context);
+    assert(context.includes("Range: Last 7 days"), context);
+    assert(!/s3cret|Not on screen/.test(context), context);
+    reply = "The provider limited the rate.";
+  } else if (prompt === "Is it still open?") {
+    assert(!context.includes("Acme Dental"), context);
+    reply = "The board is closed.";
   } else if (prompt === "Hide shorts") {
     const system = args[args.indexOf("--append-system-prompt") + 1];
     assert(system.includes("save_app"));

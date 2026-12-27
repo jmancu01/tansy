@@ -11,6 +11,7 @@ import {
 } from "../../extension/prompt.js";
 import { parseTool } from "../../extension/parse.js";
 import { siteNotes } from "../../extension/sites.js";
+import { screenContext } from "./prompt";
 import { describePicks, type Picked } from "../../shared/inspection";
 import { readTool, saveTool } from "./tool-store";
 import type { Settings } from "./settings";
@@ -28,6 +29,7 @@ type Options = {
   text: string;
   picks: Picked[];
   references?: Reference[];
+  screen?: string;
   images: Image[];
   toolId?: string;
   settings: Settings;
@@ -68,6 +70,7 @@ export async function buildTool(options: Options) {
   const context = [];
   if (options.references?.length) context.push(referenceContext(options.references));
   if (tool) context.push(`<current_tool>\n${tool.html}\n</current_tool>`);
+  if (options.screen) context.push(screenContext(options.screen, false));
   if (page) {
     const outline = await pageControls(page.tabId);
     signal.throwIfAborted();

@@ -19,6 +19,25 @@ export function closeFrame(id) {
 
 export const hasFrame = id => frames.has(id);
 
+// What an open app shows right now, as text, for the chat beside it. The app
+// writes this itself, so it is data like any page. An app that is busy or still
+// loading gives nothing, and the message goes without it.
+const looks = new Map();
+let looked = 0;
+export const readFrame = id => new Promise(resolve => {
+  const frame = frames.get(id);
+  if (!frame?.started) return resolve('');
+  const seq = ++looked;
+  const done = text => {
+    clearTimeout(timer);
+    looks.delete(seq);
+    resolve(text);
+  };
+  const timer = setTimeout(() => done(''), 1000);
+  looks.set(seq, { frame, done });
+  frame.el.contentWindow.postMessage({ type: 'look', seq }, '*');
+});
+
 addEventListener('message', async ({ source, data }) => {
   const entry = [...frames.values()].find(f => f.el.contentWindow === source);
   if (!entry || !data) return;
@@ -27,6 +46,8 @@ addEventListener('message', async ({ source, data }) => {
     source.postMessage({ type: 'run', tool: entry.tool }, '*');
     entry.onReady?.();
   }
+  if (data.type === 'looked' && looks.get(data.seq)?.frame === entry)
+    looks.get(data.seq).done(typeof data.text === 'string' ? data.text : '');
   if (data.type === 'rpc' && entry.started) {
     const r = await chrome.runtime.sendMessage({ type: 'rpc', token: entry.token, method: data.method, params: data.params })
       .catch(error => ({ ok: false, error: error.message }));

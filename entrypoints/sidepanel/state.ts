@@ -43,6 +43,8 @@ export type Pending = {
   images: Image[];
   connectors: string[];
   references?: Reference[];
+  // What the open app showed when the message was sent.
+  screen?: string;
   target?: { tabId: number; url: string; fingerprint?: string };
 };
 export type Chat = Selection & {
@@ -117,6 +119,7 @@ function validPending(item: Pending | null): item is Pending {
     typeof item.id === "string" &&
     typeof item.text === "string" &&
     (item.references === undefined || validReferences(item.references)) &&
+    (item.screen === undefined || typeof item.screen === "string") &&
     Array.isArray(item.images) &&
     Array.isArray(item.picks) &&
     Array.isArray(item.connectors) &&

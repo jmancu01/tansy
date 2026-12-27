@@ -590,7 +590,12 @@ try {
   // The name launches a panel app. Opening the editor is a separate choice.
   await button("Open Updated clock").locator("b").click();
   await panel.locator("#viewer").waitFor();
-  assert.equal(await panel.locator(".app-panel, #msg").count(), 0);
+  // Its chat stays under it, folded.
+  assert.equal(await panel.locator(".app-panel, #messages").count(), 0);
+  assert.equal(
+    await message.getAttribute("placeholder"),
+    "Ask or change anything…",
+  );
   await panel.getByTitle("Close viewer").click();
   await button("More for Updated clock").click();
   await button("Edit in chat").click();

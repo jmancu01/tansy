@@ -7,6 +7,28 @@ const call = (method, params) => new Promise((resolve, reject) => {
   parent.postMessage({ type: 'rpc', seq, method, params }, '*');
 });
 
+// <full>
+// The text a person can read here, then what the controls are set to, which the
+// text alone does not say. Passwords stay out.
+const LOOK = 12000;
+function labelOf(el) {
+  const label = el.labels?.[0]?.cloneNode(true);
+  label?.querySelectorAll('select, textarea').forEach(control => control.remove());
+  return label?.textContent.trim() || el.ariaLabel || el.placeholder || el.name || el.type;
+}
+function look() {
+  const controls = [...document.querySelectorAll('input, select, textarea')]
+    .filter(el => !['password', 'hidden', 'file'].includes(el.type) && el.checkVisibility())
+    .map(el => {
+      const value = el.matches('select') ? [...el.selectedOptions].map(o => o.text).join(', ')
+        : ['checkbox', 'radio'].includes(el.type) ? (el.checked ? 'on' : 'off') : el.value;
+      return `${labelOf(el)}: ${value}`;
+    });
+  const text = document.body.innerText.trim() + (controls.length ? `\n\nControls:\n${controls.join('\n')}` : '');
+  return text.length > LOOK ? text.slice(0, LOOK) + '\n… The rest is cut.' : text;
+}
+// </full>
+
 addEventListener('message', async ({ source, data }) => {
   if (source !== parent) return;
   if (data.type === 'reply') {
@@ -16,6 +38,8 @@ addEventListener('message', async ({ source, data }) => {
   // <full> The linked runtime leaves this out: see extension/trim.ts.
   } else if (data.type === 'event') {
     emit?.(data.path, data.args);
+  } else if (data.type === 'look') {
+    parent.postMessage({ type: 'looked', seq: data.seq, text: look() }, '*');
   } else if (data.type === 'check') {
     let error = null;
     try { new (async () => {}).constructor('tk', 'root', 'chrome', data.code); } catch (e) { error = e.message; }
