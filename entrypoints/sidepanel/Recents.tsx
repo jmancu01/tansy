@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { I } from "../../extension/kit.js";
 import { Icon, pageIcon, targetHost } from "./Chat";
+import { when } from "./history";
 import { matchesWords, walkRows } from "./search";
 import type { Chat, State } from "./state";
 
@@ -17,24 +18,6 @@ function byDay(chats: Chat[], today: number, yesterday: number) {
     days.set(day, [...(days.get(day) ?? []), chat]);
   }
   return [...days];
-}
-
-// A time today or yesterday, a weekday this week, then a date.
-function when(at: number, yesterday: number) {
-  const date = new Date(at);
-  if (at >= yesterday)
-    return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const week = new Date(yesterday);
-  week.setDate(week.getDate() - 5);
-  if (at >= week.getTime())
-    return date.toLocaleDateString("en", { weekday: "short" });
-  return date.toLocaleDateString("en", {
-    month: "short",
-    day: "numeric",
-    ...(date.getFullYear() === new Date().getFullYear()
-      ? {}
-      : { year: "numeric" }),
-  });
 }
 
 // Messages keep only the host. A local server is rarely on https.

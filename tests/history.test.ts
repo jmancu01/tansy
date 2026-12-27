@@ -6,7 +6,7 @@ import {
   reducer,
   type Chat,
 } from "../entrypoints/sidepanel/state";
-import { mergeHistory } from "../entrypoints/sidepanel/history";
+import { mergeHistory, when } from "../entrypoints/sidepanel/history";
 
 test("A browser chat keeps its CLI session and app when switching to a builder and back", () => {
   const chats = normalize([
@@ -176,4 +176,19 @@ test("Opening an app focuses the right record in a shared chat without granting 
   assert.deepEqual(again.chats[0]?.appKeys, ["site::same", "same"]);
   const restored = reducer(again, { type: "open", id: "shared", key: "same" });
   assert.deepEqual(restored.chats[0]?.appKeys, ["same", "site::same"]);
+});
+
+test("a chat's date is a time today, then a weekday, then a date", () => {
+  const today = new Date().setHours(0, 0, 0, 0);
+  const daysAgo = (days: number) => {
+    const at = new Date(today);
+    at.setDate(at.getDate() - days);
+    return at.setHours(9, 30);
+  };
+  assert.match(when(new Date(today).setHours(9, 30)), /9.30/);
+  // Without a heading that says so, a time alone would read as today.
+  assert.match(when(daysAgo(1)), /^[A-Z][a-z]{2}$/);
+  assert.match(when(daysAgo(1), daysAgo(1)), /9.30/);
+  assert.match(when(daysAgo(7)), /^[A-Z][a-z]{2} \d+(, \d{4})?$/);
+  assert.equal(when(new Date(2020, 11, 12).getTime()), "Dec 12, 2020");
 });

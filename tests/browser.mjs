@@ -979,6 +979,25 @@ try {
   await restarted.getByText("Resumed", { exact: true }).last().waitFor();
   // The fake agent changed nothing, so the same failure is offered again.
   await fixIt.waitFor({ timeout: 12000 });
+  // Any other chat gets one line, which leads to the app's settings.
+  const newChat = restarted.getByRole("button", { name: "New chat", exact: true });
+  const line = restarted.getByRole("group", { name: "No Shorts v2 needs attention" });
+  await newChat.click();
+  await line.getByText("Failed: Hide Shorts").waitFor();
+  assert.equal(await repairOptions.count(), 0);
+  assert.ok((await line.boundingBox()).height < 44);
+  await line.getByRole("button", { name: "Review No Shorts v2" }).click();
+  await repairOptions.getByText(/This shares app code/).waitFor();
+  await repairOptions.getByRole("button", { name: "Yes", exact: true }).waitFor();
+  await newChat.click();
+  await line.getByRole("button", { name: "Dismiss No Shorts v2" }).click();
+  await line.waitFor({ state: "detached" });
+  await restarted.evaluate(async () => {
+    const { local } = chrome.storage;
+    const keys = await local.getKeys();
+    await local.remove(keys.filter((key) => key.startsWith("appRepair:")));
+  });
+  await line.waitFor();
   await fromMenu(restarted, "Apps");
   await restarted
     .getByRole("button", { name: "No Shorts v2", exact: true })

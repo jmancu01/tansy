@@ -52,12 +52,12 @@ button:disabled{cursor:default}
 dialog{width:calc(100vw - 32px);max-width:420px;border:0;border-radius:22px;padding:20px;background:var(--surface);color:var(--ink);box-shadow:var(--raised);opacity:0;transform:scale(.97);transition:opacity 180ms var(--out),transform 180ms var(--out),display 180ms allow-discrete,overlay 180ms allow-discrete}dialog[open]{opacity:1;transform:none}
 dialog::backdrop{background:rgb(0 0 0/.35);opacity:0;transition:opacity 180ms ease,display 180ms allow-discrete,overlay 180ms allow-discrete}dialog[open]::backdrop{opacity:1}@starting-style{dialog[open]{opacity:0;transform:scale(.97)}dialog[open]::backdrop{opacity:0}}
 dialog h2{font:600 18px/1.3 var(--display);letter-spacing:-.02em;overflow-wrap:anywhere}.two-btn{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
-#code pre{margin:0 0 16px;max-height:64vh;overflow:auto;font:12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin}
 /* The menu: search, one line per chat, then Apps and Settings. The list scrolls between them. */
 #recents{position:fixed;inset:50px auto auto 8px;margin:0;width:min(320px,calc(100vw - 16px));max-height:min(560px,calc(100dvh - 58px));overflow:hidden;flex-direction:column;border:0;border-radius:16px;padding:6px;background:#fff;color:var(--ink);box-shadow:var(--raised);transform-origin:top left}
 #recents:popover-open{display:flex}
-#recents .find{flex:none;display:flex;align-items:center;gap:8px;height:36px;margin-bottom:4px;padding:0 10px;border-radius:10px;background:var(--inset);color:var(--ink-2)}
-#recents .find input{flex:1;min-width:0;height:100%;padding:0;border:0;background:none;font:inherit;font-size:13px;color:var(--ink);outline:none}#recents .find input::placeholder{color:var(--ink-2)}#recents .find input:focus-visible{outline:none;box-shadow:none}
+.find{flex:none;display:flex;align-items:center;gap:8px;height:36px;margin-bottom:4px;padding:0 10px;border-radius:10px;background:var(--inset);color:var(--ink-2)}
+.find input{flex:1;min-width:0;height:100%;padding:0;border:0;border-radius:0;box-shadow:none;background:none;font:inherit;font-size:13px;color:var(--ink);outline:none}.find input::placeholder{color:var(--ink-2)}.find input:focus-visible{outline:none;box-shadow:none}
+.find[hidden]{display:none}#view .find{margin:0 12px 8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}#view .find:focus-within{box-shadow:inset 0 0 0 1px var(--ink-2)}
 #past{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}#past p{padding:8px 10px 10px;font-size:13px;line-height:1.45;color:var(--ink-2)}#past section+section{margin-top:6px}#past .link{color:var(--ink-2);font-size:13px}
 #recents h2{font-size:12px;font-weight:500;color:var(--ink-2);padding:6px 10px}
 #recents li{position:relative}#recents li button:not(.ib){display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:0 10px;text-align:left}
