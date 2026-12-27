@@ -1092,11 +1092,19 @@ try {
   signedOut.setDefaultTimeout(8000);
   await signedOut.goto("chrome-extension://" + id + "/sidepanel.html");
   await signedOut.getByText("Claude Code is signed out.").first().waitFor();
+  // A reply can only be tried again with a model that answers.
+  await signedOut.getByRole("button", { name: "Menu" }).click();
+  await signedOut.locator("#past").getByText("Hide shorts", { exact: true }).click();
+  await signedOut.locator(".turn .acts").last().waitFor();
+  await signedOut.locator(".err").getByText("Claude Code is signed out.").waitFor();
+  const again = signedOut.getByRole("button", { name: "Try again" });
+  assert.equal(await again.count(), 0);
   // The open model menu covers the alert, so it offers the same way out.
   await signedOut.getByRole("button", { name: "AI provider" }).click();
   await signedOut.locator("#models").getByRole("button", { name: "Sign in" }).click();
   await signedOut.locator(".ready").waitFor();
   assert.equal(readFileSync(account, "utf8"), "in");
+  await again.waitFor();
   assert.equal(await signedOut.locator(".err").count(), 0);
   await signedOut.close();
   rmSync(account);

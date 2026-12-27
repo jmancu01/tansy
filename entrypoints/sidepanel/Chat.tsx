@@ -1386,9 +1386,10 @@ export function ChatView({
                               )}
                             </p>
                           ) : m.failed ? (
+                            // Offline, the alert below has the button that helps.
                             <div className="err" role="alert">
                               <p>{m.failed}</p>
-                              {m.fix ? (
+                              {status === "offline" ? null : m.fix ? (
                                 !asked(fixPrompt(m.fix)) && (
                                   <button
                                     type="button"
@@ -1420,7 +1421,7 @@ export function ChatView({
                             said && (
                               <div className="acts">
                                 <CopyButton label="Copy" text={() => said} />
-                                {i === chat.messages.length - 1 && (
+                                {status !== "offline" && i === chat.messages.length - 1 && (
                                   <button
                                     type="button"
                                     className="ib"
