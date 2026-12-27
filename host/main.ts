@@ -93,7 +93,7 @@ async function handle(request: Request) {
         message:
           "Could not detect " +
           provider.name +
-          ". Check the CLI and install the connector again.",
+          ". Check the CLI and run Tansy’s setup again.",
       });
     }
     return;

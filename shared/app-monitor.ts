@@ -185,11 +185,6 @@ export function monitorApps() {
         )
       )
         return;
-      const removed = before.filter((a) => !after.some((b) => b.id === a.id));
-      if (removed.length)
-        void browser.storage.local.remove(
-          removed.map((a) => "appRepair:" + a.id),
-        );
       const patterns = [...before, ...after].flatMap((app) => app.matches);
       void browser.tabs.query({}).then((tabs) => {
         for (const tab of tabs)

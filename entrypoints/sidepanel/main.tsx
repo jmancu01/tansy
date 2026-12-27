@@ -30,6 +30,7 @@ import {
   builderOnly,
   selection,
   sameAccount,
+  unfinished,
 } from "./state";
 
 import {
@@ -39,18 +40,23 @@ import {
 } from "../../shared/chat/navigation";
 import { pageFromTab, type ToolContext } from "./tools";
 
-import { ChatView, type ComposerDraft } from "./Chat";
+import { Blank } from "./Blank";
+import { ChatView, providerName, type ComposerDraft } from "./Chat";
+import { Recents } from "./Recents";
 import { AppsView } from "./Apps";
 import { AppPanel } from "./AppPanel";
-import { getSettings, saveSettings } from "../../extension/connect.js";
-import { nativeStatus } from "../../extension/ai.js";
+import { copyText, getSettings, saveSettings } from "../../extension/connect.js";
+import { nativeStatus, signIn } from "../../extension/ai.js";
 import { type Approval } from "./builder";
 import {
   SettingsView,
   applied,
   fromSettings,
+  sameConnection,
   useAccounts,
+  type Saved,
   type Settings,
+  type Solve,
 } from "./settings";
 import { showPanel } from "./linked";
 import { HealthProvider } from "./AppHealth";
@@ -147,6 +153,10 @@ function Root({
   }
   const busy = !!state.active && state.running.has(state.active);
   const drafts = useRef(new Map<string, ComposerDraft>());
+  // Counts the chats shown, to tell whether the person moved on.
+  const visits = useRef(0);
+  // The chats of each app that Undo brought back.
+  const links = useRef(new Map<string, Record<string, string[]>>());
   const composerKey = draftKey(location, state.draftApp, state.active);
   // An open app brings its own chat. Closing it returns to the tab's chat, so
   // that one is not replaced meanwhile.
@@ -182,19 +192,30 @@ function Root({
   appsRef.current = apps;
 
   const probe = useRef<AbortController | null>(null);
-  function connect() {
+  function connect(quiet = false) {
+    if (quiet && probe.current && !probe.current.signal.aborted) return;
     probe.current?.abort();
     const controller = new AbortController();
     probe.current = controller;
-    dispatch({ type: "connecting" });
+    if (!quiet) dispatch({ type: "connecting" });
     const { provider, account } = current.current;
     void nativeStatus(provider, account, controller.signal).then(
       (event) => {
-        if (!controller.signal.aborted) dispatch(event as Action);
+        if (controller.signal.aborted) return;
+        probe.current = null;
+        dispatch(event as Action);
       },
       (error) => {
-        if (!controller.signal.aborted)
-          dispatch({ type: "error", message: error.message });
+        if (controller.signal.aborted) return;
+        probe.current = null;
+        dispatch({
+          type: "offline",
+          message: error.timeout
+            ? `${providerName[provider]} isn’t responding.`
+            : undefined,
+          // Setup installs what is missing. A slow answer only needs another try.
+          fix: error.timeout ? undefined : "setup",
+        });
       },
     );
   }
@@ -202,6 +223,90 @@ function Root({
     if (!state.api) connect();
     return () => probe.current?.abort();
   }, [state.provider, state.account ?? state.provider, state.api]);
+
+  // The fix happens in another tab or in Terminal. Look again on the way back.
+  const offline = !state.api && state.status === "offline";
+  useEffect(() => {
+    if (!offline) return;
+    const check = () => {
+      if (!document.hidden) connect(true);
+    };
+    addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    browser.tabs.onActivated.addListener(check);
+    return () => {
+      removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+      browser.tabs.onActivated.removeListener(check);
+    };
+  }, [offline]);
+
+  const [signingIn, setSigningIn] = useState<{
+    account: Selection;
+    stop: AbortController;
+  }>();
+  async function login() {
+    const account = selection(current.current);
+    const stop = new AbortController();
+    signingIn?.stop.abort();
+    setSigningIn({ account, stop });
+    const here = () =>
+      !stop.signal.aborted && sameAccount(current.current, account);
+    try {
+      await signIn(
+        settings,
+        account.provider,
+        account.account ?? account.provider,
+        stop.signal,
+      );
+      void sources.refresh();
+      if (here() && current.current.status !== "ready") connect();
+    } catch (error) {
+      const { message, offline } = error as Error & { offline?: boolean };
+      if (here())
+        dispatch({
+          type: "offline",
+          message: offline ? undefined : message,
+          fix: offline ? "setup" : "signin",
+        });
+    } finally {
+      setSigningIn((now) => (now?.stop === stop ? undefined : now));
+    }
+  }
+  function solve(): Solve | undefined {
+    if (!offline) return;
+    const { provider, fix } = state;
+    const title = (state.error ?? providerName[provider] + " isn’t connected").replace(/\.$/, "");
+    if (signingIn && sameAccount(signingIn.account, state))
+      return {
+        title: `Finish signing in to ${providerName[provider]}`,
+        hint: "Waiting for your browser…",
+        label: "Cancel",
+        waiting: true,
+        run: () => signingIn.stop.abort(),
+      };
+    if (fix === "signin")
+      return {
+        title,
+        hint: "Sign in to start chatting.",
+        label: "Sign in",
+        run: () => void login(),
+      };
+    if (fix === "setup")
+      return {
+        title,
+        hint: "Finish setup to start chatting.",
+        label: "Open setup",
+        run: () =>
+          void browser.tabs.create({ url: "welcome.html#connect-" + provider }),
+      };
+    return {
+      title,
+      hint: "Reconnect to start chatting.",
+      label: "Reconnect",
+      run: () => connect(),
+    };
+  }
 
   function choose(choice: Selection, next: Settings = settings) {
     // Account changes from Settings start a draft, leaving the running chat alone.
@@ -220,6 +325,67 @@ function Root({
     dispatch({ type: "provider", ...choice });
     setSettings(updated);
     void saveSettings(updated).catch(() => setStorageError(true));
+    return updated;
+  }
+  const sameChoice = (a: Selection, b: Selection) =>
+    sameAccount(a, b) && a.model === b.model;
+  // The account an Undo has just put back. The chat is already where it was.
+  const restored = useRef<Selection>(undefined);
+  // Removes a saved connection and goes back to the last account used. What it
+  // returns puts back only what nothing newer has replaced.
+  function disconnect(fields: readonly Saved[]) {
+    const before = settings;
+    const was = current.current;
+    const place = locationRef.current;
+    const rest = { ...before };
+    for (const field of fields) delete rest[field];
+    const left = fromSettings(
+      choose(before.lastNative ?? { provider: "claude" }, rest),
+    );
+    const after = current.current;
+    return async () => {
+      const now = (await getSettings()) as Settings;
+      if (fields.some((field) => now[field] !== undefined))
+        throw new Error("Not restored. A newer connection is already saved.");
+      const next = { ...now };
+      const put = <K extends keyof Settings>(key: K) => {
+        if (before[key] === undefined) delete next[key];
+        else next[key] = before[key];
+      };
+      fields.forEach(put);
+      const unchanged = sameChoice(fromSettings(now), left);
+      if (unchanged) {
+        (["provider", "account", "model", "native"] as const).forEach(put);
+        restored.current = fromSettings(next);
+      }
+      try {
+        await saveSettings(next);
+      } catch (error) {
+        restored.current = undefined;
+        throw error;
+      }
+      setSettings(next);
+      const s = current.current;
+      // A chat opened or started since then keeps its account.
+      if (
+        !unchanged ||
+        s.active ||
+        after.active ||
+        s.draftApp !== after.draftApp ||
+        !sameChoice(s, after)
+      )
+        return;
+      dispatch({ type: "provider", ...selection(was) });
+      const { tabId, host } = locationRef.current;
+      if (
+        place.tabId !== tabId ||
+        place.host !== host ||
+        !s.chats.some((c) => c.id === was.active)
+      )
+        return;
+      showChat(place, was.active, was.draftApp, was.access);
+      remember(place, { id: was.active, access: was.access });
+    };
   }
   useEffect(() => {
     let live = true;
@@ -286,7 +452,10 @@ function Root({
           (changes.settings.oldValue ?? {}) as Settings,
         );
         const after = fromSettings(prefs);
+        const own = restored.current && sameChoice(restored.current, after);
+        if (own) restored.current = undefined;
         if (
+          !own &&
           !current.current.running.has(current.current.active ?? "") &&
           prefs.provider &&
           (!sameAccount(before, after) || before.model !== after.model)
@@ -415,7 +584,7 @@ function Root({
   }, []);
   async function request(command: Command) {
     if (!client.current) throw new Error("The chat service is disconnected.");
-    await client.current.send(command);
+    return client.current.send(command);
   }
   function control(command: Command) {
     void request(command).catch((error) =>
@@ -445,6 +614,17 @@ function Root({
       control({ type: "stop", id: state.active, turn: live.turn });
   }
 
+  // An older setup on this computer would drop the images.
+  function takes(images: Image[]) {
+    const { api, host = 0 } = current.current;
+    if (!images.length || api || host >= HOST_VERSION) return true;
+    dispatch({
+      type: "notice",
+      message:
+        "Tansy’s setup on this computer is too old to send images. Open Setup and permissions in Settings.",
+    });
+    return false;
+  }
   const sending = useRef(new Set<string>());
   async function send(
     text: string,
@@ -464,14 +644,7 @@ function Root({
       chatConnection !== "ready"
     )
       return false;
-    if (images.length && !s.api && (s.host ?? 0) < HOST_VERSION) {
-      dispatch({
-        type: "notice",
-        message:
-          "Update the connector to send images: Settings, then Setup and permissions.",
-      });
-      return false;
-    }
+    if (!takes(images)) return false;
     const enqueue =
       !!id &&
       (s.running.has(id) ||
@@ -593,12 +766,63 @@ function Root({
     setView({ screen: "chat" });
   }
 
+  // Removes one chat, or all of them with every draft. Returns the way back.
+  async function removeChats(id?: string) {
+    const before = current.current;
+    const { chats, active, draftApp } = before;
+    const visit = visits.current;
+    const written = [...drafts.current].filter(([key]) =>
+      id
+        ? key.endsWith(":chat:" + id)
+        : // A new chat on screen keeps its text, so there is nothing to put back.
+          active || key !== draftKey(locationRef.current, draftApp),
+    );
+    for (const [key] of written) drafts.current.delete(key);
+    const isEmpty = (draft?: ComposerDraft) =>
+      !draft || !(draft.text || draft.images.length || draft.references.length);
+    const putDraftsBack = () => {
+      for (const [key, draft] of written)
+        if (isEmpty(drafts.current.get(key))) drafts.current.set(key, draft);
+    };
+    try {
+      await request(id ? { type: "remove", id } : { type: "clear" });
+    } catch (error) {
+      putDraftsBack();
+      throw error;
+    }
+    return async () => {
+      await request({
+        type: "restore",
+        chats: id ? chats.filter((c) => c.id === id) : chats,
+        order: chats.map((c) => c.id),
+      });
+      // An app can come back before the chats about it.
+      for (const [key, chats] of links.current)
+        if (appsRef.current[key]) await request({ type: "relink", key, chats });
+      const now = current.current;
+      // Back on screen too, unless something else was opened, chosen or written.
+      const reopen =
+        active &&
+        !now.active &&
+        visits.current === visit &&
+        sameAccount(now, before) &&
+        now.model === before.model &&
+        now.chats.some((c) => c.id === active) &&
+        isEmpty(
+          drafts.current.get(draftKey(locationRef.current, now.draftApp)),
+        );
+      putDraftsBack();
+      if (reopen) showChat(locationRef.current, active);
+    };
+  }
+
   function showChat(
     where: Location,
     id?: string,
     key?: string,
     access?: Access,
   ) {
+    visits.current++;
     const draft = drafts.current.get(draftKey(where, key, id));
     setPrefill("");
     setDetails(false);
@@ -722,16 +946,42 @@ function Root({
 
   const chat = state.chats.find((c) => c.id === state.active);
   const scope = apps[chat?.appKeys[0] ?? state.draftApp ?? ""];
+  const waiting = [...progress]
+    .filter(([, p]) => p.approvals.length || p.questions.length)
+    .map(([id]) => id);
   const back = () => setView({ screen: "chat" });
 
   // Bind controls to the chat shown when the user acted, even if the view
   // changes before an animation finishes or the worker acknowledges it.
+  // Each removal answers with its undo, or nothing when it did not happen.
   const queue = {
     items: chat?.queue ?? [],
     async remove(itemId: string) {
-      if (!chat) return false;
+      if (!chat) return;
+      const back = restorer(chat.id, chat.queue);
       try {
         await request({ type: "discard", id: chat.id, itemId });
+        return () => back([itemId]);
+      } catch (error) {
+        dispatch({ type: "notice", message: (error as Error).message });
+      }
+    },
+    held: chat?.held?.id,
+    paused: !busy && !!chat?.queue?.length && chat.held?.windowId === undefined,
+    async hold(itemId?: string) {
+      if (!chat) return false;
+      try {
+        await request({ type: "hold", id: chat.id, itemId });
+        return true;
+      } catch (error) {
+        dispatch({ type: "notice", message: (error as Error).message });
+        return false;
+      }
+    },
+    async update(item: Pending) {
+      if (!chat || !takes(item.images)) return false;
+      try {
+        await request({ type: "update", id: chat.id, item });
         return true;
       } catch (error) {
         dispatch({ type: "notice", message: (error as Error).message });
@@ -741,13 +991,19 @@ function Root({
     move(itemId: string, to: number) {
       if (chat) control({ type: "move", id: chat.id, itemId, to });
     },
-    clear() {
-      if (chat?.queue)
-        control({
+    async clear() {
+      if (!chat?.queue) return;
+      const back = restorer(chat.id, chat.queue);
+      try {
+        const removed = await request({
           type: "clearQueue",
           id: chat.id,
           itemIds: chat.queue.map((item) => item.id),
         });
+        if (removed?.length) return () => back(removed);
+      } catch (error) {
+        dispatch({ type: "notice", message: (error as Error).message });
+      }
     },
     sendNow(itemId: string) {
       if (chat)
@@ -760,6 +1016,19 @@ function Root({
         });
     },
   };
+  // One command per message: together, their images can exceed Chrome's limit.
+  function restorer(id: string, before: Pending[] = []) {
+    return async (removed: string[]) => {
+      const ids = before.map((item) => item.id);
+      await Promise.all(
+        before.flatMap((item, i) =>
+          removed.includes(item.id)
+            ? [request({ type: "requeue", id, item, ahead: ids.slice(0, i) })]
+            : [],
+        ),
+      );
+    };
+  }
   function edit(key: string) {
     const { chats } = current.current;
     const existing =
@@ -786,6 +1055,7 @@ function Root({
       setViewer={showApp}
       covered={view.screen !== "chat"}
       busy={working}
+      keepLinks={keepLinks}
     >
       {question && view.screen === "chat" && (
         <ConsentDialog
@@ -801,6 +1071,18 @@ function Root({
         scripts={scripts}
       >
         {screen()}
+        {/* Outside the chat, so replacing the one on screen leaves it open. */}
+        {view.screen === "chat" && (
+          <Recents
+            state={state}
+            waiting={waiting}
+            open={openChat}
+            remove={(id) => removeChats(id)}
+            clear={() => removeChats()}
+            openApps={() => setView({ screen: "apps" })}
+            openSettings={() => setView({ screen: "settings" })}
+          />
+        )}
       </HealthProvider>
     </LibraryProvider>
   );
@@ -808,6 +1090,14 @@ function Root({
     return state.chats.some(
       (c) => state.running.has(c.id) && c.appKeys.includes(key),
     );
+  }
+  function keepLinks(key: string) {
+    const about = current.current.chats.filter((c) => c.appKeys.includes(key));
+    const chats = Object.fromEntries(about.map((c) => [c.id, c.appKeys]));
+    return async () => {
+      links.current.set(key, chats);
+      if (about.length) await request({ type: "relink", key, chats });
+    };
   }
   function appPanel(app: CatalogApp) {
     const key = appKey(app);
@@ -818,6 +1108,10 @@ function Root({
         chats={state.chats.filter((c) => c.appKeys.includes(key))}
         openChat={(id) => openChat(id, key)}
         newChat={() => openChat(undefined, key)}
+        edit={() => {
+          setDetails(false);
+          requestAnimationFrame(() => document.getElementById("msg")?.focus());
+        }}
         busy={working(key)}
         canEdit={
           !builderOnly(state) &&
@@ -859,6 +1153,11 @@ function Root({
             settings={settings}
             sources={sources}
             choose={choose}
+            disconnect={disconnect}
+            held={unfinished(
+              state,
+              state.chats.filter((c) => sameConnection(c, settings)),
+            )}
             back={back}
           />
         );
@@ -868,7 +1167,6 @@ function Root({
         return (
           <IntegrationSetup
             start={view.start}
-            proposed={view.from === "chat" && typeof view.start !== "string"}
             backTitle={
               view.from === "chat" ? "Back to chat" : "Back to settings"
             }
@@ -903,9 +1201,7 @@ function Root({
               drafts: drafts.current,
               writing: live?.writing ?? "",
               approval: live?.approvals[0],
-              waiting: [...progress]
-                .filter(([, p]) => p.approvals.length || p.questions.length)
-                .map(([id]) => id),
+              waiting,
               answer,
               connectors,
               setConnectors,
@@ -936,21 +1232,12 @@ function Root({
             }}
             queue={queue}
             stop={stop}
-            reconnect={connect}
+            solve={solve()}
             setProvider={choose}
             openApps={() => setView({ screen: "apps" })}
             details={details}
             setDetails={setDetails}
             appPanel={scope && appPanel(scope)}
-            removeChat={(id) => {
-              for (const key of drafts.current.keys())
-                if (key.endsWith(":chat:" + id)) drafts.current.delete(key);
-              control({ type: "remove", id });
-            }}
-            clearChats={() => {
-              drafts.current.clear();
-              control({ type: "clear" });
-            }}
             openChat={openChat}
             newChat={() => openChat(undefined, viewer)}
             talking={talking}
@@ -1009,8 +1296,13 @@ async function mount() {
         status: chosen.api ? "ready" : "connecting",
         access:
           active?.access ??
-          (chosen.api === "cloud" ? "full" : choice?.access) ??
-          (builderOnly(chosen) ? "restricted" : "full"),
+          // An API key only builds. What the tab remembers was for another account.
+          (builderOnly(chosen)
+            ? "restricted"
+            : chosen.api === "cloud"
+              ? "full"
+              : choice?.access) ??
+          "full",
         chats: saved,
         active: active?.id,
         draftApp: apps.some((a: CatalogApp) => appKey(a) === choice?.key)
@@ -1020,11 +1312,42 @@ async function mount() {
     />,
   );
 }
-void showPanel(
-  () =>
-    void mount().catch((error) => {
-      const root = document.getElementById("root")!;
-      root.setAttribute("role", "alert");
-      root.textContent = "Could not open your app library. " + error.message;
-    }),
-);
+// Reads nothing: storage, the apps or the connector may be what failed.
+function failed(error: Error) {
+  createRoot(document.getElementById("root")!).render(
+    <main id="view">
+      <div className="chat">
+        <div className="empty">
+          <Blank
+            tiles={["panel", "alert"]}
+            title="Tansy couldn’t open"
+            role="alert"
+          >
+            <p>
+              Your chats and apps didn’t load. If trying again doesn’t help,
+              quit Chrome and open it again.
+            </p>
+            <button className="btn press" onClick={() => location.reload()}>
+              Try again
+            </button>
+            <button
+              className="link"
+              onClick={(e) =>
+                void copyText(
+                  e.currentTarget,
+                  `Tansy ${browser.runtime.getManifest().version}\n${error}`,
+                )
+              }
+            >
+              <span className="swap">
+                <span>Copy error details</span>
+                <span>Copied</span>
+              </span>
+            </button>
+          </Blank>
+        </div>
+      </div>
+    </main>,
+  );
+}
+void showPanel(() => void mount().catch(failed)).catch(failed);

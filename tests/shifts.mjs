@@ -225,7 +225,7 @@ try {
   await store({ chats: [] });
   await send({ type: 'remove', id: toolId });
 
-  // Long names, a full library and the confirmation step before deleting a tool.
+  // Long names and a full library.
   const long = 'Convert every price on this page into euros and keep the last five colours too';
   const tool = (name, surface) => `<!-- tansy ${JSON.stringify({ name, description: long + '. ' + long, surface, matches: ['https://a-very-long-subdomain.example-shopping-site.co.uk/*'] })} -->\n<b>x</b>\n<script></script>`;
   for (let i = 0; i < 25; i++) await send({ type: 'save', id: `many-${i}`, html: tool(i % 3 ? `${long} ${i}` : `Tool ${i}`, i % 4 === 1 ? 'panel' : 'page') });
@@ -233,8 +233,7 @@ try {
     await scenario(`tools many ${w}`, panelURL, size, async (tab, step) => {
       await step('open Apps', menu('Apps'));
       await step('open a row menu', click('#library .ib[data-menu]'));
-      await step('delete once', click('#toolMenu [data-delete]'));
-      await visible('#toolMenu [data-sure]')(tab);
+      await visible('#toolMenu [data-delete]')(tab);
     });
   }
   for (let i = 0; i < 25; i++) await send({ type: 'remove', id: `many-${i}` });

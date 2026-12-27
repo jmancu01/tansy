@@ -2,6 +2,7 @@ import { tabKey } from "./navigation";
 import {
   channel,
   postUpdate,
+  readUpdates,
   type Command,
   type Consent,
   type Live,
@@ -12,6 +13,7 @@ import {
   normalize,
   reducer,
   selection,
+  unfinished,
   type Action,
   type Chat,
   type Pending,
@@ -45,6 +47,8 @@ export function registerChats() {
   const panels = new Set<Port>();
   const grants = new Map<string, Set<string>>();
   const naming = new Set<string>();
+  // The panel that edits a queued message of each chat.
+  const editors = new Map<string, Port>();
   let write = historyWriter([]);
   let failed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -249,10 +253,8 @@ export function registerChats() {
         removal,
         allowed,
         signal,
-        history:
-          retry && existing
-            ? { ...existing, messages: existing.messages.slice(0, -2) }
-            : existing,
+        // What the chat shows above this turn, so both always agree.
+        history: { ...chat, messages: chat.messages.slice(0, -2) },
         emit(action) {
           if (signal.aborted || jobs.get(id) !== job) return;
           const change = { ...action, chatId: id };
@@ -289,14 +291,16 @@ export function registerChats() {
     }
     const before = state.chats;
     state = reducer(state, outcome);
-    const next = state.chats.find((c) => c.id === id)?.queue?.[0];
+    const ended = state.chats.find((c) => c.id === id);
+    const next = ended?.queue?.[0];
     if (
       next &&
       (outcome.type === "done" ||
         (outcome.type === "cancelled" && job.sendNext === next.id))
     ) {
       // No await between releasing one turn and claiming the next.
-      return run(id, next, windowId, true);
+      if (ended.held?.id !== next.id) return run(id, next, windowId, true);
+      state = reducer(state, { type: "hold", id, itemId: next.id, windowId });
     }
     sync(undefined, before);
     badge();
@@ -314,9 +318,9 @@ export function registerChats() {
     const job = jobs.get(id);
     if (job && (job.live.turn !== turn || job.controller.signal.aborted))
       return;
-    const items = state.chats.find((c) => c.id === id)?.queue;
-    const item = items?.find((q) => q.id === itemId);
-    if (!item) return;
+    const chat = state.chats.find((c) => c.id === id);
+    const item = chat?.queue?.find((q) => q.id === itemId);
+    if (!item || chat?.held?.id === itemId) return;
     state = reducer(state, { type: "move", id, itemId, to: 0 });
     if (job) {
       job.sendNext = itemId;
@@ -357,7 +361,10 @@ export function registerChats() {
     void run(id, item, windowId, false, retry, removal).catch(console.warn);
   }
 
-  async function handle(command: Command) {
+  async function handle(
+    command: Command,
+    panel?: Port,
+  ): Promise<string[] | void> {
     if (command.type === "send") return send(command);
     if (command.type === "answer" || command.type === "stop") {
       const job = jobs.get(command.id);
@@ -390,14 +397,52 @@ export function registerChats() {
       return;
     }
     if (
-      command.type === "discard" &&
+      (command.type === "discard" ||
+        command.type === "update" ||
+        (command.type === "hold" && command.itemId)) &&
       !state.chats
         .find((c) => c.id === command.id)
-        ?.queue?.some((item) => item.id === command.itemId)
+        ?.queue?.some(
+          (item) =>
+            item.id ===
+            (command.type === "update" ? command.item.id : command.itemId),
+        )
     )
       throw new Error("This message is no longer queued.");
+    if (command.type === "hold") {
+      const editor = editors.get(command.id);
+      if (editor && editor !== panel) {
+        if (!command.itemId) return;
+        throw new Error("A queued message is being edited in another window.");
+      }
+      if (command.itemId) {
+        if (!panel || !panels.has(panel)) return;
+        editors.set(command.id, panel);
+      }
+    }
     if (command.type === "toolError" && jobs.has(command.id)) return;
+    if (command.type === "remove" || command.type === "clear") {
+      // Another window can start a turn before this one shows it.
+      const reason = unfinished(
+        state,
+        command.type === "clear"
+          ? state.chats
+          : state.chats.filter((c) => c.id === command.id),
+      );
+      if (reason) throw new Error(reason + ".");
+    }
     const previous = state.chats;
+    const chat =
+      "id" in command ? previous.find((c) => c.id === command.id) : undefined;
+    // A restored message only waits in the queue. Without a running reply it
+    // stays paused until the user resumes it.
+    if (command.type === "requeue" && !chat)
+      throw new Error("This chat no longer exists.");
+    // A message can start before the command arrives. Undo must not repeat it.
+    const removed =
+      command.type === "clearQueue"
+        ? command.itemIds.filter((id) => chat?.queue?.some((q) => q.id === id))
+        : undefined;
     state = reducer(
       state,
       command.type === "focus" ? { ...command, type: "open" } : command,
@@ -409,8 +454,34 @@ export function registerChats() {
     if (command.type === "clear") {
       grants.clear();
     }
+    const now = state.chats.find((c) => c.id === chat?.id);
+    if (chat && !now?.held) editors.delete(chat.id);
     sync(undefined, previous);
+    // The turn of an edited message came meanwhile, and the queue waited for it.
+    const next = now?.queue?.[0];
+    if (
+      next &&
+      chat?.held?.windowId !== undefined &&
+      now.held?.id !== next.id &&
+      !jobs.has(now.id)
+    )
+      void run(now.id, next, chat.held.windowId, true).catch(console.warn);
     await flush();
+    return removed;
+  }
+
+  // An edit is lost with its panel. The message goes back to waiting, and does
+  // not leave by itself if its turn had come.
+  function abandon(panel: Port) {
+    const previous = state.chats;
+    for (const [id, editor] of editors)
+      if (editor === panel) {
+        editors.delete(id);
+        state = reducer(state, { type: "hold", id });
+      }
+    if (state.chats === previous) return;
+    sync(undefined, previous);
+    void flush().catch(console.warn);
   }
 
   browser.tabs.onRemoved.addListener((id) => {
@@ -465,20 +536,22 @@ export function registerChats() {
       void browser.runtime.lastError;
       disconnected = true;
       panels.delete(panel);
+      abandon(panel);
     });
     panel.onMessage.addListener(
-      ({ token, command }: { token: string; command: Command }) => {
+      readUpdates(({ token, command }: { token: string; command: Command }) => {
         void attached
           .then(() => {
             if (!ready) throw new Error("Unable to open chat history.");
-            return handle(command);
+            return handle(command, panel);
           })
           .then(
-            () => post(panel, { type: "ack", token }),
+            (removed) =>
+              post(panel, { type: "ack", token, ...(removed && { removed }) }),
             (error) =>
               post(panel, { type: "ack", token, error: error.message }),
           );
-      },
+      }),
     );
   });
 }

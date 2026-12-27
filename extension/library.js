@@ -2,6 +2,7 @@ import { sp, I, esc } from "./kit.js";
 import { parseTool } from "./parse.js";
 import { toolIcon } from "./tool-icons.js";
 import { findFavicon, siteOf } from "./favicons.js";
+import { matchesWords, walkRows } from "../entrypoints/sidepanel/search.ts";
 
 export const surfaceText = (t) => {
   if (t.surface === "panel") return "Opens in this panel";
@@ -17,6 +18,22 @@ export const surfaceText = (t) => {
     : hosts.join(", ");
 };
 
+// What people remember of an app: its name, what it does and where.
+const about = (t) => [
+  t.name,
+  t.description,
+  ...(t.surface === "page"
+    ? [
+        surfaceText(t),
+        ...(t.kind === "site" ? t : parseTool(t.html)).matches.map((m) =>
+          m.replace(/^[^:]+:\/\//, "").replace(/\/\*$/, ""),
+        ),
+      ]
+    : []),
+];
+// A shorter list is easier to read than to search.
+const FEW = 8;
+
 export function mountLibrary(view, action, report) {
   const $ = (selector) => view.querySelector(selector);
   const S = {
@@ -29,12 +46,7 @@ export function mountLibrary(view, action, report) {
   const menu = document.createElement("div");
   menu.id = "toolMenu";
   menu.popover = "auto";
-  const code = document.createElement("dialog");
-  code.id = "code";
-  code.setAttribute("aria-label", "App code");
-  code.innerHTML =
-    '<pre></pre><form method="dialog"><button class="btn wide press">Close</button></form>';
-  view.append(menu, code);
+  view.append(menu);
   const main = document.createElement("div");
   main.style.display = "contents";
   view.prepend(main);
@@ -78,9 +90,9 @@ export function mountLibrary(view, action, report) {
 
   function toolsShell() {
     const tile = (name) => `<i>${toolIcon(name, "page", 20)}</i>`;
-    return `<div class="plain" id="tools"><div class="fold" id="blank"><div><div class="blank"><div class="fan" aria-hidden="true">${tile("color")}${tile("eye-off")}<i>${sp.mark(26)}</i></div>
+    return `<label class="find" hidden><span class="i" aria-hidden="true">${I.search}</span><input type="text" aria-label="Search apps" placeholder="Search apps" autocomplete="off" spellcheck="false"></label><div class="plain" id="tools"><div class="fold" id="blank"><div><div class="blank"><div class="fan" aria-hidden="true">${tile("color")}${tile("eye-off")}<i>${sp.mark(26)}</i></div>
       <h2>No apps yet</h2><p>Ask for a website change or build an app in chat. You can also start with a template.</p>${sp.button("New chat", { attrs: "data-new" })}</div></div></div>
-    <ul id="library"></ul></div>`;
+    <ul id="library"></ul><p id="nothing" role="status"></p></div>`;
   }
   function toolRow(key) {
     const li = document.createElement("li");
@@ -143,20 +155,39 @@ export function mountLibrary(view, action, report) {
   }
   function renderTools(view) {
     const fresh = !$("#tools");
-    if (fresh) view.innerHTML = toolsShell();
+    if (fresh) {
+      view.innerHTML = toolsShell();
+      $(".find input").oninput = () => {
+        // The rows answer each key at once.
+        const still = S.still;
+        S.still = true;
+        render();
+        S.still = still;
+      };
+    }
     const list = $("#library"),
       focused = document.activeElement;
-    const mine = Object.values(S.tools).sort(
+    const all = Object.values(S.tools).sort(
       (a, b) => b.updatedAt - a.updatedAt,
     );
+    const search = $(".find input"),
+      query = search.value.trim();
+    search.parentElement.hidden = all.length < FEW && !query;
+    // Ready to type, as in the chat menu.
+    if (fresh && !search.parentElement.hidden) search.focus();
+    const found = (t) => !query || matchesWords(query, ...about(t));
+    const mine = all.filter(found);
     // A ready-made one is not offered next to a tool of the same name.
     const plain = (name) => name.trim().toLowerCase(),
-      have = new Set(mine.map((t) => plain(t.name)));
+      have = new Set(all.map((t) => plain(t.name)));
     const ready = S.templates
       .map((t) => ({ ...t, id: "template:" + t.file }))
-      .filter((t) => !S.tools[t.id] && !have.has(plain(t.name)));
-    $("#tools").classList.toggle("none", !mine.length);
-    $("#blank").classList.toggle("open", !mine.length);
+      .filter((t) => !S.tools[t.id] && !have.has(plain(t.name)))
+      .filter(found);
+    $("#tools").classList.toggle("none", !all.length);
+    $("#blank").classList.toggle("open", !all.length);
+    $("#nothing").textContent =
+      query && !mine.length && !ready.length ? "No matches" : "";
 
     const rows = new Map(
       [...list.children]
@@ -217,6 +248,11 @@ export function mountLibrary(view, action, report) {
   }
   // Fades where it stood while the rows below close the gap.
   function leaveRow(li) {
+    // Keep the keyboard in the list when the row it was on goes away.
+    if (li.contains(document.activeElement))
+      (li.nextElementSibling ?? li.previousElementSibling)
+        ?.querySelector("button")
+        ?.focus({ preventScroll: true, focusVisible: S.still });
     if (S.still) return li.remove();
     li.style.top = li.offsetTop + "px";
     delete li.dataset.key;
@@ -244,22 +280,14 @@ export function mountLibrary(view, action, report) {
       toolMenu((S.menu = d.menu));
       return;
     }
-    if (d.delete && !d.sure) {
+    // Deleting can be undone. Removing an app from a link also ends its sign-in.
+    if (d.delete && S.tools[d.delete]?.linked && !d.sure) {
       b.dataset.sure = "1";
       b.textContent = b.textContent + " it?";
       return;
     }
     if (menu.matches(":popover-open")) menu.hidePopover();
-    if (d.code) {
-      const item = S.tools[d.code];
-      if (!item) return;
-      code.querySelector("pre").textContent = item.kind === "site"
-        ? [item.css, item.js].filter(Boolean).join("\n\n")
-        : item.html;
-      code.showModal();
-      return;
-    }
-    const key = ["new", "detail", "edit", "delete", "end", "template", "run"].find((k) =>
+    const key = ["new", "detail", "code", "edit", "delete", "end", "template", "run"].find((k) =>
       Object.hasOwn(d, k),
     );
     if (key) action(key, d[key]);
@@ -272,6 +300,10 @@ export function mountLibrary(view, action, report) {
       );
   };
   view.addEventListener("click", click);
+  main.addEventListener("keydown", (e) => {
+    if (e.target.closest(".find, .t"))
+      walkRows(e, $(".find input"), "#library [data-key] .t");
+  });
   async function load() {
     const files = await (await fetch("templates/index.json")).json();
     S.templates = await Promise.all(

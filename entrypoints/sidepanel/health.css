@@ -1,38 +1,20 @@
-.feature-status {
+/* The notes about an app that needs attention. */
+.err p > small {
   display: block;
-  color: var(--ink-2);
-  font-size: 12px;
 }
-.feature-status[data-result="failed"],
-.feature-status[data-result="invalid"] {
-  color: var(--danger);
-}
-.health-note {
-  background: var(--surface-2, #8881);
-  border-radius: 12px;
-  margin: 8px 0;
-  padding: 12px;
-  font-size: 13px;
-  line-height: 1.45;
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-.health-note p {
-  margin: 4px 0 8px;
-}
-.health-note [data-ui="row"] {
-  flex-wrap: wrap;
-}
-.repair-setting {
-  display: flex;
-  gap: 8px;
-  justify-content: space-between;
+/* The name goes over the problem: side by side, a narrow panel cuts both. */
+.health-line [data-ui="note"] {
   align-items: center;
-  margin: 16px 4px 6px;
-  font-size: 14px;
+  padding-block: var(--s1);
 }
-.repair-setting select {
-  color: inherit;
-  font: inherit;
-  background: transparent;
+.health-line p > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 360px) {
+  .health-line [data-ui="icon"] {
+    display: none;
+  }
 }

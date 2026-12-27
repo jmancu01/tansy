@@ -97,7 +97,7 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
         <button data-ui="button" data-size="small" data-retry>Check again</button>
       </div>`);
   } else {
-    if (!windows && !navigator.platform.startsWith('Mac')) return card('<p role="status">The Tansy connector supports macOS and Windows.</p>');
+    if (!windows && !navigator.platform.startsWith('Mac')) return card(`<p role="status">Tansy can use ${app} only on macOS and Windows.</p>`);
     try { installer = await buildInstaller(windows); } catch (e) {
       if (!signal.aborted) card(`<p role="status">${esc(e.message)}</p>${button('Check again', 'retry')}`);
       return;
@@ -106,7 +106,7 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
     // The connector answered but found no CLI, so there is no agent to paste into yet.
     const noAgent = !!error && !error.offline;
     const tool = `<a href="${INSTALL[agent]}" target="_blank" rel="noreferrer">${app} command line tool</a>`;
-    const title = noAgent ? `Couldn’t find ${app}` : outdated ? 'Update the Tansy connector' : `Let ${app} set itself up`;
+    const title = noAgent ? `Couldn’t find ${app}` : outdated ? 'Update Tansy’s setup' : `Let ${app} set itself up`;
     const prerequisite = windows
       ? `Install <a href="https://nodejs.org/en/download" target="_blank" rel="noreferrer">Node.js 22 or later</a> and the ${tool} if needed. Then open a new PowerShell window.`
       : noAgent ? `Install the ${tool} first.` : '';

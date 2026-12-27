@@ -1,4 +1,10 @@
-import { channel, readUpdates, type Command, type Update } from "./protocol";
+import {
+  channel,
+  postLarge,
+  readUpdates,
+  type Command,
+  type Update,
+} from "./protocol";
 
 export type Connection = "connecting" | "ready" | "unavailable";
 
@@ -15,7 +21,10 @@ export function subscribe(
   let retry: ReturnType<typeof setTimeout>;
   let timeout: ReturnType<typeof setTimeout>;
   let warning: ReturnType<typeof setTimeout>;
-  const waiting = new Map<string, (error?: string) => void>();
+  const waiting = new Map<
+    string,
+    (error?: string, removed?: string[]) => void
+  >();
 
   function connecting() {
     ready = false;
@@ -64,7 +73,7 @@ export function subscribe(
           status("ready");
         }
         if (message.type !== "ack") return receive(message);
-        waiting.get(message.token)?.(message.error);
+        waiting.get(message.token)?.(message.error, message.removed);
         waiting.delete(message.token);
       }),
     );
@@ -77,17 +86,19 @@ export function subscribe(
   connect();
   return {
     send(command: Command) {
-      return new Promise<void>((resolve, reject) => {
+      return new Promise<string[] | undefined>((resolve, reject) => {
         if (!ready || !port)
           return reject(
             new Error("Chat is reconnecting. Try again when connected."),
           );
         const token = crypto.randomUUID();
-        waiting.set(token, (error) =>
-          error ? reject(new Error(error)) : resolve(),
+        waiting.set(token, (error, removed) =>
+          error ? reject(new Error(error)) : resolve(removed),
         );
         try {
-          port.postMessage({ token, command });
+          // Chats that come back can carry many images.
+          if (command.type === "restore") postLarge(port, { token, command });
+          else port.postMessage({ token, command });
         } catch (error) {
           waiting.delete(token);
           reject(error);

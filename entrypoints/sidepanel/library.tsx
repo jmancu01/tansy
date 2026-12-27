@@ -14,17 +14,17 @@ import { toolIcon } from "../../extension/tool-icons.js";
 import { describeAccess } from "../../shared/integrations/describe";
 import { integrations } from "../../shared/integrations/store";
 import type { Integration } from "../../shared/integrations/types";
-import { I } from "../../extension/kit.js";
 
 import { AppUndo } from "./AppUndo";
 import { BackButton, Head, Icon } from "./Chat";
+import { useToasts, type Tell } from "./Toasts";
 import { loadToolUI } from "./tool-ui";
 import { ServiceIcon } from "./integrations/ServiceIcon";
 import { parseTool, previewable } from "../../extension/parse.js";
 
-import { command, type Tool } from "./tool-store";
+import { command, removeTool, type Tool } from "./tool-store";
 import { appKey, type CatalogApp } from "../../shared/catalog";
-import { deleteApp, saveApp } from "../../shared/apps";
+import { deleteApp, putBackApp, saveApp } from "../../shared/apps";
 type Inventory = {
   apps: Record<string, CatalogApp>;
   running: Record<string, boolean>;
@@ -53,7 +53,10 @@ type Actions = Inventory & {
   stop: (id: string) => Promise<boolean>;
   edit: (id: string) => void;
   remove: (app: CatalogApp) => Promise<void>;
+  // Something went wrong. It stays until the user closes it.
   report: (error: unknown) => void;
+  // Something happened. With `undo` the message offers to take it back.
+  tell: Tell;
 };
 const Library = createContext<Actions | null>(null);
 export const useLibrary = () => useContext(Library)!;
@@ -167,6 +170,7 @@ export function LibraryProvider({
   setViewer,
   covered,
   busy,
+  keepLinks,
 }: {
   apps: Record<string, CatalogApp>;
   children: ReactNode;
@@ -177,6 +181,8 @@ export function LibraryProvider({
   // Another screen, such as Settings, is over the open app.
   covered: boolean;
   busy: (id: string) => boolean;
+  // Remembers which chats are about an app. Returns how to link them again.
+  keepLinks: (id: string) => () => Promise<void>;
 }) {
   const [active, setActive] = useState<Record<string, boolean>>({});
   const running = useMemo(() => {
@@ -192,17 +198,7 @@ export function LibraryProvider({
     resolve: (allow: boolean) => void;
   } | null>(null);
   const inFlight = useRef(new Set<string>());
-  const [notice, setNotice] = useState("");
-  const report = useCallback(
-    (e: unknown) => setNotice(e instanceof Error ? e.message : String(e)),
-    [],
-  );
-  useEffect(() => {
-    if (notice) {
-      const id = setTimeout(() => setNotice(""), 5000);
-      return () => clearTimeout(id);
-    }
-  }, [notice]);
+  const { toasts, tell, report } = useToasts();
   const revision = useRef(0);
   const refresh = useCallback(async () => {
     const id = ++revision.current;
@@ -276,9 +272,9 @@ export function LibraryProvider({
         frame.hidden = !show;
         if (show) setViewer(id);
       } else if (result.surface === "page" && !result.tabs)
-        report("On. Open or reload a matching website.");
+        tell("On. Open or reload a matching website.");
       else if (result.surface === "background")
-        report("Running in the background.");
+        tell("Running in the background.");
       return true;
     } catch (e) {
       report(e);
@@ -308,8 +304,24 @@ export function LibraryProvider({
     }
   }
   async function remove(app: CatalogApp) {
-    if (app.kind === "site") await deleteApp(app.id, app.updatedAt);
-    else await command("remove", { id: app.id, updatedAt: app.updatedAt });
+    const key = appKey(app);
+    const relink = keepLinks(key);
+    const open = hasFrame(key);
+    let putBack: () => Promise<void>;
+    let expire: (() => void) | undefined;
+    if (app.kind === "site") {
+      const deleted = await deleteApp(app.id, app.updatedAt);
+      putBack = () => putBackApp(deleted);
+    } else ({ putBack, expire } = await removeTool(app));
+    let back = false;
+    const undo = async () => {
+      // A second try after an error only does what is missing.
+      if (!back) await putBack();
+      back = true;
+      await relink();
+      if (open) await latest.current.run(key, false, true);
+    };
+    tell("App deleted", undo, { many: "apps deleted", expire });
   }
   const latest = useRef({ run, viewer, setViewer, onFailure });
   latest.current = { run, viewer, setViewer, onFailure };
@@ -372,12 +384,9 @@ export function LibraryProvider({
       opener?.focus({ preventScroll: true });
     };
   }, [viewer]);
-  // Keep the last message mounted so the toast can leave instead of vanishing.
-  const lastNotice = useRef(notice);
-  if (notice) lastNotice.current = notice;
   return (
     <Library.Provider
-      value={{ apps, running, viewer, run, stop, edit, remove, report }}
+      value={{ apps, running, viewer, run, stop, edit, remove, report, tell }}
     >
       {children}
       <section
@@ -410,13 +419,7 @@ export function LibraryProvider({
           answer={(allow) => answer(approval, allow)}
         />
       )}
-      {lastNotice.current && (
-        <div id="toasts">
-          <div role="alert" className={notice ? "toast" : "toast gone"}>
-            {lastNotice.current}
-          </div>
-        </div>
-      )}
+      {toasts}
     </Library.Provider>
   );
 }
