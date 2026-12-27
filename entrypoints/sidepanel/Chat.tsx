@@ -17,6 +17,7 @@ import { AppUndo } from "./AppUndo";
 import Markdown from "react-markdown";
 import { Queue, type Queued } from "./Queue";
 import { Recents } from "./Recents";
+import { when } from "./history";
 import { claudeMark, gptMark, I } from "../../extension/kit.js";
 import {
   ModelMenu,
@@ -795,8 +796,11 @@ export function ChatView({
   const alerts = (
     <>
       {/* The open app panel carries its own repair notice. */}
-      {!(details && app) && (
-        <RepairNotice fix={(text) => void send(text, [])} />
+      {!(details && app && !docked) && (
+        <RepairNotice
+          fix={(text) => void send(text, [])}
+          openSettings={() => setDetails(true)}
+        />
       )}
       {options.chatConnection === "unavailable" && (
         <div className="err" role="alert">
@@ -1635,7 +1639,7 @@ export function ChatRow({
         {app ? app.name + " · " : ""}
         {label(chat)}
         {chat.updatedAt
-          ? " · " + new Date(chat.updatedAt).toLocaleDateString()
+          ? " · " + when(chat.updatedAt)
           : ""}
       </small>
     </>

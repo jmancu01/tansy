@@ -168,6 +168,80 @@ try {
   await panel.getByRole("heading", { name: "Apps", exact: true }).waitFor();
   await button("More for Board").waitFor({ state: "detached" });
   console.log("One chat asked about an open app and changed it in view.");
+
+  // Few apps need no search. With more, it finds them and the templates.
+  const find = panel.getByRole("textbox", { name: "Search apps" });
+  assert.equal(await find.count(), 0);
+  await panel.evaluate(async (match) => {
+    const { appCatalog } = await chrome.storage.local.get("appCatalog");
+    const base = { version: 1, createdAt: 1, features: [], capabilities: [] };
+    const page = (name, i) => ({
+      ...base, id: `22222222-2222-4222-8222-22222222222${i}`, kind: "site", surface: "page",
+      name, matches: [match], enabled: false, css: "p { color: teal }", js: "", world: "USER_SCRIPT",
+      runAt: "document_idle", updatedAt: 100 + i,
+    });
+    const side = (name, i) => ({
+      ...base, id: "side" + i, kind: "html", source: "chat", surface: "panel", name,
+      description: name + " in the panel", updatedAt: 10 + i,
+      html: `<!-- tansy ${JSON.stringify({ name, surface: "panel" })} --><p>${name}</p>`,
+    });
+    appCatalog.apps = [
+      ...["Teal text", "Wide page", "Plain page"].map(page),
+      ...["Notes", "Timer", "Recipes", "Budget", "Reading", "Links", "Words", "Fonts", "Tides"].map(side),
+    ];
+    await chrome.storage.local.set({ appCatalog });
+  }, "http://127.0.0.1/*");
+  await find.waitFor();
+  const names = () => panel.locator("#library [data-key] b").allTextContents();
+  await find.fill("panel TIDES");
+  assert.deepEqual(await names(), ["Tides"]);
+  await find.fill("127.0.0.1");
+  assert.deepEqual(await names(), ["Plain page", "Wide page", "Teal text"]);
+  await find.press("ArrowDown");
+  await panel.keyboard.press("ArrowDown");
+  assert.equal(await panel.evaluate(() => document.activeElement.getAttribute("aria-label")), "Wide page");
+  await panel.keyboard.press("ArrowUp");
+  await panel.keyboard.press("ArrowUp");
+  assert.ok(await find.evaluate((input) => input === document.activeElement));
+  await find.fill("calculator");
+  assert.deepEqual(await names(), ["Calculator"]);
+  await panel.getByRole("heading", { name: "Templates" }).waitFor();
+  await find.fill("nothing like this");
+  await panel.locator("#tools").getByText("No matches").waitFor();
+  assert.equal(await panel.getByText("No apps yet").isVisible(), false);
+
+  // The list and the app's settings show its code in the same dialog.
+  const code = panel.getByRole("dialog", { name: "Teal text code" });
+  const seen = async () => {
+    await code.getByRole("heading", { name: "Teal text" }).waitFor();
+    const text = await code.innerText();
+    await code.getByRole("button", { name: "Close code" }).click();
+    await code.waitFor({ state: "hidden" });
+    return text;
+  };
+  await find.fill("teal");
+  await button("More for Teal text").click();
+  await panel.locator("#toolMenu").getByText("View code").click();
+  const fromList = await seen();
+  assert.match(fromList, /color: teal/);
+  await find.press("Enter");
+  await button("View code").click();
+  assert.equal(await seen(), fromList);
+
+  // Short lists say how many more there are and show them.
+  await panel.locator(".scope").click();
+  await button("New chat").click();
+  const links = panel.getByRole("navigation", { name: "On this site" });
+  await links.getByText("Show 1 more app", { exact: true }).click();
+  assert.equal(await panel.evaluate(() => document.activeElement.textContent), "Teal textApp");
+  await button("Add").click();
+  await button("Add context").click();
+  const picker = panel.locator("#more");
+  await picker.getByText("Show 4 more apps").click();
+  assert.equal(await picker.getByText("Show 4 more apps").count(), 0);
+  await picker.getByText("Tides", { exact: true }).click();
+  await panel.locator("#ask .references").getByText("Tides").waitFor();
+  console.log("Apps are searched, their code looks the same and short lists open.");
 } catch (error) {
   if (process.env.TANSY_SHOTS)
     await panel?.screenshot({
