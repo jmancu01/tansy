@@ -39,7 +39,7 @@ button:disabled{cursor:default}
 #library [data-kind=ready] .row:hover .ico{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px rgb(0 0 0/.07),0 2px 6px -1px rgb(0 0 0/.1)}#library .row:hover .ico svg{transform:scale(1.12) rotate(-6deg)}#library .end .ib:hover{background:var(--fill)}}
 
 /* Nothing made yet: two tools slide out from behind the mark, and tuck back in once there is a first one. */
-.blank{display:flex;flex-direction:column;align-items:center;padding:16px 24px 36px;text-align:center}.plain .blank h2{margin:20px 0 4px;font-size:16px;letter-spacing:-.015em}.blank p{max-width:30ch;margin-bottom:16px;font-size:13px;color:var(--ink-2);text-wrap:balance}
+.blank{display:flex;flex-direction:column;align-items:center;padding:16px 24px 36px;text-align:center}.blank :is(h1,h2){margin:20px 0 4px;font:600 16px/1.3 var(--display);letter-spacing:-.015em;text-wrap:balance}.blank p{max-width:30ch;margin-bottom:16px;font-size:13px;color:var(--ink-2);text-wrap:balance}
 .fan{isolation:isolate;display:grid;place-items:center;height:76px}.fan i{grid-area:1/1;display:grid;place-items:center;width:52px;height:52px;border-radius:15px;background:var(--surface);color:var(--ink-2);box-shadow:0 0 0 1px rgb(0 0 0/.07),0 4px 12px -4px rgb(0 0 0/.14);transition:transform 700ms var(--out)}
 .fan i:last-child{z-index:1;width:60px;height:60px;border-radius:18px;background:var(--solid);color:var(--on-solid);box-shadow:0 8px 20px -8px rgb(0 0 0/.45)}
 .open .fan i:nth-child(1){transform:translate(-46px,5px) rotate(-10deg)}.open .fan i:nth-child(2){transform:translate(46px,5px) rotate(10deg)}
@@ -109,7 +109,7 @@ dialog h2{font:600 18px/1.3 var(--display);letter-spacing:-.02em;overflow-wrap:a
 .shine{background:linear-gradient(90deg,#8a8983 35%,#1c1c1a 50%,#8a8983 65%) 100%/300% 100%;background-clip:text;color:transparent!important;animation:shine 1.8s linear infinite}@keyframes shine{to{background-position:0 0}}
 #live [data-tool-block]{animation:rise 260ms var(--out)}[data-fresh=ask]>.turn:last-child{animation:rise 260ms var(--out)}[data-fresh=reply]>.turn:last-child .acts{animation:fade 260ms ease}
 @keyframes rise{from{opacity:0;transform:translateY(10px)}}@keyframes fade{from{opacity:0}}
-.err{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 14px;border-radius:14px;background:#fff;box-shadow:0 0 0 1px rgb(160 40 20/.28);font-size:13px;line-height:1.45}.err p{flex:1;min-width:0;overflow-wrap:anywhere}
+.err{align-items:center;font-size:13px;line-height:1.45}.err:not([data-ui]){display:flex;gap:12px;padding:12px 12px 12px 14px;border-radius:14px;background:#fff;box-shadow:0 0 0 1px rgb(160 40 20/.28)}.err p{flex:1;min-width:0;overflow-wrap:anywhere}
 @media(hover:hover) and (pointer:fine){.link:hover{color:var(--ink)}}
 @media(pointer:coarse){input,select{font-size:16px!important}}
 @media(hover:hover) and (pointer:fine){.trail>.step:hover{color:var(--ink)}}

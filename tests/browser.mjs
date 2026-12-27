@@ -1073,6 +1073,10 @@ try {
   await restarted.getByRole("navigation", { name: "On this site" })
     .getByText("No Shorts v2", { exact: true }).click();
   await restarted.locator(".err").getByRole("button", { name: "Open setup" }).waitFor();
+  // The open menu covers that alert, so it offers the same way out.
+  await restarted.getByRole("button", { name: "AI provider" }).click();
+  await restarted.locator("#models").getByRole("button", { name: "Open setup" }).waitFor();
+  await restarted.keyboard.press("Escape");
   await restarted.getByRole("button", { name: "Redo to v3" }).click();
   await restarted.getByRole("button", { name: "Undo to v2" }).click();
   await restarted.getByRole("button", { name: "Redo to v3" }).waitFor();
@@ -1091,7 +1095,11 @@ try {
   const signedOut = await context.newPage();
   signedOut.setDefaultTimeout(8000);
   await signedOut.goto("chrome-extension://" + id + "/sidepanel.html");
-  await signedOut.getByText("Claude Code is signed out.").first().waitFor();
+  await signedOut.locator(".err").getByText("Claude Code is signed out.").waitFor();
+  // A new chat that cannot start gives its place to what it needs.
+  await signedOut.getByRole("button", { name: "New chat", exact: true }).click();
+  await signedOut.locator(".blank").getByRole("heading", { name: "Claude Code is signed out" }).waitFor();
+  assert.equal(await signedOut.locator("#msg").count(), 0);
   // A reply can only be tried again with a model that answers.
   await signedOut.getByRole("button", { name: "Menu" }).click();
   await signedOut.locator("#past").getByText("Hide shorts", { exact: true }).click();

@@ -40,11 +40,12 @@ import {
 } from "../../shared/chat/navigation";
 import { pageFromTab, type ToolContext } from "./tools";
 
-import { ChatView, Head, providerName, type ComposerDraft } from "./Chat";
+import { Blank } from "./Blank";
+import { ChatView, providerName, type ComposerDraft } from "./Chat";
 import { Recents } from "./Recents";
 import { AppsView } from "./Apps";
 import { AppPanel } from "./AppPanel";
-import { getSettings, saveSettings } from "../../extension/connect.js";
+import { copyText, getSettings, saveSettings } from "../../extension/connect.js";
 import { nativeStatus, signIn } from "../../extension/ai.js";
 import { type Approval } from "./builder";
 import {
@@ -209,7 +210,9 @@ function Root({
         probe.current = null;
         dispatch({
           type: "offline",
-          message: error.offline ? undefined : error.message,
+          message: error.timeout
+            ? `${providerName[provider]} isn’t responding.`
+            : undefined,
           // Setup installs what is missing. A slow answer only needs another try.
           fix: error.timeout ? undefined : "setup",
         });
@@ -272,23 +275,37 @@ function Root({
   }
   function solve(): Solve | undefined {
     if (!offline) return;
-    const { error: message, provider, fix } = state;
+    const { provider, fix } = state;
+    const title = (state.error ?? providerName[provider] + " isn’t connected").replace(/\.$/, "");
     if (signingIn && sameAccount(signingIn.account, state))
       return {
-        message: `Finish signing in to ${providerName[provider]} in your browser.`,
+        title: `Finish signing in to ${providerName[provider]}`,
+        hint: "Waiting for your browser…",
         label: "Cancel",
+        waiting: true,
         run: () => signingIn.stop.abort(),
       };
     if (fix === "signin")
-      return { message, label: "Sign in", run: () => void login() };
+      return {
+        title,
+        hint: "Sign in to start chatting.",
+        label: "Sign in",
+        run: () => void login(),
+      };
     if (fix === "setup")
       return {
-        message,
+        title,
+        hint: "Finish setup to start chatting.",
         label: "Open setup",
         run: () =>
           void browser.tabs.create({ url: "welcome.html#connect-" + provider }),
       };
-    return { message, label: "Reconnect", run: () => connect() };
+    return {
+      title,
+      hint: "Reconnect to start chatting.",
+      label: "Reconnect",
+      run: () => connect(),
+    };
   }
 
   function choose(choice: Selection, next: Settings = settings) {
@@ -1268,20 +1285,39 @@ async function mount() {
 // Reads nothing: storage, the apps or the connector may be what failed.
 function failed(error: Error) {
   createRoot(document.getElementById("root")!).render(
-    <>
-      <Head title="Tansy" left={null} />
-      <main id="view">
-        <div className="chat">
-          <div className="empty" role="alert">
-            <h1 className="greet">Tansy couldn’t open</h1>
-            <p className="hint">{error.message}</p>
+    <main id="view">
+      <div className="chat">
+        <div className="empty">
+          <Blank
+            tiles={["panel", "alert"]}
+            title="Tansy couldn’t open"
+            role="alert"
+          >
+            <p>
+              Your chats and apps didn’t load. If trying again doesn’t help,
+              quit Chrome and open it again.
+            </p>
             <button className="btn press" onClick={() => location.reload()}>
               Try again
             </button>
-          </div>
+            <button
+              className="link"
+              onClick={(e) =>
+                void copyText(
+                  e.currentTarget,
+                  `Tansy ${browser.runtime.getManifest().version}\n${error}`,
+                )
+              }
+            >
+              <span className="swap">
+                <span>Copy error details</span>
+                <span>Copied</span>
+              </span>
+            </button>
+          </Blank>
         </div>
-      </main>
-    </>,
+      </div>
+    </main>,
   );
 }
 void showPanel(() => void mount().catch(failed)).catch(failed);

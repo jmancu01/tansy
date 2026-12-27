@@ -550,18 +550,14 @@ try {
   await control("Disconnect").click();
   await until((s) => !s.bridgeToken);
 
-  // Without a connector, the chat and its model menu lead to setup.
+  // Without a connector, a new chat gives its place to the way into setup.
   await restored.getByTitle("Back to chat").click();
-  await restored
-    .locator(".err")
-    .getByRole("button", { name: "Open setup" })
-    .waitFor();
-  await control("AI provider").click();
+  await restored.getByRole("heading", { name: "Codex isn’t connected" }).waitFor();
+  assert.equal(await restored.locator("#msg").count(), 0);
+  await control("Use another model").click();
+  await restored.getByTitle("Back to chat").click();
   const opened = context.waitForEvent("page");
-  await restored
-    .locator("#models")
-    .getByRole("button", { name: "Open setup" })
-    .click();
+  await control("Open setup").click();
   assert.match((await opened).url(), /welcome\.html#connect-codex$/);
 
   // A proposal says what to do and offers no button that cannot do it.
@@ -637,10 +633,37 @@ try {
   });
   await store.evaluate(() => sessionStorage.setItem("broken", "1"));
   await store.reload();
-  await store.getByText("Unreadable").waitFor();
+  await store.getByRole("heading", { name: "Tansy couldn’t open" }).waitFor();
+  // The raw error is for a report, not the explanation.
+  assert.doesNotMatch(await store.locator("body").innerText(), /Unreadable/);
+  await store.evaluate(() => {
+    navigator.clipboard.writeText = async (text) => (window.report = text);
+  });
+  await store.getByRole("button", { name: "Copy error details" }).click();
+  assert.match(await store.evaluate(() => window.report), /^Tansy \d.*\nError: Unreadable$/);
   await store.evaluate(() => sessionStorage.removeItem("broken"));
   await store.getByRole("button", { name: "Try again" }).click();
   await store.locator("#msg").waitFor();
+
+  // Text written before the connection fails keeps its composer, also once cleared.
+  await store.addInitScript(() => {
+    const listeners = [];
+    window.hangUp = () => listeners.forEach((listener) => listener());
+    chrome.runtime.connectNative = () => ({
+      onDisconnect: { addListener: (listener) => listeners.push(listener) },
+      onMessage: { addListener() {} },
+      postMessage() {},
+      disconnect() {},
+    });
+  });
+  await store.reload();
+  await store.getByRole("button", { name: "New chat", exact: true }).click();
+  await store.locator("#msg").fill("Hold this");
+  await store.evaluate(() => window.hangUp());
+  await store.locator(".err").getByRole("button", { name: "Open setup" }).waitFor();
+  assert.equal(await store.locator("#msg").inputValue(), "Hold this");
+  await store.locator("#msg").fill("");
+  assert.equal(await store.locator("#msg").count(), 1);
   console.log("Removing, undoing and recovering connections passed.");
 } finally {
   await context?.close();

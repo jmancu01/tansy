@@ -295,13 +295,6 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.empty .hint {
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.empty .greet + .hint {
-  margin: 0 0 24px;
-}
 #viewer #stage {
   min-height: 0;
 }
@@ -668,7 +661,9 @@
 #models .search + * { margin-top: 6px; }
 #models .solve { display: flex; align-items: center; gap: 10px; padding: 4px 4px 8px 0; }
 #models .solve p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-#models .solve .btn { flex: none; }
+#models .solve button { flex: none; }
+/* The open menu covers part of this and offers the same way out. */
+body:has(#models:popover-open) .err:has([data-solve]) { visibility: hidden; }
 #models li > button .mark { display: flex; flex: none; width: 14px; }
 #models li > button .mark + span { margin-right: auto; }
 #models section + section, #models section + ul { margin-top: 4px; }

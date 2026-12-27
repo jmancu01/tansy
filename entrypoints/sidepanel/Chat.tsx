@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { RepairNotice } from "./AppHealth";
+import { Blank, Note } from "./Blank";
 import { AppUndo } from "./AppUndo";
 import Markdown from "react-markdown";
 import { Queue, type Queued } from "./Queue";
@@ -800,6 +801,16 @@ export function ChatView({
     !options.settings.provider &&
     !app &&
     !state.chats.length;
+  // With nothing written yet, what the chat needs first takes its place.
+  const started = written || !!picks.length || !!references.length;
+  const [composing, setComposing] = useState(started);
+  // Clearing the text while offline leaves the composer under the cursor.
+  if (started !== composing && (started || status !== "offline"))
+    setComposing(started);
+  const blocked =
+    !filled && !app && !docked && !composing && !queue.items.length
+      ? solve
+      : undefined;
   const alerts = (
     <>
       {/* The open app panel carries its own repair notice. */}
@@ -810,7 +821,7 @@ export function ChatView({
         />
       )}
       {options.chatConnection === "unavailable" && (
-        <div className="err" role="alert">
+        <Note tone="warn">
           <p>
             Chat can’t connect. Reload Tansy, then reopen the panel. Reloading
             stops active chats and clears unsent drafts.
@@ -821,32 +832,40 @@ export function ChatView({
           >
             Reload Tansy
           </button>
-        </div>
+        </Note>
       )}
       {storageError && (
-        <div className="err" role="alert">
+        <Note>
           <p>Chrome could not save this conversation.</p>
-        </div>
+        </Note>
       )}
-      {error && (
-        <div className="err" role="alert">
-          <p>{solve?.message ?? error}</p>
+      {error && !blocked && (
+        <Note tone={!solve ? "danger" : solve.waiting ? "waiting" : "warn"}>
+          <p>
+            {!solve
+              ? error
+              : solve.title + (solve.waiting ? " in your browser." : ".")}
+          </p>
           {solve && (
-            <button className="btn small press" onClick={solve.run}>
+            <button
+              data-solve=""
+              className={`btn small press${solve.waiting ? " quiet" : ""}`}
+              onClick={solve.run}
+            >
               {solve.label}
             </button>
           )}
-        </div>
+        </Note>
       )}
       {pickError && (
-        <div className="err" role="alert">
+        <Note>
           <p>{pickError}</p>
-        </div>
+        </Note>
       )}
       {fileError && (
-        <div className="err" role="alert">
+        <Note>
           <p>{fileError}</p>
-        </div>
+        </Note>
       )}
     </>
   );
@@ -1387,7 +1406,7 @@ export function ChatView({
                             </p>
                           ) : m.failed ? (
                             // Offline, the alert below has the button that helps.
-                            <div className="err" role="alert">
+                            <Note>
                               <p>{m.failed}</p>
                               {status === "offline" ? null : m.fix ? (
                                 !asked(fixPrompt(m.fix)) && (
@@ -1412,7 +1431,7 @@ export function ChatView({
                                   </button>
                                 )
                               )}
-                            </div>
+                            </Note>
                           ) : m.stopped ? (
                             <p className="step">You stopped this reply</p>
                           ) : !m.parts.length ? (
@@ -1484,22 +1503,27 @@ export function ChatView({
             </>
           ) : needsSetup ? (
             <div className="empty">
-              <h1 className="greet">Get started with Tansy</h1>
-              <button className="btn press" onClick={openApps}>
-                Browse apps and templates
-              </button>
-              <button
-                className="link"
-                onClick={() =>
-                  void browser.tabs.create({ url: "welcome.html" })
-                }
+              <Blank
+                tiles={["color", "eye-off"]}
+                title="Get started with Tansy"
               >
-                Choose a model
-              </button>
+                <p>Add a ready-made app, or choose a model to build your own.</p>
+                <button className="btn press" onClick={openApps}>
+                  Browse apps and templates
+                </button>
+                <button
+                  className="link"
+                  onClick={() =>
+                    void browser.tabs.create({ url: "welcome.html" })
+                  }
+                >
+                  Choose a model
+                </button>
+              </Blank>
             </div>
           ) : (
             <div className="empty">
-              {app?.surface !== "panel" && (
+              {!blocked && app?.surface !== "panel" && (
                 <h1 className="greet">
                   <span>
                     {app ? "Edit " + app.name : "What are we shipping?"}
@@ -1507,7 +1531,35 @@ export function ChatView({
                 </h1>
               )}
               {alerts}
-              {composer}
+              {blocked ? (
+                <Blank
+                  tiles={[
+                    provider === "claude" ? claudeMark(20) : gptMark(20),
+                    "link",
+                  ]}
+                  title={blocked.title}
+                  role="alert"
+                >
+                  {blocked.waiting ? (
+                    <p data-ui="status" data-live="">
+                      {blocked.hint}
+                    </p>
+                  ) : (
+                    <p>{blocked.hint}</p>
+                  )}
+                  <button
+                    className={`btn press${blocked.waiting ? " quiet" : ""}`}
+                    onClick={blocked.run}
+                  >
+                    {blocked.label}
+                  </button>
+                  <button className="link" onClick={options.settingsView}>
+                    Use another model
+                  </button>
+                </Blank>
+              ) : (
+                composer
+              )}
               {page && !app && (
                 <SiteLinks
                   page={page}

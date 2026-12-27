@@ -156,7 +156,14 @@ export function useAccounts() {
 export type Sources = ReturnType<typeof useAccounts>;
 type Choose = (choice: Selection, settings?: Settings) => void;
 // The one action that gets an offline account working, and what to read beside it.
-export type Solve = { message?: string; label: string; run: () => void };
+export type Solve = {
+  title: string;
+  hint: string;
+  label: string;
+  run: () => void;
+  // The user is on it elsewhere. The action only calls it off.
+  waiting?: boolean;
+};
 // What a saved connection keeps in the settings.
 const keyFields = ["apiKey", "apiModel", "apiProvider", "baseUrl"] as const;
 export type Saved = "cloud" | (typeof keyFields)[number];
@@ -243,10 +250,17 @@ export function ModelMenu({
       </div>
       {solve && (
         <div className="solve">
-          <p>{solve.message}</p>
+          <p
+            data-ui="status"
+            data-tone={solve.waiting ? undefined : "warn"}
+            data-live={solve.waiting ? "" : undefined}
+          >
+            {solve.title}
+          </p>
           <button
             type="button"
-            className="btn small press"
+            data-ui="button"
+            data-size="small"
             onClick={() => {
               document.getElementById("models")?.hidePopover();
               solve.run();
