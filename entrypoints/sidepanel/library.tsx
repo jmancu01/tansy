@@ -199,6 +199,35 @@ function Toast({
       document.removeEventListener("visibilitychange", wait);
     };
   }, [notice, held]);
+  async function undo() {
+    close();
+    try {
+      await last.current!.undo!();
+    } catch (error) {
+      report(error);
+    }
+  }
+  // The toast leaves before the keyboard can walk to it. Text being written
+  // keeps its own undo.
+  useEffect(() => {
+    if (!notice?.undo) return;
+    const key = (e: KeyboardEvent) => {
+      const field = e.target as HTMLInputElement;
+      if (
+        !(e.metaKey || e.ctrlKey) ||
+        e.shiftKey ||
+        e.altKey ||
+        e.key.toLowerCase() !== "z" ||
+        field.isContentEditable ||
+        (/^(INPUT|TEXTAREA)$/.test(field.tagName) && field.value)
+      )
+        return;
+      e.preventDefault();
+      void undo();
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [notice]);
   return (
     <div id="toasts" ref={host} popover="manual">
       {shown && (
@@ -215,14 +244,8 @@ function Toast({
           {shown.undo && (
             <button
               type="button"
-              onClick={async () => {
-                close();
-                try {
-                  await shown.undo!();
-                } catch (error) {
-                  report(error);
-                }
-              }}
+              aria-keyshortcuts="Control+Z Meta+Z"
+              onClick={() => void undo()}
             >
               Undo
             </button>
