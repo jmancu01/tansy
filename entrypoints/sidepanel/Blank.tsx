@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { sp } from "../../extension/kit.js";
+import { I, sp } from "../../extension/kit.js";
 import { toolIcon } from "../../extension/tool-icons.js";
 
 const Tile = ({ html }: { html: string }) => (
@@ -42,8 +42,8 @@ export function Note({
   tone = "danger",
   children,
 }: {
-  // Waiting is no problem: it turns instead of warning.
-  tone?: "warn" | "danger" | "waiting";
+  // Waiting is no problem: it turns instead of warning. Ok is good news.
+  tone?: "ok" | "warn" | "danger" | "waiting";
   children: ReactNode;
 }) {
   return (
@@ -51,7 +51,7 @@ export function Note({
       className="err"
       data-ui="note"
       data-tone={tone === "waiting" ? undefined : tone}
-      role="alert"
+      role={tone === "ok" || tone === "waiting" ? "status" : "alert"}
     >
       {tone === "waiting" ? (
         <i data-ui="spinner" aria-hidden="true" />
@@ -59,7 +59,7 @@ export function Note({
         <i
           data-ui="icon"
           aria-hidden="true"
-          dangerouslySetInnerHTML={{ __html: toolIcon("alert", "page", 16) }}
+          dangerouslySetInnerHTML={{ __html: tone === "ok" ? I.check : toolIcon("alert", "page", 16) }}
         />
       )}
       {children}

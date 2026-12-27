@@ -58,7 +58,7 @@ Stopping or failing a reply pauses its queue. If Chrome exits or the background 
 
 Open **Menu → Apps** to find saved apps and templates. Select a panel app to open it. Use **… → Edit in chat** to make changes, or **… → View code** to inspect it. For site and background apps, choose **Start** or **Pause**. Select the name to see settings and chats. **Undo** and **Redo** swap the current and previous revision without a model call. Running state and permission grants stay separate from revision history.
 
-- Site customizations save automatically for the current host. Tansy asks before expanding a change to other hosts or allowing access to the site’s own JavaScript. Ask for a temporary preview to try a change first. Use **Remove with AI** to remove one feature.
+- Site customizations save automatically for the current host. Tansy asks before expanding a change to other hosts or allowing access to the site’s own JavaScript. Ask for a temporary preview to try a change first. Use **Remove a feature** in the app’s settings to remove one with AI.
 - HTML apps have a preview and their own permissions. Review the code before choosing **Run** or **Open**. Synced files stay under folder control. Editing a synced app in chat creates a local copy with its own versions.
 
 ## Start with the extension

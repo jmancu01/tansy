@@ -1,7 +1,7 @@
 import type { Ref } from "react";
 import { I } from "../../extension/kit.js";
 import { appKey, type CatalogApp } from "../../shared/catalog";
-import { CheckNow } from "./AppHealth";
+import { CheckCode } from "./AppHealth";
 import { Icon } from "./Chat";
 import { useLibrary } from "./library";
 
@@ -35,7 +35,7 @@ export function AppCode({
         </button>
       </div>
       {app.kind !== "linked" && app.surface === "panel" && (
-        <CheckNow
+        <CheckCode
           key={app.updatedAt + ":" + !!running[appKey(app)]}
           app={app}
         />

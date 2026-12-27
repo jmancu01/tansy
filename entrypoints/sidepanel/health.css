@@ -1,65 +1,27 @@
-.feature-status {
+/* The notes about an app that needs attention. */
+.err p > small {
   display: block;
-  color: var(--ink-2);
-  font-size: 12px;
-}
-.feature-status[data-result="failed"],
-.feature-status[data-result="invalid"] {
-  color: var(--danger);
-}
-.health-note {
-  background: var(--surface-2, #8881);
-  border-radius: 12px;
-  margin: 8px 0;
-  padding: 12px;
-  font-size: 13px;
-  line-height: 1.45;
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-.health-note p {
-  margin: 4px 0 8px;
-}
-.health-note [data-ui="row"] {
-  flex-wrap: wrap;
-}
-.health-line {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0 0 8px;
-  padding: 3px 4px 3px 12px;
-  border-radius: 12px;
-  background: var(--surface-2, #8881);
-  font-size: 13px;
-  text-align: start;
 }
 /* The name and the problem share the line, so neither pushes the other out. */
-.health-line > span {
-  display: flex;
-  flex: 1;
-  gap: 8px;
-  min-width: 0;
+.health-line [data-ui="note"] {
+  padding-block: var(--s1);
 }
-.health-line > span > * {
+.health-line p {
+  display: flex;
+  gap: var(--s2);
+}
+.health-line p > * {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.health-line button {
-  flex: none;
+/* What happened stays readable when there is room for little else. */
+.health-line strong + span {
+  flex: 1 0 7em;
 }
-.repair-setting {
-  display: flex;
-  gap: 8px;
-  justify-content: space-between;
-  align-items: center;
-  margin: 16px 4px 6px;
-  font-size: 14px;
-}
-.repair-setting select {
-  color: inherit;
-  font: inherit;
-  background: transparent;
+@media (max-width: 360px) {
+  .health-line [data-ui="icon"] {
+    display: none;
+  }
 }

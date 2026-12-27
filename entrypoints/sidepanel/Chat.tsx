@@ -91,7 +91,7 @@ function Running({
   );
 }
 
-function AppPower({ app }: { app: CatalogApp }) {
+export function AppPower({ app, main }: { app: CatalogApp; main?: boolean }) {
   const { running, run, stop } = useLibrary();
   const key = appKey(app);
   const on = !!running[key];
@@ -101,6 +101,7 @@ function AppPower({ app }: { app: CatalogApp }) {
       type="button"
       data-ui="button"
       data-size="small"
+      data-variant={main && !on ? "primary" : undefined}
       aria-label={label + " " + app.name}
       onClick={() => void (on ? stop(key) : run(key))}
     >
@@ -813,7 +814,7 @@ export function ChatView({
       : undefined;
   const alerts = (
     <>
-      {/* The open app panel carries its own repair notice. */}
+      {/* The app's settings say what is wrong by themselves. */}
       {!(details && app && !docked) && (
         <RepairNotice
           fix={(text) => void send(text, [])}
@@ -1168,8 +1169,10 @@ export function ChatView({
     return c ? [{ id, title: c.title, url: target?.url }] : [];
   });
   // The chat on screen needs no pill when it is the only one working.
+  // The app's settings are about the app, so its name keeps that place there.
   const switching =
-    atWork.length > 1 || atWork.some((c) => c.id !== state.active);
+    !(app && details) &&
+    (atWork.length > 1 || atWork.some((c) => c.id !== state.active));
   const title = options.waiting.length ? "Awaiting approval" : chat?.title;
   const appState =
     app &&
@@ -1183,7 +1186,11 @@ export function ChatView({
       type="button"
       className="scope"
       aria-label={details ? "Back to chat" : app.name + " settings"}
-      title={[title, app.name, appState].filter(Boolean).join(" · ")}
+      title={
+        details
+          ? app.name
+          : [title, app.name, appState].filter(Boolean).join(" · ")
+      }
       onClick={() => setDetails(!details)}
       onKeyDown={escape}
     >
@@ -1192,8 +1199,10 @@ export function ChatView({
         <Icon html={I.tool} />
       ) : (
         <span>
-          <b>{title || app.name}</b>
-          <small>{title ? `${app.name} · ${appState}` : appState}</small>
+          <b>{(!details && title) || app.name}</b>
+          {!details && (
+            <small>{title ? `${app.name} · ${appState}` : appState}</small>
+          )}
         </span>
       )}
       {!details && !switching && <Icon html={I.gear} />}
@@ -1227,7 +1236,7 @@ export function ChatView({
           }
         >
           {switching && appButton}
-          {app?.surface === "panel" && (
+          {app?.surface === "panel" && !details && (
             <button
               type="button"
               data-ui="button"
@@ -1240,7 +1249,7 @@ export function ChatView({
           {app && (
             <span className="app-actions">
               <AppUndo app={app} busy={busy} />
-              {app.surface !== "panel" && <AppPower app={app} />}
+              {app.surface !== "panel" && !details && <AppPower app={app} />}
             </span>
           )}
           {(filled || app) && (

@@ -1082,6 +1082,10 @@ function Root({
         chats={state.chats.filter((c) => c.appKeys.includes(key))}
         openChat={(id) => openChat(id, key)}
         newChat={() => openChat(undefined, key)}
+        edit={() => {
+          setDetails(false);
+          requestAnimationFrame(() => document.getElementById("msg")?.focus());
+        }}
         busy={working(key)}
         canEdit={
           !builderOnly(state) &&
