@@ -132,6 +132,9 @@ try {
   await button("Open Board").locator("b").click();
   await panel.locator(".talk").getByText("Build a board").waitFor();
   await panel.getByTitle("Close viewer").click();
+  // Chrome sends a click to what is on screen, and until the next frame that is
+  // the app, whose frame has its own process. Wait for the viewer to be gone.
+  await panel.locator("#viewer").waitFor({ state: "hidden" });
   // Deleting acts at once, and Undo brings back everything that went with it.
   const everything = () =>
     panel.evaluate(async () => {
