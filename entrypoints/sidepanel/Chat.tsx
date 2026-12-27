@@ -1187,14 +1187,8 @@ export function ChatView({
               Open app
             </button>
           )}
-          {/* Shown on hover or focus, and always while the app is paused. */}
           {app && (
-            <span
-              className="app-actions"
-              data-show={
-                details || (app.kind === "site" && !app.enabled) || undefined
-              }
-            >
+            <span className="app-actions">
               <AppUndo app={app} busy={busy} />
               {app.surface !== "panel" && <AppPower app={app} />}
             </span>

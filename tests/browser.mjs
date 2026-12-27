@@ -647,10 +647,14 @@ try {
   await panel.getByText("Scope denied.").waitFor();
   await done();
   await send("Try deleting the clock");
-  await panel
-    .getByRole("dialog", { name: "Delete app?" })
-    .getByText("Cancel")
-    .click();
+  const deletion = panel.getByRole("dialog", { name: "Delete app?" });
+  assert.equal(
+    await deletion
+      .getByRole("button", { name: "Delete app" })
+      .evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(198, 40, 40)",
+  );
+  await deletion.getByText("Cancel").click();
   await panel.getByText("Deletion denied.").waitFor();
   await done();
   // The header title opens the app's controls.
@@ -692,7 +696,6 @@ try {
   await fromMenu(panel, "Apps");
   await button("More for Updated clock").click();
   await panel.locator("#toolMenu [data-delete]").click();
-  await button("Delete it?").click();
   await button("More for Updated clock").waitFor({ state: "detached" });
   await panel.getByTitle("Back to chat").click();
   await site.bringToFront();
@@ -855,22 +858,24 @@ try {
     await panel.screenshot({ path: process.env.TANSY_APPS });
   console.log("Starting, pausing, chatting about and editing apps passed.");
 
-  // The header's app actions show while the pointer is over it.
+  // Pausing and undoing are in view without pointing at the header.
   await panel.keyboard.press("Escape");
   await panel.locator(".app-panel").waitFor({ state: "detached" });
   const header = panel.getByRole("banner");
   const power = header.getByRole("button", { name: /^(Pause|Start) No Shorts/ });
-  const shown = (value) =>
-    panel.waitForFunction(
-      (value) =>
-        getComputedStyle(document.querySelector(".app-actions")).opacity === value,
-      value,
-    );
   await panel.evaluate(() => document.activeElement?.blur());
   await panel.locator("#view").hover();
-  await shown("0");
-  await header.hover();
-  await shown("1");
+  await panel.setViewportSize({ width: 320, height: 720 });
+  for (const action of [power, button("Undo to v1")]) {
+    assert(
+      await action.evaluate((el) =>
+        el.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+      ),
+    );
+    const { x, width } = await action.boundingBox();
+    assert(x >= 0 && x + width <= 320);
+  }
+  await panel.setViewportSize({ width: 380, height: 720 });
   if (process.env.TANSY_HEADER)
     await panel.screenshot({ path: process.env.TANSY_HEADER });
   await power.click();
@@ -917,6 +922,15 @@ try {
     "Selective feature removal, failed checks and one-click undo passed.",
   );
 
+  // Later checks need an app whose chat has a long title.
+  await panel.evaluate(async () => {
+    const { chats } = await chrome.storage.local.get("chats");
+    for (const chat of chats)
+      if (chat.title === "Rename the app")
+        chat.title =
+          "Rename the app and keep every other feature exactly as it was before this change";
+    await chrome.storage.local.set({ chats });
+  });
   // Restart without the bridge. The saved app still runs.
   await context.close();
   install({ ...config, uninstall: true });
@@ -1096,7 +1110,64 @@ try {
   console.log(
     "Local checks, dismissal, restricted automatic repair and preserved evidence passed.",
   );
+  // A long chat title never pushes the controls of this screen out of the panel.
+  await restarted
+    .locator(".app-panel")
+    .getByText(/^Rename the app and keep every other feature/)
+    .waitFor();
+  for (const width of [320, 380, 600]) {
+    await restarted.setViewportSize({ width, height: 720 });
+    assert.deepEqual(
+      await restarted.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            ".phead button, .app-panel :is(button, select)",
+          ),
+        ]
+          .filter((el) => el.checkVisibility())
+          .filter((el) => {
+            const { left, right } = el.getBoundingClientRect();
+            return left < 0 || right > innerWidth;
+          })
+          .map((el) => el.ariaLabel || el.textContent),
+      ),
+      [],
+      "Controls outside the panel at " + width,
+    );
+  }
+  await restarted.setViewportSize({ width: 380, height: 720 });
+  // Deleting acts at once. Undo brings back the app, its versions, how it is
+  // repaired, that it was on, and its chats.
+  const everything = () =>
+    restarted.evaluate(async () => {
+      const all = await chrome.storage.local.get(null);
+      const app = all.appCatalog.apps.find((a) => a.kind === "site");
+      return {
+        app,
+        repair: app && all["appRepair:" + app.id],
+        chats: all.chats.map((c) => [c.id, c.appKeys]),
+      };
+    });
+  const kept = await everything();
+  assert(kept.app.previous && kept.app.enabled && kept.repair);
   await restarted.getByRole("button", { name: "Delete app" }).click();
+  await offline.waitForFunction(() =>
+    [...document.querySelectorAll("[data-short]")].every(
+      (e) => getComputedStyle(e).display !== "none",
+    ),
+  );
+  assert.equal((await everything()).app, undefined);
+  await restarted.locator("#toasts").getByRole("button", { name: "Undo" }).click();
+  await restarted
+    .getByRole("button", { name: kept.app.name, exact: true })
+    .click();
+  await restarted.locator(".app-panel").getByText(/^Rename the app and/).waitFor();
+  assert.deepEqual(await everything(), kept);
+  await offline.waitForFunction(() =>
+    [...document.querySelectorAll("[data-short]")].every(
+      (e) => getComputedStyle(e).display === "none",
+    ),
+  );
   await restarted.getByRole("button", { name: "Delete app" }).click();
   await restarted
     .getByRole("button", { name: "Mark videos", exact: true })

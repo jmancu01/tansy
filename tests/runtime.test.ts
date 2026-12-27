@@ -8,6 +8,7 @@ import { catalogKey, readCatalog, readHtmlApps } from "../shared/catalog";
 import {
   deleteApp,
   listApps,
+  putBackApp,
   restoreApp,
   saveApp,
   syncScripts,
@@ -191,6 +192,60 @@ test("App sync and tool cleanup own separate registrations and script worlds", a
   await deleteApp(app.id);
   assert(!scripts.has(id));
   assert(scripts.has("tool:" + other));
+});
+
+test("Undo of a deletion restores an HTML app with its versions, grants, data and running state", async () => {
+  const { send, local, scripts } = setup();
+  const id = "notes";
+  const first = await send("save", { id, html: html() });
+  const wide = html({ capabilities: ["tabs"] });
+  const second = await send("save", { ...first, html: wide });
+  await send("approve", { ...second, capabilities: ["tabs"] });
+  await send("run", second);
+  await local.set({ "data:notes:list": [1, { done: true }], "data:other:a": 1 });
+  // Stopping any app leaves these empty lists behind.
+  await local.set({ menus: {}, rules: {}, deferredPages: {} });
+  const { tokens, ...before } = structuredClone(local.data);
+  const removed = await send("remove", second);
+  assert.deepEqual(await readHtmlApps(), {});
+  assert(!scripts.has("tool:" + id));
+  assert(!("data:notes:list" in local.data) && !local.data.approved[id]);
+  await send("putBack", { removed });
+  const { tokens: renewed, ...after } = structuredClone(local.data);
+  assert.deepEqual(after, before);
+  assert.notEqual(renewed[id], tokens[id]);
+  assert(scripts.has("tool:" + id));
+
+  // It never replaces an app that took the ID, and a stopped app stays stopped.
+  await assert.rejects(send("putBack", { removed }), /already in your library/);
+  await send("stop", { id });
+  await send("putBack", { removed: await send("remove", second) });
+  assert(!local.data.running[id] && !scripts.has("tool:" + id));
+});
+
+test("Undo of a deletion restores a site app in its place with its repair choice", async () => {
+  const { local, scripts } = setup();
+  const matches = ["https://example.com/*"];
+  for (const name of ["One", "Two", "Three"]) {
+    await saveApp({ name, matches, css: "a{}" });
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  const id = (await listApps())[1]!.id;
+  await saveApp({ id, css: "b{}" });
+  const key = "appRepair:" + id;
+  await local.set({ [key]: { mode: "never" } });
+  const before = structuredClone(local.data);
+  const deleted = await deleteApp(id);
+  assert(!(key in local.data) && !scripts.has(id + "-css"));
+  await putBackApp(deleted);
+  assert.deepEqual(local.data, before);
+  assert(scripts.has(id + "-css"));
+  await assert.rejects(putBackApp(deleted), /already in your library/);
+
+  await saveApp({ id, enabled: false });
+  await putBackApp(await deleteApp(id));
+  assert.equal((await listApps())[1]?.enabled, false);
+  assert(!scripts.has(id + "-css"));
 });
 
 test("Failed app persistence rolls back registrations and concurrent edits survive startup sync", async () => {

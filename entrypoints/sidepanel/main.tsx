@@ -806,6 +806,7 @@ function Root({
       setViewer={showApp}
       covered={view.screen !== "chat"}
       busy={working}
+      keepLinks={keepLinks}
     >
       {question && view.screen === "chat" && (
         <ConsentDialog
@@ -828,6 +829,13 @@ function Root({
     return state.chats.some(
       (c) => state.running.has(c.id) && c.appKeys.includes(key),
     );
+  }
+  function keepLinks(key: string) {
+    const about = current.current.chats.filter((c) => c.appKeys.includes(key));
+    const chats = Object.fromEntries(about.map((c) => [c.id, c.appKeys]));
+    return async () => {
+      if (about.length) await request({ type: "relink", key, chats });
+    };
   }
   function appPanel(app: CatalogApp) {
     const key = appKey(app);

@@ -316,11 +316,43 @@ async function remove(id, expected, fromSync = false) {
   const tools = await readHtmlApps();
   checkRevision(tools[id], expected);
   if (!fromSync && tools[id]?.source === 'cli') throw new Error('Remove this app from your synced folder.');
-  const approved = await get('approved', {});
+  const { approved = {}, running = {}, deferredPages = {} } = await local.get(['approved', 'running', 'deferredPages']);
+  // Everything putBack needs. Lifecycle calls are serialized, so the app cannot write in between.
+  const removed = tools[id] && {
+    app: tools[id], approved: approved[id],
+    running: !!running[id] || Object.hasOwn(deferredPages, id),
+    data: await storageShim(id, 'get')
+  };
   delete tools[id];
   delete approved[id];
   await stop(id, { tools, approved });
   await storageShim(id, 'clear');
+  notify({ type: 'changed' });
+  return removed;
+}
+
+// Undo of a removal: the same revision, grants and saved data in one write. A
+// page or background app that was on starts again; the panel reopens its own.
+async function putBack({ app, approved: grants, running, data }) {
+  const { id, surface, updatedAt } = app;
+  validateId(id);
+  const tools = await readHtmlApps();
+  if (tools[id]) throw new Error('This app is already in your library.');
+  tools[id] = app;
+  const { approved = {}, deferredPages = {} } = await local.get(['approved', 'deferredPages']);
+  if (grants) approved[id] = grants;
+  const start = running && surface !== 'panel';
+  const wait = start && surface === 'page' && !await userScriptsReady();
+  if (wait) deferredPages[id] = updatedAt;
+  const prefix = dataPrefix(id);
+  const saved = Object.fromEntries(Object.entries(data).map(([key, value]) => [prefix + key, value]));
+  await writeHtmlApps(tools, { ...saved, approved, deferredPages });
+  if (start && !wait) {
+    try {
+      const tool = await getTool(id);
+      if (!(await missingCaps(tool)).length) await activate(tool);
+    } catch (error) { await log(id, 'error', error.message); }
+  }
   notify({ type: 'changed' });
 }
 
@@ -725,6 +757,7 @@ function onMessage(m, sender, reply) {
     run: () => lifecycle(() => run(m.id, m.updatedAt, sender.documentId ?? sender.url)),
     stop: () => lifecycle(() => stop(m.id)),
     remove: () => chatToolCommand(m.type, m),
+    putBack: () => lifecycle(() => putBack(m.removed)),
     approve: () => lifecycle(() => approve(m)),
     pair: async () => {
       if (!(await get('settings', {})).bridgeToken) throw new Error('Missing pairing code');

@@ -132,9 +132,40 @@ try {
   await button("Open Board").locator("b").click();
   await panel.locator(".talk").getByText("Build a board").waitFor();
   await panel.getByTitle("Close viewer").click();
+  // Deleting acts at once, and Undo brings back everything that went with it.
+  const everything = () =>
+    panel.evaluate(async () => {
+      const all = await chrome.storage.local.get(null);
+      const app = all.appCatalog.apps.find((a) => a.name === "Board");
+      return {
+        app,
+        approved: all.approved,
+        saved: Object.entries(all).filter(([key]) => key.startsWith("data:")),
+        chats: all.chats.map((c) => [c.id, c.appKeys]),
+      };
+    });
+  await panel.evaluate(async () => {
+    const { appCatalog } = await chrome.storage.local.get("appCatalog");
+    const { id } = appCatalog.apps.find((a) => a.name === "Board");
+    await chrome.storage.local.set({ [`data:${id}:notes`]: ["Call Acme"] });
+  });
+  const kept = await everything();
+  assert(kept.app.previous && kept.approved[kept.app.id].length);
   await button("More for Board").click();
   await panel.locator("#toolMenu [data-delete]").click();
-  await button("Delete it?").click();
+  await button("More for Board").waitFor({ state: "detached" });
+  await panel.locator("#stage iframe").waitFor({ state: "detached" });
+  const { app, saved } = await everything();
+  assert.deepEqual([app, saved], [undefined, []]);
+  await panel.locator("#toasts").getByRole("button", { name: "Undo" }).click();
+  await panel.locator("#stage iframe").waitFor({ state: "attached" });
+  assert.deepEqual(await everything(), kept);
+  // A panel app is deleted from its settings too.
+  await button("More for Board").click();
+  await button("Edit in chat").click();
+  await panel.locator(".scope").click();
+  await button("Delete app").click();
+  await panel.getByRole("heading", { name: "Apps", exact: true }).waitFor();
   await button("More for Board").waitFor({ state: "detached" });
   console.log("One chat asked about an open app and changed it in view.");
 } catch (error) {

@@ -61,7 +61,8 @@ export type Command =
           | "clear"
           | "remove"
           | "toolError"
-          | "unlink";
+          | "unlink"
+          | "relink";
       }
     >;
 export type Update =
