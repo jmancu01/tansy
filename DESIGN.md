@@ -104,7 +104,9 @@ Timings: tooltip 500ms, then instant for 300ms. Stepper repeats after 400ms, eve
 or 6s with an action, paused while hovered, focused or in a hidden tab. Loading shows after 150ms and stays at least 300ms.
 
 ## Rules
-- Give each view a short title, a brief subtitle and one obvious primary action.
+- Give each view a short title and one obvious primary action.
+- The interface explains itself through layout, labels and button names. Add no subtitle, caption or footnote about how the tool, Tansy or its servers work, or what a control does. If something needs explaining, rename or simplify it. A tooltip is a last resort.
+- Keep only text a person needs to act: an empty state's next step, a field's required format, an error and its fix, and one short line beside an action that sends data, contacts people or can't be undone.
 - Name actions with verbs. Avoid switches, toggles and expandable sections. Open secondary tasks separately, with a clear way back.
 - Keep the scope of a permission visible before approval. Describe the effect in plain language.
 - Everything that can be dragged can also be done with the keyboard or a button.
