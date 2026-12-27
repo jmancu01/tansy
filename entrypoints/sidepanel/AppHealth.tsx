@@ -237,7 +237,7 @@ function fixRequest(app: App, report: Report) {
   return `"${app.name}" fails on this page: ${problems.join("; ")}. Decide whether each failing check still describes what I asked for. If it does, fix the app and keep the check. If my request changed or removed that behavior, update or remove the check in the same edit. Then verify the result.`;
 }
 
-// Outside the app's own chat and settings: one line that leads to them.
+// Outside the app's own chat and settings: a short note that leads to them.
 function RepairLine({
   app,
   text,

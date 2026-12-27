@@ -1253,13 +1253,20 @@ try {
   await restarted.getByText("Resumed", { exact: true }).last().waitFor();
   // The fake agent changed nothing, so the same failure is offered again.
   await fixIt.waitFor({ timeout: 12000 });
-  // Any other chat gets one line, which leads to the app's settings.
+  // Any other chat gets a short note, which leads to the app's settings.
   const newChat = restarted.getByRole("button", { name: "New chat", exact: true });
   await newChat.click();
   await line.getByRole("button", { name: "Review No Shorts v2" }).waitFor();
   await line.getByText("Not working: Hide Shorts").waitFor();
   assert.equal(await fixIt.count(), 0);
-  assert.ok((await line.getByRole("alert").boundingBox()).height < 44);
+  assert.ok((await line.getByRole("alert").boundingBox()).height < 56);
+  assert.deepEqual(
+    await line.locator("p > *").evaluateAll((parts) =>
+      parts.map((part) => part.scrollWidth <= part.clientWidth),
+    ),
+    [true, true],
+    "neither the name nor the problem is cut",
+  );
   await line.getByRole("button", { name: "Review No Shorts v2" }).click();
   await fixIt.waitFor();
   await newChat.click();

@@ -2,23 +2,16 @@
 .err p > small {
   display: block;
 }
-/* The name and the problem share the line, so neither pushes the other out. */
+/* The name goes over the problem: side by side, a narrow panel cuts both. */
 .health-line [data-ui="note"] {
+  align-items: center;
   padding-block: var(--s1);
 }
-.health-line p {
-  display: flex;
-  gap: var(--s2);
-}
 .health-line p > * {
-  min-width: 0;
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* What happened stays readable when there is room for little else. */
-.health-line strong + span {
-  flex: 1 0 7em;
 }
 @media (max-width: 360px) {
   .health-line [data-ui="icon"] {
