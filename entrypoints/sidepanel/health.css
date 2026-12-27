@@ -1,45 +1,27 @@
-/* A message fills the note and its way out stays at the end. */
-.health-text {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  text-align: start;
-}
-/* Above the composer. In the app's settings the card spaces it. */
-:is(.chat, .foot, .empty) [data-ui="note"]:has(> .health-text) {
-  margin-bottom: var(--s2);
-}
-.health-text > [data-ui="row"] {
-  margin-block: var(--s2) var(--s1);
-}
-.health-dismiss {
-  flex: none;
-  color: var(--ink-2);
-}
-.health-line {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
-  margin: 0 0 var(--s2);
-  padding: 3px var(--s1) 3px var(--s3);
-  border-radius: var(--r-m);
-  background: var(--fill);
-  font-size: var(--t-m);
-  text-align: start;
+/* The notes about an app that needs attention. */
+.err p > small {
+  display: block;
 }
 /* The name and the problem share the line, so neither pushes the other out. */
-.health-line > span {
-  display: flex;
-  flex: 1;
-  gap: var(--s2);
-  min-width: 0;
+.health-line [data-ui="note"] {
+  padding-block: var(--s1);
 }
-.health-line > span > * {
+.health-line p {
+  display: flex;
+  gap: var(--s2);
+}
+.health-line p > * {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.health-line button {
-  flex: none;
+/* What happened stays readable when there is room for little else. */
+.health-line strong + span {
+  flex: 1 0 7em;
+}
+@media (max-width: 360px) {
+  .health-line [data-ui="icon"] {
+    display: none;
+  }
 }

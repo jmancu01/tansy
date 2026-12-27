@@ -958,7 +958,9 @@ try {
       ),
   );
   await button("Mark videos").click();
-  await button("New chat about this app").waitFor();
+  // Without chats there is one way to change it, which starts the first one.
+  await button("Edit in chat").waitFor();
+  assert.equal(await button("New chat about this app").count(), 0);
   await fromMenu(panel, "Apps");
   await panel.getByRole("heading", { name: "Templates" }).waitFor();
   await button("Pause Mark videos").waitFor();
@@ -1036,7 +1038,8 @@ try {
   assert.equal(await shorts.getByLabel("If it stops working").count(), 0);
   await primary.click();
   await shortsHidden(true);
-  await only("Working");
+  // Its script runs from the next load on, so until then nothing was checked.
+  await only(/^(Running|Working)$/);
   assert.equal(await primary.innerText(), "Edit in chat");
   // The way back to the chat is ready to write in.
   await primary.click();
@@ -1211,12 +1214,13 @@ try {
   const state = (name) => restarted.getByRole("heading", { name, exact: true });
   await state("Working").waitFor({ timeout: 8000 });
   await restarted.getByRole("button", { name: "Check now" }).click();
-  await restarted.getByText(/^Checked now: /).waitFor({ timeout: 5000 });
+  await restarted.getByText("Checked now: 2 of 2 features checked").waitFor({ timeout: 5000 });
   await offline.evaluate(() =>
     document.querySelectorAll("[data-short]").forEach((e) => e.remove()),
   );
-  // With nothing to look at, it is on and nobody claims that it works.
-  await state("Running").waitFor({ timeout: 8000 });
+  // What is not on the page any more is not counted, nor is it a failure.
+  await restarted.getByText("1 of 2 features checked", { exact: true }).waitFor({ timeout: 8000 });
+  await state("Working").waitFor();
   const fixIt = restarted.getByRole("button", { name: "Fix with AI", exact: true });
   assert.equal(await fixIt.count(), 0);
   changedSite = true;
@@ -1255,7 +1259,7 @@ try {
   await line.getByRole("button", { name: "Review No Shorts v2" }).waitFor();
   await line.getByText("Not working: Hide Shorts").waitFor();
   assert.equal(await fixIt.count(), 0);
-  assert.ok((await line.boundingBox()).height < 44);
+  assert.ok((await line.getByRole("alert").boundingBox()).height < 44);
   await line.getByRole("button", { name: "Review No Shorts v2" }).click();
   await fixIt.waitFor();
   await newChat.click();

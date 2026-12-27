@@ -18,6 +18,7 @@ import {
 } from "../../shared/feature-checks";
 import type { State } from "./state";
 import { I } from "../../extension/kit.js";
+import { Note } from "./Blank";
 import { Icon } from "./Chat";
 import { checked, fixError, needsRepair, problem } from "./app-state";
 import { useLibrary } from "./library";
@@ -43,7 +44,7 @@ type HealthState = {
   editing?: string;
   drafting?: string;
   working?: string;
-  notice?: { appId: string; message: string; tone?: "ok" | "danger" };
+  notice?: { appId: string; message: string; tone: "ok" | "warn" | "danger" };
   choose: (item: Item, choice: Choice) => void;
   clear: () => void;
   stop: () => void;
@@ -178,7 +179,7 @@ export function HealthProvider({
       setNotice({
         appId: app.id,
         ...(controller.signal.aborted
-          ? { message: "Fix cancelled" }
+          ? { message: "Fix cancelled. The app did not change.", tone: "warn" }
           : { message: fixError(error as Error), tone: "danger" }),
       });
     } finally {
@@ -240,12 +241,14 @@ function fixRequest(app: App, report: Report) {
 function RepairLine({
   app,
   text,
+  tone = "warn",
   label,
   open,
   dismiss,
 }: {
   app: App;
   text: string;
+  tone?: "ok" | "warn" | "danger";
   label?: string;
   open: () => void;
   dismiss: () => void;
@@ -254,50 +257,53 @@ function RepairLine({
   return (
     <div
       className="health-line"
-      role={label ? "group" : "status"}
+      role={label ? "group" : undefined}
       aria-label={label}
     >
-      <span title={`${app.name} · ${text}`}>
-        <strong>{app.name}</strong>
-        <span>{text}</span>
-      </span>
-      <button
-        type="button"
-        data-ui="button"
-        data-size="small"
-        aria-label={`Review ${app.name}`}
-        onClick={() => {
-          edit(siteKey(app.id));
-          open();
-        }}
-      >
-        Review
-      </button>
-      <button
-        type="button"
-        className="ib"
-        title="Dismiss"
-        aria-label={`Dismiss ${app.name}`}
-        onClick={dismiss}
-      >
-        <Icon html={I.x} />
-      </button>
+      <Note tone={tone}>
+        <p title={`${app.name} · ${text}`}>
+          <strong>{app.name}</strong>
+          <span>{text}</span>
+        </p>
+        <button
+          type="button"
+          data-ui="button"
+          data-size="small"
+          aria-label={`Review ${app.name}`}
+          onClick={() => {
+            edit(siteKey(app.id));
+            open();
+          }}
+        >
+          Review
+        </button>
+        <Dismiss name={app.name} onClick={dismiss} />
+      </Note>
     </div>
   );
 }
+
+const Dismiss = ({ name, onClick }: { name?: string; onClick: () => void }) => (
+  <button
+    type="button"
+    className="ib"
+    title="Dismiss"
+    aria-label={name ? `Dismiss ${name}` : "Dismiss"}
+    onClick={onClick}
+  >
+    <Icon html={I.x} />
+  </button>
+);
 
 const sharing = "Shares app code and check results with your AI and reloads this tab";
 
 function Notice() {
   const { notice, clear } = useHealth();
-  const { message, tone } = notice!;
   return (
-    <div data-ui="note" data-tone={tone} role="status">
-      <span className="health-text">{message}</span>
-      <button type="button" className="health-dismiss" onClick={clear}>
-        Dismiss
-      </button>
-    </div>
+    <Note tone={notice!.tone}>
+      <p>{notice!.message}</p>
+      <Dismiss onClick={clear} />
+    </Note>
   );
 }
 
@@ -366,6 +372,7 @@ export function RepairNotice({
       <RepairLine
         app={told.app}
         text={notice.message}
+        tone={notice.tone}
         open={openSettings}
         dismiss={clear}
       />
@@ -373,13 +380,20 @@ export function RepairNotice({
   if (working) {
     const current = items.find((item) => item.app.id === working);
     return current ? (
-      <div className="health-line" role="status">
-        <span title={current.app.name}>
-          <span>Fixing {current.app.name} with AI…</span>
-        </span>
-        <button type="button" data-ui="button" data-size="small" onClick={stop}>
-          Cancel
-        </button>
+      <div className="health-line">
+        <Note tone="waiting">
+          <p title={current.app.name}>
+            <span>Fixing {current.app.name} with AI…</span>
+          </p>
+          <button
+            type="button"
+            data-ui="button"
+            data-size="small"
+            onClick={stop}
+          >
+            Cancel
+          </button>
+        </Note>
       </div>
     ) : null;
   }
@@ -407,33 +421,25 @@ export function RepairNotice({
   // one does not, so its fix is the same as in the settings.
   const own = siteKey(app.id) === editing;
   return (
-    <div data-ui="note" data-tone="warn" role="group" aria-label={label}>
-      <div className="health-text">
-        <p>{problem(app, report)}</p>
-        <div data-ui="row">
-          <button
-            type="button"
-            data-ui="button"
-            data-size="small"
-            disabled={!ready}
-            onClick={() =>
-              own ? fix(fixRequest(app, report)) : choose(item, "yes")
-            }
-          >
-            Fix with AI
-          </button>
-          <button
-            type="button"
-            data-ui="button"
-            data-size="small"
-            data-variant="ghost"
-            onClick={() => choose(item, "no")}
-          >
-            Dismiss
-          </button>
-        </div>
-        {(blocked || !own) && <small>{blocked ?? sharing}</small>}
-      </div>
+    <div role="group" aria-label={label}>
+      <Note tone="warn">
+        <p>
+          {problem(app, report)}
+          {(blocked || !own) && <small>{blocked ?? sharing}</small>}
+        </p>
+        <button
+          type="button"
+          data-ui="button"
+          data-size="small"
+          disabled={!ready}
+          onClick={() =>
+            own ? fix(fixRequest(app, report)) : choose(item, "yes")
+          }
+        >
+          Fix with AI
+        </button>
+        <Dismiss onClick={() => choose(item, "no")} />
+      </Note>
     </div>
   );
 }
@@ -480,7 +486,14 @@ function useCheck(app: CatalogApp) {
   const { report } = useReport(app);
   const [told, setTold] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => setTold(""), [app.updatedAt, tabId]);
+  const last =
+    app.kind === "html"
+      ? ""
+      : report
+        ? checked(app, report)
+        : "Not checked on this page";
+  // What was told is over once the page gives another result.
+  useEffect(() => setTold(""), [app.updatedAt, tabId, last]);
   async function run() {
     setBusy(true);
     setTold("");
@@ -506,12 +519,6 @@ function useCheck(app: CatalogApp) {
       setBusy(false);
     }
   }
-  const last =
-    app.kind === "html"
-      ? ""
-      : report
-        ? checked(app, report)
-        : "Not checked on this page";
   return {
     run,
     busy,

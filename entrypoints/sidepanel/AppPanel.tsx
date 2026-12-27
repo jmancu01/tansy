@@ -6,6 +6,7 @@ import { appKey, type CatalogApp, type SiteApp } from "../../shared/catalog";
 import { AppCode } from "./AppCode";
 import { AppRepair, CheckRow, RepairSettings, useReport } from "./AppHealth";
 import { appState, needsRepair } from "./app-state";
+import { Note } from "./Blank";
 import { AppPower, ChatRow, Icon } from "./Chat";
 import { useLibrary } from "./library";
 import type { Chat } from "./state";
@@ -212,9 +213,9 @@ export function AppPanel({
         )}
       </div>
       {error && (
-        <div data-ui="note" data-tone="danger" role="alert">
-          {error}
-        </div>
+        <Note>
+          <p>{error}</p>
+        </Note>
       )}
       {site && (
         <Section title="What it does">

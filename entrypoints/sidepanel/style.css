@@ -156,6 +156,8 @@
   z-index: 2;
   inset: 52px 8px auto auto;
   max-width: calc(100vw - 16px);
+  /* It covers the screen, so its tint needs a surface behind. */
+  background: color-mix(in srgb, var(--danger) 9%, var(--surface));
 }
 @media (hover: hover) and (pointer: fine) {
   .scope:hover {
