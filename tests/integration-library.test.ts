@@ -112,6 +112,17 @@ test("an app declares actions as capabilities, and saving checks them", async (t
       "Change Other data, asking each time",
     ],
   );
+  // Reaching into pages names the sites the app declared.
+  const pages = (sites?: string[]) => describeAccess(["pages"], {}, sites)[0];
+  assert.equal(
+    pages(["https://liftygtm.com/*", "https://*.mail.example/*"]),
+    "Read and change pages on liftygtm.com and mail.example",
+  );
+  assert.equal(
+    pages(["https://liftygtm.com/*", "*://*/*"]),
+    "Read and change pages on every website",
+  );
+  assert.equal(pages(), "Read and change pages on every website");
   // The packaged Harbor app reads one kind of page and opens no other.
   const harbor = parseTool(
     readFileSync("tests/fixtures/brands/harbor/notes.html", "utf8"),

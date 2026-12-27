@@ -911,6 +911,79 @@ test("An app reads only the pages of the reader it declares", async () => {
   await assert.rejects(readPage("other"), /Unknown page reader/);
 });
 
+test("An app works with pages only on its sites, and a new site asks again", async () => {
+  const { chrome, send } = setup();
+  const tabs = [
+    { id: 1, url: "https://liftygtm.com/protected", active: true },
+    { id: 2, url: "https://bank.example/", active: false },
+  ];
+  const ran: RecordMap[] = [];
+  Object.assign(chrome, {
+    tabs: {
+      query: async ({ url, active }: { url?: string[]; active?: boolean }) =>
+        tabs.filter(
+          (tab) =>
+            (!url || url.some((m) => tab.url.startsWith(m.slice(0, -1)))) &&
+            (!active || tab.active),
+        ),
+    },
+    scripting: {
+      executeScript: async ({ target }: RecordMap) => [
+        { documentId: "doc-" + target.tabId },
+      ],
+    },
+  });
+  Object.assign(chrome.userScripts, {
+    async execute({ target }: RecordMap) {
+      ran.push(target);
+      return [{ result: "ran in " + target.tabId }];
+    },
+  });
+  const app = (matches?: string[]) =>
+    html({ surface: "background", capabilities: ["pages"], matches });
+  const lifty = ["https://liftygtm.com/*"];
+  const saved = await send("save", { html: app(lifty) });
+  const asked = await send("run", saved);
+  assert.deepEqual(asked.needsApproval, ["pages"]);
+  assert.deepEqual(asked.sites, lifty);
+  await send("approve", { ...saved, capabilities: ["pages"] });
+  let { token } = await send("run", saved);
+
+  const run = (tabId?: number) =>
+    send("rpc", { token, method: "page.run", params: { code: "1", tabId } });
+  assert.equal(await run(), "ran in 1");
+  assert.equal(await run(1), "ran in 1");
+  assert.deepEqual(ran.at(-1), { tabId: 1, documentIds: ["doc-1"] });
+  await assert.rejects(run(2), /NO_PAGE/);
+  tabs[0]!.active = false;
+  tabs[1]!.active = true;
+  await assert.rejects(run(), /NO_PAGE/);
+  assert.equal(ran.length, 2);
+
+  // The same sites keep the approval, and one more takes it back.
+  const same = await send("save", {
+    ...saved,
+    html: app(lifty) + "<p>Edited</p>",
+  });
+  assert.equal((await send("status", { summary: true })).running[saved.id], true);
+  const wider = await send("save", {
+    ...same,
+    html: app([...lifty, "https://mail.example/*"]),
+  });
+  assert.equal(
+    (await send("status", { summary: true })).running[saved.id],
+    undefined,
+  );
+  assert.deepEqual((await send("run", wider)).needsApproval, ["pages"]);
+
+  // Without sites it asks for every website, and works on any tab.
+  const open = await send("save", { ...wider, html: app() });
+  assert.deepEqual((await send("run", open)).sites, ["<all_urls>"]);
+  await send("approve", { ...open, capabilities: ["pages"] });
+  ({ token } = await send("run", open));
+  assert.equal(await run(2), "ran in 2");
+});
+
 test("Checking an SDK app inspects syntax, permissions and runtime without launching it", async () => {
   const { send, scripts } = setup();
   for (const surface of ["page", "panel", "background"]) {

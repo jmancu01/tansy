@@ -117,6 +117,46 @@ test("MCP distinguishes colliding app IDs, limits source and locks updates to an
   assert((await call("save_app", input)).isError);
 });
 
+test("An SDK app is changed in parts, and a wrong part saves nothing", async () => {
+  const { panel, messages, call } = fixture();
+  panel.html += "\n<p>One</p>\n<p>Two</p>";
+  const save = (edits: unknown, fields = {}) =>
+    call("save_app", { id: panel.id, edits, ...fields });
+  const edit = { find: "<p>One</p>", replace: "<p>$& 1</p>" };
+  assert.match(text(await save([edit])), /Read the app/);
+  await call("list_apps", { id: panel.id });
+  for (const [edits, reason] of [
+    [[], /at least one/],
+    ["[{", /list of/],
+    [[{ find: "", replace: "x" }], /needs find/],
+    [[edit, { find: "<p>Three</p>", replace: "" }], /Edit 2 matches nothing/],
+    [[{ find: "<p>", replace: "<b>" }], /more than one place/],
+    [[{ find: "One", replace: "One" }], /change nothing/],
+  ] as const)
+    assert.match(text(await save(edits)), reason);
+  assert((await save([edit], { html: panel.html })).isError);
+  assert((await call("save_app", { edits: [edit] })).isError);
+  assert.equal(messages.length, 0);
+  assert(!(await save([edit])).isError);
+  const once = panel.html.replace("One", () => "$& 1");
+  assert.deepEqual(messages.at(-1), {
+    type: "save",
+    id: panel.id,
+    html: once,
+    updatedAt: 5,
+  });
+  // A correction builds on what was just saved, unless someone changed it.
+  // An older connector passes the list as text.
+  const next = JSON.stringify([{ find: "$& 1", replace: "Uno" }]);
+  assert.match(text(await save(next)), /Stale revision/);
+  panel.updatedAt = 6;
+  assert(!(await save(next)).isError);
+  assert.equal(
+    (messages.at(-1) as { html: string }).html,
+    panel.html.replace("One", "Uno"),
+  );
+});
+
 test("MCP cannot delete a synced file or an unconfirmed or stale app", async () => {
   const { panel, call, messages, context, linked } = fixture();
   const target = { id: panel.id };

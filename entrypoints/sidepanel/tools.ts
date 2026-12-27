@@ -1,3 +1,4 @@
+import { applyEdits } from "../../shared/edits";
 import { setupTool } from "./integrations/setup-tool";
 import { callIntegration } from "../../shared/integrations/dispatch";
 import { valid } from "../../shared/integrations/request";
@@ -926,7 +927,8 @@ export async function runTool(
     if (
       name === "tool_guide" ||
       name === "save_tool" ||
-      (name === "save_app" && input.html !== undefined)
+      (name === "save_app" &&
+        (input.html !== undefined || input.edits !== undefined))
     ) {
       const { draft } = context;
       if (context.removal || context.repair || !draft)
@@ -952,10 +954,18 @@ export async function runTool(
         return { content: [text(guide), ...(source ? [text(source)] : [])] };
       }
       if (
-        Object.keys(input).some((field) => field !== "id" && field !== "html")
+        Object.keys(input).some(
+          (field) => !["id", "html", "edits"].includes(field),
+        ) ||
+        (input.html !== undefined && input.edits !== undefined)
       )
-        throw new Error("Pass only html and an optional id for SDK apps.");
-      if (typeof input.html !== "string")
+        throw new Error(
+          "For SDK apps pass only id with edits, or html with an optional id.",
+        );
+      const partial = input.edits !== undefined;
+      if (partial && input.id === undefined)
+        throw new Error("Pass the id of the app to edit.");
+      if (!partial && typeof input.html !== "string")
         throw new Error("Pass the full HTML app.");
       if (
         input.id !== undefined &&
@@ -965,12 +975,21 @@ export async function runTool(
           "Read the app with its id using list_apps or tool_guide before editing it.",
         );
       context.signal?.throwIfAborted();
+      const html = partial
+        ? applyEdits(draft.original!.html, input.edits)
+        : (input.html as string);
+      const { original } = draft;
       const saved = await saveTool(
-        input.html,
-        input.id === undefined ? undefined : draft.original,
+        html,
+        input.id === undefined ? undefined : original,
       );
       draft.id = saved.id;
-      draft.original = undefined;
+      // The agent knows this source, so a correction needs no second read.
+      // Anyone else's change in between is still a stale revision.
+      draft.original =
+        partial && original?.id === saved.id
+          ? { ...original, html, updatedAt: saved.updatedAt }
+          : undefined;
       draft.saved(saved.id);
       return { content: [text(JSON.stringify({ id: saved.id, saved: true }))] };
     }

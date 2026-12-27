@@ -591,7 +591,6 @@ async function journey(light) {
         ? ["Change team", "Sign out", "Remove"]
         : [
             "Change team",
-            "Make your own version",
             "Open Tansy",
             "Sign out",
             "Remove",
@@ -663,6 +662,16 @@ async function journey(light) {
         [["My Harbor Notes", "chat"]],
       );
       assert.equal(integrations.harbor.app, "harbor-1");
+      // Customize again, before any change, opens the same copy.
+      const [{ id }] = appCatalog.apps;
+      await openApps();
+      await press2("[aria-label='More for Harbor Notes']");
+      await press2("#toolMenu [data-edit]");
+      await panel.until("!!document.querySelector('#msg')");
+      assert.deepEqual(
+        (await stored()).appCatalog.apps.map((app) => app.id),
+        [id],
+      );
       await openApps();
       await shoot("6-apps");
       await press2("[aria-label='Open My Harbor Notes']");
@@ -907,7 +916,7 @@ async function journey(light) {
       legacy = false;
       const pilot = await app(connected);
       assert.equal(await pilot.ev(text("connection")), "Docks · 0 sent");
-      assert((await linked.ev(items)).includes("Make your own version"));
+      assert.equal(await linked.ev("document.getElementById('copy').hidden"), false);
       await linked.ev(click("leave"));
       await panel.until("!document.getElementById('linked')");
     } else assert.equal(left.appCatalog.apps.length, 1);
@@ -1604,7 +1613,6 @@ async function servicesJourney() {
       );
     assert.deepEqual(await linked.ev(items), [
       "Change Harbor team",
-      "Make your own version",
       "Open Tansy",
       "Disconnect Pier",
       "Disconnect Harbor",
@@ -1754,11 +1762,7 @@ async function servicesJourney() {
     const signIns = await worker.ev("signIns.length");
     await linked.ev(click("sign-in"));
     await self.app(`${text("version")} === "1.0.0"`);
-    assert.deepEqual(await linked.ev(items), [
-      "Make your own version",
-      "Open Tansy",
-      "Remove",
-    ]);
+    assert.deepEqual(await linked.ev(items), ["Open Tansy", "Remove"]);
     assert.equal((await stored())["linked:free-1:app:opened"], "1.0.0");
     await self.reload();
     await self.app(`${text("version")} === "1.0.0"`);

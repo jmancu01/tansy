@@ -12,7 +12,12 @@ import { light, type Off, type Opened } from "../branded/messages";
 import { hasOpenTabs } from "../branded/pages";
 import { brandSession, type Area } from "../branded/session";
 import { describeCapability } from "../extension/capabilities.js";
-import { actionTitle, serviceName } from "./integrations/describe";
+import {
+  actionTitle,
+  listOf as list,
+  serviceName,
+  siteOf as pagesOf,
+} from "./integrations/describe";
 import { json } from "./integrations/execute";
 import type { Operation } from "./integrations/types";
 import { canonical, record } from "./integrations/validate";
@@ -118,13 +123,6 @@ export async function panelSession(share: string, type?: string) {
 }
 
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
-const list = (items: Iterable<string>) =>
-  new Intl.ListFormat("en").format(new Set(items));
-
-const pagesOf = (pattern: string) => {
-  const host = pattern.split("/")[2]!.replace(/^\*\./, "");
-  return host === "*" ? "every website" : host;
-};
 
 const onItsOwn = "open those pages and go through them on its own";
 const everyVisit = (sites: string) => `change ${sites} on every visit`;

@@ -55,6 +55,7 @@ import {
 import { showPanel } from "./linked";
 import { HealthProvider } from "./AppHealth";
 import { LibraryProvider } from "./library";
+import { readFrame } from "../../extension/frames.js";
 import {
   appKey,
   catalogKey,
@@ -147,8 +148,15 @@ function Root({
   const busy = !!state.active && state.running.has(state.active);
   const drafts = useRef(new Map<string, ComposerDraft>());
   const composerKey = draftKey(location, state.draftApp, state.active);
+  // An open app brings its own chat. Closing it returns to the tab's chat, so
+  // that one is not replaced meanwhile.
+  const [viewer, setViewer] = useState<string>();
+  const viewerRef = useRef(viewer);
+  const detour = useRef(false);
+  const cameFrom = useRef<View["screen"]>("chat");
+  const [talking, setTalking] = useState(false);
   function remember(where: Location, choice: Omit<TabChoice, "host">) {
-    if (where.tabId === undefined) return;
+    if (where.tabId === undefined || detour.current) return;
     void browser.storage.session
       .set({
         [tabKey(where.tabId)]: { host: where.host, ...choice },
@@ -198,7 +206,7 @@ function Root({
   function choose(choice: Selection, next: Settings = settings) {
     // Account changes from Settings start a draft, leaving the running chat alone.
     if (busy || state.chats.find((c) => c.id === state.active)?.queue?.length)
-      openChat();
+      openChat(undefined, viewerRef.current);
     const updated = applied(next, choice);
     if (choice.api && !current.current.api)
       updated.lastNative = selection(current.current);
@@ -424,6 +432,11 @@ function Root({
         decision,
       });
   }
+  // A question for the user must not wait behind a folded conversation.
+  const asked = !!live?.approvals.length;
+  useEffect(() => {
+    if (asked) setTalking(true);
+  }, [asked]);
   function answer(call: Approval, decision: Decision) {
     respond(call.id, decision);
   }
@@ -504,10 +517,14 @@ function Root({
           throw new Error("Open a matching page to test this change.");
         openChat(undefined, siteKey(removal.appId), "full");
       }
+      const open = viewerRef.current;
+      const screen =
+        open && (!optionalPage || attachment) ? await readFrame(open) : "";
       const item: Pending = {
         id: crypto.randomUUID(),
         text,
         references,
+        ...(screen ? { screen } : {}),
         picks: share ? picks : [],
         images,
         connectors: restricted ? connectors : [],
@@ -563,6 +580,13 @@ function Root({
       ? "restricted"
       : "full",
   ) {
+    const open = viewerRef.current;
+    const about = current.current.chats.find((c) => c.id === id)?.appKeys;
+    if (open && key !== open && !about?.includes(open)) {
+      viewerRef.current = undefined;
+      setViewer(undefined);
+      detour.current = false;
+    }
     remember(locationRef.current, { id, key: id ? undefined : key, access });
     showChat(locationRef.current, id, key, access);
     if (id && key) control({ type: "focus", id, key });
@@ -583,17 +607,68 @@ function Root({
     dispatch({ type: "open", id, key, access, native: settings.lastNative });
   }
 
+  function resume(where: Location, choice?: TabChoice) {
+    const s = current.current;
+    const id = s.chats.find((c) => c.id === choice?.id)?.id;
+    const key =
+      choice?.key && appsRef.current[choice.key] ? choice.key : undefined;
+    const access = choice?.access ?? (builderOnly(s) ? "restricted" : s.access);
+    showChat(where, id, key, access);
+  }
+
+  // The app and the chat about it are one screen: the app above, the chat below.
+  function showApp(key?: string) {
+    const open = viewerRef.current;
+    if (key === open) return;
+    viewerRef.current = key;
+    setViewer(key);
+    setTalking(false);
+    if (key) {
+      if (!open) cameFrom.current = view.screen;
+      const { chats, active, draftApp } = current.current;
+      const chat = chats.find((c) => c.id === active);
+      if (chat ? !chat.appKeys.includes(key) : draftApp !== key) {
+        detour.current = true;
+        edit(key);
+      } else setView({ screen: "chat" });
+      return;
+    }
+    if (cameFrom.current === "apps") setView({ screen: "apps" });
+    if (!detour.current) return;
+    detour.current = false;
+    const where = locationRef.current;
+    const { active, draftApp } = current.current;
+    if (where.tabId === undefined) return resume(where);
+    void tabChoice(where.tabId, where.host)
+      .catch(() => undefined)
+      .then((choice) => {
+        const now = current.current;
+        if (
+          !viewerRef.current &&
+          locationRef.current.tabId === where.tabId &&
+          locationRef.current.host === where.host &&
+          now.active === active &&
+          now.draftApp === draftApp
+        )
+          resume(locationRef.current, choice);
+      });
+  }
+
   // Ignore stale reads when tabs change faster than Chrome answers the query.
   const navigate = useEffectEvent((next: Location, choice?: TabChoice) => {
     const previous = locationRef.current;
     locationRef.current = next;
     setLocation(next);
     if (previous.tabId === next.tabId && previous.host === next.host) return;
-    const s = current.current;
-    const id = s.chats.find((c) => c.id === choice?.id)?.id;
-    const key = choice?.key && apps[choice.key] ? choice.key : undefined;
-    const access = choice?.access ?? (builderOnly(s) ? "restricted" : s.access);
-    showChat(next, id, key, access);
+    if (!viewerRef.current) return resume(next, choice);
+    // The open app stays while tabs change, and so does what is being written.
+    const { active, draftApp, access } = current.current;
+    const from = draftKey(previous, draftApp, active);
+    const draft = drafts.current.get(from);
+    drafts.current.delete(from);
+    if (draft) drafts.current.set(draftKey(next, draftApp, active), draft);
+    detour.current = true;
+    showChat(next, active, draftApp, access);
   });
   useEffect(() => {
     let revision = 0;
@@ -628,6 +703,8 @@ function Root({
         refresh();
     }
     function forget(id: number) {
+      // The open app's draft moves on with the next tab.
+      if (viewerRef.current && locationRef.current.tabId === id) return;
       for (const key of drafts.current.keys())
         if (key.startsWith(`draft:${id}:`)) drafts.current.delete(key);
     }
@@ -684,9 +761,12 @@ function Root({
     },
   };
   function edit(key: string) {
-    const existing = state.chats.find((c) => c.appKeys.includes(key));
+    const { chats } = current.current;
+    const existing =
+      chats.find((c) => c.appKeys[0] === key) ??
+      chats.find((c) => c.appKeys.includes(key));
     // Keep folder imports isolated. Edits always create an independent local copy.
-    const app = apps[key];
+    const app = appsRef.current[key];
     const restricted = app?.kind === "html" && app.source === "cli";
     openChat(existing?.id, key, restricted ? "restricted" : undefined);
   }
@@ -694,10 +774,19 @@ function Root({
     if (!chat || chat.appKeys[0] !== id || busy) return false;
     if (!chat.messages.some((m) => m.role === "assistant" && m.fix === text))
       control({ type: "toolError", id: chat.id, text });
+    setTalking(true);
     return true;
   }
   return (
-    <LibraryProvider apps={apps} edit={edit} onFailure={onFailure}>
+    <LibraryProvider
+      apps={apps}
+      edit={edit}
+      onFailure={onFailure}
+      viewer={viewer}
+      setViewer={showApp}
+      covered={view.screen !== "chat"}
+      busy={working}
+    >
       {question && view.screen === "chat" && (
         <ConsentDialog
           key={question.id}
@@ -715,6 +804,11 @@ function Root({
       </HealthProvider>
     </LibraryProvider>
   );
+  function working(key: string) {
+    return state.chats.some(
+      (c) => state.running.has(c.id) && c.appKeys.includes(key),
+    );
+  }
   function appPanel(app: CatalogApp) {
     const key = appKey(app);
     return (
@@ -724,9 +818,7 @@ function Root({
         chats={state.chats.filter((c) => c.appKeys.includes(key))}
         openChat={(id) => openChat(id, key)}
         newChat={() => openChat(undefined, key)}
-        busy={state.chats.some(
-          (c) => state.running.has(c.id) && c.appKeys.includes(key),
-        )}
+        busy={working(key)}
         canEdit={
           !builderOnly(state) &&
           state.status === "ready" &&
@@ -831,6 +923,7 @@ function Root({
             storageError={storageError}
             send={(text, picks, retry, images, now, references) => {
               setDetails(false);
+              setTalking(true);
               return send(
                 text,
                 picks,
@@ -859,7 +952,9 @@ function Root({
               control({ type: "clear" });
             }}
             openChat={openChat}
-            newChat={() => openChat()}
+            newChat={() => openChat(undefined, viewer)}
+            talking={talking}
+            setTalking={setTalking}
           />
         );
     }

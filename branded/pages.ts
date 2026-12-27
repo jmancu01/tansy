@@ -17,6 +17,22 @@ export function pagesAllowed() {
 const onSites = async (tabId: number, sites: string[]) =>
   (await browser.tabs.query({ url: sites })).some(({ id }) => id === tabId);
 
+// The document of the tab, while it shows one of the sites. It is fixed before
+// its address is checked, so code cannot land on another page if the tab moves
+// on in between.
+export async function pageOn(sites: string[], tabId?: number) {
+  if (tabId === undefined) {
+    const active = { active: true, lastFocusedWindow: true };
+    tabId = (await browser.tabs.query(active))[0]?.id;
+  }
+  if (tabId === undefined) throw Error("NO_PAGE");
+  const [page] = await browser.scripting
+    .executeScript({ target: { tabId }, func: () => {} })
+    .catch(() => []);
+  if (!page || !(await onSites(tabId, sites))) throw Error("NO_PAGE");
+  return { tabId, documentIds: [page.documentId] };
+}
+
 export async function runInPage(
   app: string,
   sites: string[],
@@ -24,19 +40,8 @@ export async function runInPage(
   tabId?: number,
 ) {
   if (light || !(await pagesAllowed())) throw Error("USER_SCRIPTS_OFF");
-  if (tabId === undefined) {
-    const active = { active: true, lastFocusedWindow: true };
-    tabId = (await browser.tabs.query(active))[0]?.id;
-  }
-  if (tabId === undefined) throw Error("NO_PAGE");
-  // The document is fixed before its address is checked, so the code cannot land
-  // on another page if the tab moves on in between.
-  const [page] = await browser.scripting
-    .executeScript({ target: { tabId }, func: () => {} })
-    .catch(() => []);
-  if (!page || !(await onSites(tabId, sites))) throw Error("NO_PAGE");
   const [answer] = await browser.userScripts.execute({
-    target: { tabId, documentIds: [page.documentId] },
+    target: await pageOn(sites, tabId),
     js: [{ code }],
     // Apart from the page's own code, from Tansy and from other apps.
     world: "USER_SCRIPT",

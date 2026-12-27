@@ -16,9 +16,13 @@ export async function copyLinked(share: string, windowId: number) {
   if (!linked.app.html) throw Error("This app is turned off.");
   const { name, theme, html, access } = linked.app;
   await adopt(share, connections(access));
-  const { id } = await command<{ id: string }>("save", {
-    html: withHeader(html, { name: "My " + name, theme }),
-  });
+  const copy = withHeader(html, { name: "My " + name, theme });
+  // One they have not changed yet is still the copy they want.
+  const untouched = Object.values(await readHtmlApps()).find(
+    (app) => app.html === copy,
+  );
+  const { id } =
+    untouched ?? (await command<{ id: string }>("save", { html: copy }));
   // The panel opens a chat about it: see the handoff in main.tsx.
   await browser.storage.session.set({ editApp: id, handoffWindow: windowId });
   await show(windowId);

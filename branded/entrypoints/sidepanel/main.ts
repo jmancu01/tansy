@@ -204,7 +204,7 @@ function run({ shell, app, update, hosts, rev, ask }: Opened) {
       if (!connected.has(id)) continue;
       if (changeable.has(id))
         add(
-          "copy",
+          "create",
           {
             text: `Change ${several ? name + " " : ""}${account}`,
             go: () => void enter(id),
