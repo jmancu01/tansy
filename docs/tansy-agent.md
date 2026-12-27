@@ -36,7 +36,7 @@ After code changes, run `pnpm run setup` again and reload Tansy on the extension
 - **Apps.** Find saved apps and templates in the menu at the top left. Choose **Start** or **Pause** for page and background apps. Select a panel app to open it. Styles change immediately in open tabs. Script changes apply when the page reloads.
 - **Ask about an open app, or change it.** A panel app opens above its chat, and one message box takes both. Each message carries the text the app shows and what its controls are set to, never a password field, so "this" means what you see. A question leaves the app as it is. The agent can read more through a service the app is already connected to. A change appears in place, with **Undo** beside the app's name, and new access is asked for first. The conversation folds under the app, which stays open while you change tabs. With an API provider or Tansy Cloud, the chip under the message box leaves the screen out.
 - **An app's chats.** Choose **… → Edit in chat** to change an app. Select the gear by the app name to revisit previous chats. **View code** shows the saved CSS and JavaScript or the complete HTML file.
-- **Chat history**, in the same menu, reopens any chat with the CLI that created it. Switching CLIs starts a new chat.
+- **Chat history**, in the same menu, finds a chat by its title, its site or what you wrote, and reopens it with the CLI that created it. A small model of the same account names each chat. Switching CLIs starts a new chat.
 
 ## How it works
 
