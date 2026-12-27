@@ -67,6 +67,11 @@ export function fromSettings(s: Settings): Selection {
   const provider = s.provider === "codex" ? "codex" : "claude";
   return { provider, account: s.account ?? provider, model: s.model };
 }
+// Whether a chat sends with the key or server the settings have selected.
+export const sameConnection = (chat: Selection, s: Settings) =>
+  !!chat.api &&
+  chat.api === s.provider &&
+  (chat.api !== "cloud" || chat.account === s.cloud?.url);
 export { applied } from "../../shared/chat/settings";
 export const apiNames = {
   cloud: "Tansy Cloud",
@@ -451,6 +456,7 @@ export function SettingsView({
   sources,
   choose,
   disconnect,
+  held,
   back,
 }: {
   openIntegration: (start: string | Integration) => void;
@@ -459,6 +465,8 @@ export function SettingsView({
   choose: Choose;
   // Removes a saved connection and returns how to put it back.
   disconnect: (fields: readonly Saved[]) => () => Promise<void>;
+  // Why the selected one cannot be removed now: a chat still needs it.
+  held: string;
   back: () => void;
 }) {
   const { report, tell } = useLibrary();
@@ -540,6 +548,21 @@ export function SettingsView({
       setRemoving(false);
     }
   }
+  const removeButton = (name: string, fields: readonly Saved[]) => (
+    <button
+      type="button"
+      className="remove"
+      aria-label={"Remove " + name}
+      aria-disabled={!!held}
+      title={held || undefined}
+      onClick={() => {
+        if (!held) tell(name + " removed", disconnect(fields));
+      }}
+    >
+      <span>Remove</span>
+      {held && <small>{held}</small>}
+    </button>
+  );
   const activeApi =
     api === settings.apiProvider &&
     (form === "gateway") === isGateway(settings.baseUrl);
@@ -785,12 +808,7 @@ export function SettingsView({
                   </span>
                   {selected.api === "cloud" && <Icon html={I.check} />}
                 </button>
-                {selected.api === "cloud" && (
-                  <button type="button" className="remove" aria-label="Remove Tansy Cloud"
-                    onClick={() => tell("Tansy Cloud removed", disconnect(["cloud"]))}>
-                    Remove
-                  </button>
-                )}
+                {selected.api === "cloud" && removeButton("Tansy Cloud", ["cloud"])}
               </div>
             )}
             {keyed && (
@@ -813,16 +831,7 @@ export function SettingsView({
                   </span>
                   {selected.api === keyed && <Icon html={I.check} />}
                 </button>
-                {selected.api === keyed && (
-                <button
-                  type="button"
-                  className="remove"
-                  aria-label="Remove API key"
-                  onClick={() => tell("API key removed", disconnect(keyFields))}
-                >
-                  Remove
-                </button>
-                )}
+                {selected.api === keyed && removeButton("API key", keyFields)}
               </div>
             )}
             {sources.loading && !sources.accounts.length && (

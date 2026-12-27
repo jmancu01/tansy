@@ -9,7 +9,12 @@ import {
   type Approval,
 } from "../../entrypoints/sidepanel/builder";
 import type { ToolContext } from "../../entrypoints/sidepanel/tools";
-import type { Action, Chat, Pending } from "../../entrypoints/sidepanel/state";
+import {
+  builderOnly,
+  type Action,
+  type Chat,
+  type Pending,
+} from "../../entrypoints/sidepanel/state";
 import { appKey, readCatalog, siteKey } from "../catalog";
 import { pageAddress, fingerprint, type Consent } from "./protocol";
 import { applied } from "./settings";
@@ -62,7 +67,8 @@ export async function execute({
   const key = chat.appKeys[0];
   if (chat.api === "cloud" && chat.access !== "full")
     throw new Error("Start a new Tansy Cloud chat.");
-  if (chat.access === "restricted") {
+  // An API key never falls through to the browser agent of another account.
+  if (chat.access === "restricted" || builderOnly(chat)) {
     const prefs = (await getSettings()) as Settings;
     if (chat.api && chat.api !== prefs.apiProvider)
       throw new Error("Set up this API provider again in Settings.");
