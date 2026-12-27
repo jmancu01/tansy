@@ -408,6 +408,8 @@ function Picks({
   );
 }
 
+const fixPrompt = (error: string) => "Fix this app error: " + error;
+
 export function targetHost(url?: string) {
   return url && URL.canParse(url) ? new URL(url).host : "";
 }
@@ -762,6 +764,14 @@ export function ChatView({
       setFileError("");
       setPicks([]);
     }
+  }
+  // Already waiting in the queue, or what the agent is answering now.
+  function asked(text: string) {
+    const last = chat?.messages.findLast((m) => m.role === "user");
+    return (
+      queue.items.some((item) => item.text === text) ||
+      (busy && last?.role === "user" && last.text === text)
+    );
   }
   function fits(added: Image[] = []) {
     const fit = images.length + added.length <= maxImages;
@@ -1391,24 +1401,22 @@ export function ChatView({
                             <div className="err" role="alert">
                               <p>{m.failed}</p>
                               {m.fix ? (
-                                <button
-                                  className="btn small"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void send(
-                                      "Fix this app error: " + m.fix,
-                                      [],
-                                    )
-                                  }
-                                >
-                                  Fix it
-                                </button>
+                                !asked(fixPrompt(m.fix)) && (
+                                  <button
+                                    type="button"
+                                    className="btn small"
+                                    onClick={() =>
+                                      void send(fixPrompt(m.fix!), [])
+                                    }
+                                  >
+                                    Fix it
+                                  </button>
+                                )
                               ) : (
                                 i === chat.messages.length - 1 && (
                                   <button
                                     type="button"
                                     className="btn small"
-                                    disabled={busy}
                                     onClick={() => retry()}
                                   >
                                     Try again
@@ -1430,7 +1438,6 @@ export function ChatView({
                                     className="ib"
                                     title="Try again"
                                     aria-label="Try again"
-                                    disabled={busy}
                                     onClick={retry}
                                   >
                                     <Icon html={I.retry} />
