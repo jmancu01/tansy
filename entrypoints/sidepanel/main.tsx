@@ -614,14 +614,14 @@ function Root({
       control({ type: "stop", id: state.active, turn: live.turn });
   }
 
-  // An older connector would drop the images.
+  // An older setup on this computer would drop the images.
   function takes(images: Image[]) {
     const { api, host = 0 } = current.current;
     if (!images.length || api || host >= HOST_VERSION) return true;
     dispatch({
       type: "notice",
       message:
-        "Update the connector to send images: Settings, then Setup and permissions.",
+        "Tansy’s setup on this computer is too old to send images. Open Setup and permissions in Settings.",
     });
     return false;
   }

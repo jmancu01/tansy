@@ -50,7 +50,7 @@ test("A lost port, late events and cancellation affect only the owning turn", as
     b = start("B");
   ports[0]!.emit("event", { type: "delta", text: "partial" });
   ports[0]!.emit("disconnect");
-  await assert.rejects(a.turn, /disconnected/);
+  await assert.rejects(a.turn, /lost its connection/);
   const resumed = start("A again");
   ports[0]!.emit("event", { type: "delta", text: "stale" });
   ports[0]!.emit("event", { type: "done" });

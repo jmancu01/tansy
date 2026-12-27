@@ -2,7 +2,7 @@
 const approvals = new Map();
 const offline = () => Object.assign(new Error('Tansy isn’t connected to this computer. Open Setup and permissions in Settings.'), { offline: true });
 
-const oldHost = () => Object.assign(new Error('Update the Tansy connector from Setup and permissions in Settings.'), { old: true, offline: true });
+const oldHost = () => Object.assign(new Error('Tansy’s setup on this computer is out of date. Open Setup and permissions in Settings.'), { old: true, offline: true });
 
 export async function approve(id, allow) {
   const port = approvals.get(id);
