@@ -561,19 +561,16 @@
 }
 
 /* Message actions */
+.acts .ib {
+  color: var(--ink-2);
+}
+.acts .ib svg {
+  width: 16px;
+  height: 16px;
+}
 .turn.user .acts {
   justify-content: flex-end;
   margin-top: 2px;
-  opacity: 0;
-  transition: opacity 130ms ease;
-}
-.turn.user:is(:hover, :focus-within) .acts {
-  opacity: 1;
-}
-@media (hover: none) {
-  .turn.user .acts {
-    opacity: 1;
-  }
 }
 .say .code {
   position: relative;
@@ -710,6 +707,7 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
 }
 
 .queue li small { max-width:30%; }
+@media (max-width: 359px) { .queue li small { max-width:18%; } }
 .queue li small, .next-tab, .turn-host {
   overflow:hidden;
   white-space:nowrap;
@@ -740,11 +738,8 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
 @starting-style { .queue li { opacity: 0; transform: translateY(8px); } }
 @media (hover: hover) and (pointer: fine) {
   .queue li:hover, .queue li:focus-within { background: var(--fill); }
-  .queue li:not(:hover, :focus-within) .ib { opacity: 0; }
-  .queue li:not(:hover, :focus-within) .ib:last-child { opacity: 0.55; }
   .queue li .ib:hover, .queue header button:hover { background: var(--fill); color: var(--ink); }
 }
-.queue li .ib { transition: opacity 120ms ease, transform 140ms ease-out; }
 .queue header button:active { background: var(--fill-press); }
 /* The queue button arrives beside Stop, so Stop never moves out of reach. */
 #go { display: flex; gap: 6px; }
