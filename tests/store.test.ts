@@ -83,7 +83,7 @@ test("the store build needs a site and takes the store's key", () => {
     ])
       assert(files.includes(path), path);
     assert(
-      !files.some((path) => /watch-scan|lifty|extension-key|\.map$/.test(path)),
+      !files.some((path) => /watch-scan|extension-key|\.map$/.test(path)),
     );
   } finally {
     rmSync(out, { recursive: true, force: true });

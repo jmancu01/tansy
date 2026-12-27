@@ -115,11 +115,11 @@ test("an app declares actions as capabilities, and saving checks them", async (t
   // Reaching into pages names the sites the app declared.
   const pages = (sites?: string[]) => describeAccess(["pages"], {}, sites)[0];
   assert.equal(
-    pages(["https://liftygtm.com/*", "https://*.mail.example/*"]),
-    "Read and change pages on liftygtm.com and mail.example",
+    pages(["https://crm.example/*", "https://*.mail.example/*"]),
+    "Read and change pages on crm.example and mail.example",
   );
   assert.equal(
-    pages(["https://liftygtm.com/*", "*://*/*"]),
+    pages(["https://crm.example/*", "*://*/*"]),
     "Read and change pages on every website",
   );
   assert.equal(pages(), "Read and change pages on every website");

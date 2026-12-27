@@ -10,3 +10,6 @@ extension/local.json
 extension/vendor/
 .vercel
 dist/
+
+# Recordings and data from local sessions.
+/output/
