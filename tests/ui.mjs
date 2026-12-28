@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { launch, sleep } from './chrome.mjs';
 import { PARTS, uiGuide } from '../extension/ui/registry.js';
 import { checkUI } from '../extension/ui/check.js';
+import { ERRORS } from '../extension/errors.js';
 import { parseTool } from '../extension/parse.js';
 import { firstAsk, WELCOME } from '../extension/sites.js';
 import { HOST_VERSION } from '../extension/host-version.js';
@@ -42,6 +43,22 @@ await check('parts use tokens, not fixed colours', () => {
   same(raw.map(l => l.trim().slice(0, 80)), []);
 });
 await check('mistakes are caught', () => same(checkUI('<style>.a{color:#333;--r-l:4px}.b:is(#add){color:var(--ink)}</style><div data-ui="buton"><button data-icon="nope"></button><input onclick="x()"></div>', icons).map(f => f.rule), ['unknown-part', 'unknown-icon', 'no-label', 'inline-handler', 'no-label', 'raw-color', 'own-look']));
+await check('the runtime and the instructions share one list of errors', () => { const list = /const ERRORS = (\{[\s\S]*?\n  \});/.exec(read('extension/sdk.js'))[1]; same(vm.runInNewContext(`(${list})`), ERRORS); });
+await check('what an app says to a person is checked too', () => {
+  const rules = (script, { css = '', ...meta } = {}) => checkUI(`<!-- tansy ${JSON.stringify({ name: 'A', surface: 'page', ...meta })} -->\n<style>${css}</style><p>Hi</p><script>${script}</script>`, icons).map(f => f.rule);
+  const call = `tk.integration('notes').call('list')`;
+  same(rules(`try { await ${call} } catch (e) { p.textContent = 'Failed: ' + e.message }`), ['raw-error'], 'shown:');
+  same(rules(`const text = e => String(e?.message || e); await ${call}`), ['raw-error'], 'through a helper:');
+  same(rules(`try { await ${call} } catch (e) { p.textContent = tk.why(e) }`), [], 'in words:');
+  same(rules(`try { await ${call} } catch (e) { p.textContent = errors[e.message] || errors.OTHER }`), [], 'own sentences:');
+  same(rules(`try { await ${call} } catch (e) { if (e.message === 'OFFLINE') wait(); tk.log('error', e.message); }`), [], 'compared or logged:');
+  same(rules(`p.textContent = new Date().toLocaleDateString(undefined, { dateStyle: 'medium' })`), ['no-language'], 'date:');
+  same(rules(`p.textContent = new Date().toLocaleDateString('en', { dateStyle: 'medium' })`), [], 'date in a language:');
+  const spanish = `try { d.toLocaleDateString('es'); await ${call} } catch (e) { p.textContent = tk.why(e) }`;
+  same(rules(spanish), ['error-language'], 'English errors in Spanish:'); same(rules(spanish, { errors: { OTHER: 'Algo falló.' } }), ['error-language'], 'some missing:'); same(rules(spanish, { errors: ERRORS }), [], 'all there:');
+  const css = '.out{max-height:50vh;overflow-y:auto}';
+  same(rules('', { css }), ['own-scroll'], 'card:'); same(rules('', { css, surface: 'panel' }), [], 'panel:');
+});
 await check('any accent stays readable', () => {
   for (const c of ['#ffe14d', '#ffffff', '#000000', '#808080', '#ff0000', '#00ff88', '#1a1aff']) {
     for (const [surface, toward] of [['#ffffff', 0], ['#171717', 255]]) { const [fill, on] = __ui.readable(c, surface, toward); expect(__ui.contrast(fill, surface) >= 3 && __ui.contrast(fill, on) >= 4.5, `${c} on ${surface}`); }
@@ -257,6 +274,52 @@ await check('a tool on a web page gets the parts, its theme, and none of the pag
   await install('u-page', { name: 'Parts', theme: { accent: '#0e7a43', radius: 'square' } }, '<div data-ui="stack"><div data-ui="segmented"><button value="a">A</button><button value="b">B</button></div><select data-ui="combobox" aria-label="City"><option>Rome</option><option>Oslo</option></select><button data-ui="button" data-variant="primary" id="go">Go</button></div>',
     `root.querySelector('[data-ui=segmented]').addEventListener('change', e => { root.querySelector('#go').textContent = e.target.value; }); root.querySelector('#go').addEventListener('click', async () => { tk.toast(await tk.confirm({ title: 'Sure?' }) ? 'Yes' : 'No'); });`);
   await shop.until(inCard('u-page', `getComputedStyle(c.querySelector('#go')).backgroundColor === 'rgb(14, 122, 67)' && getComputedStyle(c.querySelector('#go')).borderRadius === '6px'`));
+});
+const dock = expr => `(() => { const d = document.getElementById('tansy-dock')?.shadowRoot, open = d?.querySelector('.open'), menu = d?.querySelector('.menu'); return !!d && (${expr}); })()`;
+const cardOpen = id => inCard(id, `!c.querySelector('.tool-card').hidden`), cardClosed = id => inCard(id, `c.querySelector('.tool-card').hidden`);
+await check('a card waits closed behind one button, and opens where the person left it open', async () => {
+  // It was started with this page in front, so it opened here. Anywhere else it waits.
+  await shop.until(cardOpen('u-page')); await shop.ev(inCard('u-page', `(c.querySelector('[data-a=close]').click(), true)`)); await shop.until(cardClosed('u-page')); await shop.until(dock(`!open.hidden && open.getAttribute('aria-label') === 'Open Parts'`)); await shop.shot(path.join(shots, 'dock-closed.png'));
+  await shop.ev(dock(`(open.click(), true)`)); await shop.until(cardOpen('u-page')); expect(await shop.ev(dock(`open.hidden`)), 'the button stays with nothing to open');
+  await shop.ev("location.reload(), true"); await sleep(300); await shop.until(cardOpen('u-page'));
+  await shop.ev(inCard('u-page', `(c.querySelector('[data-a=close]').click(), true)`)); await shop.until(cardClosed('u-page'));
+  expect((await send({ type: 'status' })).running['u-page'], 'closing the card stopped the app');
+  await shop.ev("location.reload(), true"); await sleep(300); await shop.until(cardClosed('u-page'));
+});
+await check('several apps share the button, and one with nothing to offer here is not in it', async () => {
+  await install('u-two', { name: 'Second' }, '<p>Two</p>'); await install('u-none', { name: 'Elsewhere' }, '<p>None</p>', 'tk.available(false)');
+  await shop.until(cardOpen('u-two')); expect(await shop.ev(cardClosed('u-none')), 'an app with nothing to offer opened'); await shop.ev(inCard('u-two', `(c.querySelector('[data-a=close]').click(), true)`));
+  await shop.until(dock(`menu.children.length === 3 && [...menu.children].filter(b => !b.hidden).length === 2`));
+  await shop.ev(dock(`(open.click(), true)`)); await shop.until(dock(`!menu.hidden && open.getAttribute('aria-expanded') === 'true'`)); await sleep(100); await shop.shot(path.join(shots, 'dock-menu.png'));
+  await shop.ev(dock(`(menu.querySelector('[data-item=u-two]').click(), true)`)); await shop.until(cardOpen('u-two')); expect(await shop.ev(dock(`menu.hidden && !open.hidden`)), 'the menu stays open'); await shop.shot(path.join(shots, 'dock-open.png'));
+  for (const id of ['u-two', 'u-none']) await send({ type: 'stop', id }); await shop.until(dock(`menu.children.length === 1`));
+  await shop.ev(dock(`(open.click(), true)`)); await shop.until(cardOpen('u-page'));
+});
+await check('a failed call is told in words, and an answer that found nothing is asked again', async () => {
+  await install('u-say', { name: 'Say', capabilities: [] }, '<p></p>', `
+    const out = [tk.why(new Error('ACCESS_DENIED')), tk.why(new Error('SOME_CODE')), tk.why(new TypeError("Cannot read properties of null (reading 'x')")), tk.why(new Error('Request declined.'))];
+    let asked = 0; const ask = (key, answer, options) => tk.cached(key, async () => { asked++; return answer; }, options);
+    const found = { keep: r => r.status === 'found' }; let named = 0;
+    // How often each answer is asked for when it comes twice: 1 is kept, 2 is not.
+    const times = async (answer, options) => { asked = 0; const key = named++; await ask(key, answer, options); await ask(key, answer, options); return asked; };
+    for (const answer of [null, '', [], { status: 'denied' }, { status: 'limited' }, { status: 'none' }, { error: 'x' }, { status: 'unfinished', meetings: [1] }, { status: 'found', meetings: [1] }, [1], 'text', 7]) out.push([await times(answer), await times(answer, typeof answer === 'object' && !Array.isArray(answer) ? found : undefined)].join());
+    out.push(await times({ status: 'found', meetings: [] }, found), await times([1], { keep: () => false }), await times({ status: 'found' }, { keep: async () => false }));
+    await tk.cached('c', async () => { throw new Error('OFFLINE'); }).catch(e => out.push(e.message)); out.push(await tk.cached('c', async () => 'back'));
+    root.querySelector('p').textContent = JSON.stringify(out);`);
+  await shop.until(inCard('u-say', `c.querySelector('p').textContent.startsWith('[')`));
+  same(JSON.parse(await shop.ev(inCard('u-say', `c.querySelector('p').textContent`))), ['Your account does not have access to this.', 'Something went wrong. Try again.', 'Something went wrong. Try again.', 'You declined this request.',
+    ...Array(8).fill('2,2'), '2,1', '1,1', '1,1', '1,1', 2, 2, 2, 'OFFLINE', 'back']);
+  await send({ type: 'remove', id: 'u-say' });
+});
+await check('an app in another language gets its errors in that language, also when it cannot start', async () => {
+  const errors = Object.fromEntries(Object.keys(ERRORS).map(code => [code, `Frase ${code}`]));
+  await install('u-es', { name: 'Hola', errors }, '<p></p>', `
+    const said = [new Error('ACCESS_DENIED'), new Error('SOME_CODE'), new Error('Request declined.'), new Error('No hay datos')].map(tk.why);
+    await tk.ai('x').catch(e => said.push(tk.why(e))); root.querySelector('p').textContent = JSON.stringify(said); throw new Error('OFFLINE');`);
+  await shop.until(inCard('u-es', `!!c.querySelector('[data-ui=note]')`));
+  same(JSON.parse(await shop.ev(inCard('u-es', `c.querySelector('p').textContent`))), ['Frase ACCESS_DENIED', 'Frase OTHER', 'Frase DECLINED', 'No hay datos.', 'Frase OTHER']);
+  same(await shop.ev(inCard('u-es', `c.querySelector('[data-ui=note]').textContent.trim()`)), 'Frase START Frase OFFLINE');
+  await send({ type: 'remove', id: 'u-es' });
 });
 const s2 = (await chrome.cdp('Target.attachToTarget', { targetId: shop.targetId, flatten: true })).sessionId;
 const tap = async (id, sel) => { await chrome.cdp('Page.bringToFront', {}, s2); const r = JSON.parse(await shop.ev(inCard(id, `JSON.stringify((({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(c.querySelector('${sel}').getBoundingClientRect()))`))); for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await chrome.cdp('Input.dispatchMouseEvent', { type, ...r, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 }, s2); };

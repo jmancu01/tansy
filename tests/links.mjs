@@ -2215,7 +2215,7 @@ document.body.dataset.fleet = boats + ":" + notes.length;</script>`,
     await panel.until("!!document.querySelector('#approve[open]')");
     assert.equal(
       await panel.ev("document.getElementById('approveName').textContent"),
-      "Allow Notes on people to run?",
+      "Allow “Notes on people”?",
     );
     await self.shoot("2-allow");
     await go("#approve [value=yes]");

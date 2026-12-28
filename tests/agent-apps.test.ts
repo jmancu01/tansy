@@ -181,6 +181,11 @@ test("Saving an app says where it leaves the design system", async () => {
       matches: ["https://a.example/*"],
     };
     assert.doesNotMatch(await save(site, "color:#123456"), /fix_with_edits/);
+    // What it says to a person is checked all the same.
+    const reply = await call("save_tool", {
+      html: `<!-- tansy ${JSON.stringify({ name: "Clock", ...site })} --><script>try { await tk.ai("x") } catch (e) { p.textContent = e.message }</script>`,
+    });
+    assert.match(text(reply), /Show tk\.why\(error\)/);
   } finally {
     Reflect.deleteProperty(globalThis, "__ui");
   }

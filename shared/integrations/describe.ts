@@ -1,4 +1,5 @@
 import { describeCapability } from "../../extension/capabilities.js";
+import { everywhere } from "../../extension/parse.js";
 import { routeId } from "./validate";
 import type { CallInput, Integration, Operation } from "./types";
 import { record } from "./validate";
@@ -41,10 +42,6 @@ export function actionTitle(op: Operation) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-// Whether the match patterns cover every website.
-export const everywhere = (patterns: string[]) =>
-  patterns.some((pattern) => /^(<all_urls>|(\*|https?):\/\/\*\/)/.test(pattern));
-
 export const siteOf = (pattern: string) =>
   everywhere([pattern])
     ? "every website"
@@ -52,6 +49,9 @@ export const siteOf = (pattern: string) =>
 
 export const listOf = (items: Iterable<string>) =>
   new Intl.ListFormat("en").format(new Set(items));
+
+export const sitesOf = (patterns: string[]) =>
+  everywhere(patterns) ? "every website" : listOf(patterns.map(siteOf));
 
 // One sentence per browser capability and one per integration. An action the
 // library does not know counts as a change.
@@ -67,9 +67,7 @@ export function describeAccess(
     if (!id || !action) {
       const about = describeCapability(capability);
       lines.push(
-        capability === "pages"
-          ? `${about} on ${everywhere(sites) ? "every website" : listOf(sites.map(siteOf))}`
-          : about,
+        capability === "pages" ? `${about} on ${sitesOf(sites)}` : about,
       );
       continue;
     }

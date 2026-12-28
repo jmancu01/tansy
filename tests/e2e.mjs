@@ -466,6 +466,14 @@ await check('calculator runs in a sandboxed panel frame', async () => {
   await panel.until(`!document.querySelector('#stage iframe')`);
 });
 
+await check('an app in another language gets its errors in that language outside pages too', async () => {
+  await install('t-es', tool({ name: 'es', surface: 'background', errors: { OFFLINE: 'Sin conexión.', OTHER: 'Algo falló.' } }, `tk.log('info', ['OFFLINE', 'ACCESS_DENIED'].map(code => tk.why(new Error(code))).join(' '))`));
+  const end = Date.now() + 5000;
+  while (!(await logs('t-es')).length && Date.now() < end) await sleep(100);
+  expect(JSON.stringify(await logs('t-es')).includes('Sin conexión. Algo falló.'), JSON.stringify(await logs('t-es')));
+  await send({ type: 'remove', id: 't-es' });
+});
+
 console.log('Permissions');
 await check('sensitive tool does not run before approval', async () => {
   const r = await install('t-deny', tool({ name: 'deny', surface: 'background', capabilities: ['history'] }, `tk.log('info', 'ran')`), false);

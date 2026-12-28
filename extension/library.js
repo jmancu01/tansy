@@ -1,5 +1,5 @@
 import { sp, I, esc } from "./kit.js";
-import { parseTool } from "./parse.js";
+import { everywhere, parseTool } from "./parse.js";
 import { toolIcon } from "./tool-icons.js";
 import { findFavicon, siteOf } from "./favicons.js";
 import { matchesWords, walkRows } from "../entrypoints/sidepanel/search.ts";
@@ -8,8 +8,7 @@ export const surfaceText = (t) => {
   if (t.surface === "panel") return "Opens in this panel";
   if (t.surface === "background") return "Runs in the background";
   const { matches } = t.kind === "site" ? t : parseTool(t.html);
-  if (matches.some((m) => /^(<all_urls>|(\*|https?):\/\/\*\/)/.test(m)))
-    return "All websites";
+  if (everywhere(matches)) return "All websites";
   const hosts = [
     ...new Set(matches.map((m) => m.split("/")[2]?.replace(/^\*\./, ""))),
   ].filter(Boolean);

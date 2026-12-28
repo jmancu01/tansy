@@ -12,7 +12,7 @@ import {
 import { openFrame, closeFrame, hasFrame } from "../../extension/frames.js";
 import { surfaceText } from "../../extension/library.js";
 import { toolIcon } from "../../extension/tool-icons.js";
-import { describeAccess } from "../../shared/integrations/describe";
+import { describeAccess, sitesOf } from "../../shared/integrations/describe";
 import { integrations } from "../../shared/integrations/store";
 import type { Integration } from "../../shared/integrations/types";
 
@@ -140,7 +140,7 @@ function PermissionDialog({
           </span>
         )}
       </div>
-      <h2 id="approveName">Allow {approval.name} to run?</h2>
+      <h2 id="approveName">Allow “{approval.name}”?</h2>
       <p id="approveDescription">{approval.about?.join(". ")}.</p>
       {error && <p role="alert">{error}</p>}
       <div className="two-btn">
@@ -256,7 +256,12 @@ export function LibraryProvider({
         const allowed = await new Promise<boolean>((resolve) => {
           const review = {
             ...request,
-            about: describeAccess(request.capabilities, all, result.sites),
+            about: [
+              ...describeAccess(request.capabilities, all, result.sites),
+              ...(app?.surface === "page" && result.sites
+                ? [`Works on ${sitesOf(result.sites)}`]
+                : []),
+            ],
             services: Object.values(all).filter((s) => used.has(s.id)),
           };
           pending.current = { request: review, resolve };

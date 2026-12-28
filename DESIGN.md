@@ -40,6 +40,18 @@ Any accent works: `ui.js` moves it until text on it reaches 4.5:1 and the shape 
 
 A tool never sets a token or a font in its CSS: every app has the same type, shapes and spacing, and only the accent tells one service from another. `checkUI` reports it as `own-look`.
 
+## On a web page
+Every app with a card shares one Tansy button near the corner of the page (`startPage` in `sdk.js`). A card is closed until the person opens it, and stays open on that site until they close it or Chrome closes. Starting an app opens it on the page in front. Closing a card never stops the app: **Pause** in the library does.
+An app with nothing to offer on a page calls `tk.available(false)` and leaves the button. The card scrolls by itself, so its content has no scroll of its own.
+
+## What an app says
+`answerRules` in `prompt.js` tells every agent how a result is judged: the answer first, limits in one line at the end, "none" only after a complete search. What can be made safe is not left to the instructions:
+- `tk.why(error)` turns the code of a failed call into a sentence. `error.message` stays the code, for apps that compare it. The sentences are in English (`errors.js`); an app in another language has its own in `"errors"` of its header, which also word a failed start. What Tansy words in English beyond those becomes `OTHER` there.
+- `tk.cached(key, load, { keep })` never keeps a failed call, nothing, an empty text or an empty list, nor an object with only empty lists. It keeps an object only when `keep` says that it is final, because `{status: "denied"}` and a search that was cut short are answers too. Without `keep` an object is asked for again every time.
+- `checkUI` reports an error shown as it comes (`raw-error`), a date with no language (`no-language`), an app in another language whose errors are in English (`error-language`) and a second scroll in a card (`own-scroll`).
+
+When generated apps repeat a mistake, fix it here in this order: make it impossible in `sdk.js`, catch it in `check.js`, and only then add a line to the instructions.
+
 ## Colour
 Named by job. `light-dark()` holds both modes, so no part mentions dark mode.
 - `--bg`: The page behind everything.

@@ -1,4 +1,5 @@
 import { applyEdits } from "../../shared/edits";
+import { waitingServices } from "../../shared/ideas";
 import { setupTool } from "./integrations/setup-tool";
 import { callIntegration } from "../../shared/integrations/dispatch";
 import { valid } from "../../shared/integrations/request";
@@ -578,12 +579,15 @@ function appChange(input: Record<string, unknown>): AppChange {
   return change;
 }
 
-// Where the look of an app leaves the design system, and how to correct it. How
-// many primary buttons it has says little: views that take turns have one each.
+// Where an app leaves the design system or shows a person what only a program
+// understands, and how to correct it. How many primary buttons it has says
+// little: views that take turns have one each. An app with no card of its own
+// takes the look of the site.
+const said = ["raw-error", "no-language", "error-language"];
 async function designOf(html: string) {
-  if (!parseTool(html).ui) return [];
+  const { ui } = parseTool(html);
   return checkUI(html, (await loadToolUI()).icons)
-    .filter(({ rule }) => rule !== "one-primary")
+    .filter(({ rule }) => (ui ? rule !== "one-primary" : said.includes(rule)))
     .map(({ message }) => message);
 }
 
@@ -1044,7 +1048,10 @@ export async function runTool(
           toolGuide((await loadToolUI()).icons) +
           (integration && goal
             ? actionsGuide(await context.findActions!(integration, goal))
-            : listGuide(await integrations()));
+            : listGuide(
+                await integrations(),
+                await waitingServices().catch(() => []),
+              ));
         const id = optional(input, "id") ?? draft.id;
         const original = id ? await readTool(id) : undefined;
         const source = original
