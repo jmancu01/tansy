@@ -40,7 +40,7 @@ Tansy lets people run and customize browser tools in Chrome, including personal 
 - Website content and user activity can include page text, forms, selections, screenshots, tab URLs, actions, chats, attachments and tool outputs. These can include personal identifiers and private communications. A configured agent, cloud server or model provider can process this context.
 - When a person writes in the chat of an open app, the message carries the text the app shows and what its controls are set to, never a password field. It goes to the agent or provider of that chat.
 - A small model of the same account writes the title of each chat from the start of its first message, with the site it is about, unless page context is off, and the name of its app.
-- Optional tools can request browsing history, cookies, downloads and other browser data. Linked services can receive user-selected information, such as a business listing or a note. The link site receives app identifiers and standard connection information such as IP addresses.
+- Optional tools can request browsing history, bookmarks and other browser data. Linked services can receive user-selected information, such as a business listing or a note. The link site receives app identifiers and standard connection information such as IP addresses.
 - Use and transfers are limited to user-facing features. No sale, advertising or credit decisions. Removing the extension clears local extension storage. Native files, agent history and remote records have separate controls.
 
 ## Code running in Chrome
@@ -75,8 +75,6 @@ An app must declare the corresponding capability. Chrome asks for optional acces
 - tabGroups — Group or rearrange tabs in a tab organization tool.
 - bookmarks — Find, save or reorganize bookmarks in a user-created tool.
 - history — Search or manage visited pages in a history tool.
-- downloads — Start or monitor downloads requested by a tool.
-- cookies — Read or modify site cookies for user-created session management tools.
 - webRequest — Observe request events in tools that monitor page requests.
 - webNavigation — Respond to completed page navigations.
 - sessions — Find or restore recently closed tabs.

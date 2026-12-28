@@ -9,6 +9,7 @@ import {
   connectorPrompt,
   proseOf,
 } from "../../extension/prompt.js";
+import { checkRetired } from "../../extension/capabilities.js";
 import { parseTool } from "../../extension/parse.js";
 import { siteNotes } from "../../extension/sites.js";
 import { screenContext } from "./prompt";
@@ -160,7 +161,7 @@ export async function buildTool(options: Options) {
     return;
   }
   try {
-    parseTool(html);
+    checkRetired(parseTool(html).capabilities);
   } catch (e) {
     dispatch({ type: "activity", name: "Repairing the app" });
     streamed = "";
@@ -180,7 +181,7 @@ export async function buildTool(options: Options) {
     );
     ({ html, note } = extractTool(reply));
     if (!html) throw new Error("The corrected reply did not include a tool.");
-    parseTool(html);
+    checkRetired(parseTool(html).capabilities);
   }
   signal.throwIfAborted();
   const saved = await saveTool(html, tool);

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerToolRuntime } from "../extension/background.js";
+import { surfaceText } from "../extension/library.js";
 import { parseTool } from "../extension/parse.js";
 import { READERS, readPage } from "../extension/readers.js";
 import { hostName } from "../shared/protocol";
-import { catalogKey, readCatalog, readHtmlApps } from "../shared/catalog";
+import { catalogKey, readCatalog, readHtmlApps, writeHtmlApps } from "../shared/catalog";
 import {
   deleteApp,
   listApps,
@@ -590,6 +591,37 @@ test("Restart does not resume a saved tool with missing permissions", async () =
   assert(!local.data.running[id]);
   assert.equal(messages.filter((m) => m.op === "open").length, 1);
   assert.deepEqual((await send("run", { id })).needsApproval, ["history"]);
+});
+
+test("An app saved with access Tansy no longer has stays listed, stops and says why", async () => {
+  const { send, restore, local, scripts, messages } = setup();
+  const gone = /no longer has access to cookies/;
+  const old = html({ matches: ["https://example.com/*"], capabilities: ["cookies"] });
+  await assert.rejects(send("save", { id: "new", html: old }), gone);
+  // Saved, allowed and running when an older Tansy was updated.
+  await send("save", {
+    id: "session",
+    html: html({ matches: ["https://example.com/*"] }),
+  });
+  await send("run", { id: "session" });
+  const apps = await readHtmlApps();
+  apps.session = { ...apps.session!, html: old, capabilities: ["cookies"] };
+  await writeHtmlApps(apps, { approved: { session: ["cookies"] } });
+  await restore();
+  assert(!local.data.running.session);
+  assert(!scripts.has("tool:session"));
+  assert(
+    messages.some(({ type, entry }) => type === "log" && gone.test(entry.message)),
+  );
+  assert.equal(surfaceText((await readHtmlApps()).session), "example.com");
+  await assert.rejects(send("run", { id: "session" }), gone);
+  // A version that does without it runs.
+  await send("save", {
+    id: "session",
+    html: html({ matches: ["https://example.com/*"] }),
+  });
+  await send("run", { id: "session" });
+  assert(local.data.running.session);
 });
 
 test("A sandbox startup failure restores the previous background definition", async () => {

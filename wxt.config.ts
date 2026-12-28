@@ -138,8 +138,6 @@ export default defineConfig({
       "tabGroups",
       "bookmarks",
       "history",
-      "downloads",
-      "cookies",
       "webRequest",
       "webNavigation",
       "sessions",
