@@ -73,7 +73,7 @@ export type State = Selection & {
   running: ReadonlyMap<string, Pending["target"]>;
   status: "connecting" | "ready" | "offline";
   version?: string;
-  // The installed connector's version. An older one would drop images.
+  // The installed connector's version. An older one lacks the newer tools.
   host?: number;
   error?: string;
   // What gets an offline account working again. Without it, only trying again.

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { chromium } from "playwright";
+import { HOST_VERSION, IMAGES_VERSION } from "../extension/host-version.js";
 import { extensionId, install } from "../scripts/install.mjs";
 
 const directory = mkdtempSync(join(tmpdir(), "tansy-"));
@@ -1806,6 +1807,55 @@ try {
   console.log(
     "Legacy app and chat migration is idempotent, including colliding IDs.",
   );
+
+  // An older connector still works. The chat asks for the update, and stops
+  // once the connector answers with the current version.
+  const old = await context.newPage();
+  await old.addInitScript((version) => {
+    window.connector = version;
+    chrome.runtime.connectNative = () => {
+      let reply;
+      return {
+        onMessage: { addListener: (listener) => (reply = listener) },
+        onDisconnect: { addListener() {} },
+        disconnect() {},
+        postMessage: ({ type, provider }) =>
+          type === "status" &&
+          setTimeout(() =>
+            reply({ type, provider, signedIn: true, version: "old", host: window.connector }),
+          ),
+      };
+    };
+  }, IMAGES_VERSION);
+  await old.goto("chrome-extension://" + id + "/sidepanel.html");
+  await old.locator(".ready").waitFor();
+  await old.getByRole("button", { name: "New chat", exact: true }).click();
+  const update = old.getByRole("button", { name: "Update setup" });
+  await update.waitFor();
+  const setup = context.waitForEvent("page");
+  await update.click();
+  assert.match((await setup).url(), /welcome\.html#connect-(claude|codex)$/);
+  await (await setup).close();
+  // It has taken images since version 3, so it keeps taking them.
+  await old.locator("[data-attach]").setInputFiles({
+    name: "dot.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await old.getByRole("textbox", { name: "Message" }).fill("An image for the old one");
+  await old.getByRole("textbox", { name: "Message" }).press("Enter");
+  await old.locator(".turn").getByText("An image for the old one").waitFor();
+  assert.equal(await old.getByText("too old to send images").count(), 0);
+  await old.evaluate((version) => {
+    window.connector = version;
+    dispatchEvent(new Event("focus"));
+  }, HOST_VERSION);
+  await update.waitFor({ state: "detached" });
+  await old.close();
+  console.log("An old connector keeps working while the chat asks to update it.");
 } finally {
   await context?.close();
   server.close();

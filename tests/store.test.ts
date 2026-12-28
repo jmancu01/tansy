@@ -110,6 +110,7 @@ test("the default store ZIP accepts only the Business site and documents all per
     });
     assert.deepEqual(manifest.sandbox.pages, [
       "sandbox.html",
+      "trial.html",
       "linked-sandbox.html",
     ]);
     const guide = readFileSync("docs/web-store.md", "utf8");

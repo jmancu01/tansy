@@ -113,6 +113,63 @@ export const browserTools = [
     },
   },
   {
+    name: "try_app",
+    description:
+      "See and use a saved panel app before the person does: returns a picture of it and its text. It runs apart from Chrome with no network and no real data, so it needs no approval and never disturbs the open app. You supply the answers to its calls and the steps to press. Try it after every save, and once more for each state the change affects.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        answers: {
+          type: "array",
+          description:
+            "Made-up answers to what the app calls, as realistic in number and length as real ones. A call without one fails. For the same call, one with the same input goes first; the others are used in order and the last one stays.",
+          items: {
+            type: "object",
+            properties: {
+              call: {
+                type: "string",
+                description:
+                  'What the app calls: "<integration>:<action>", "page.run", "page.read", "fetch", "ai" or a Chrome method such as "chrome.tabs.query".',
+              },
+              input: {
+                description: "Only for a call with exactly this input.",
+              },
+              output: { description: "What the call resolves to." },
+              error: {
+                type: "string",
+                description:
+                  "Makes the call fail instead, e.g. OFFLINE, AUTH_EXPIRED or NO_PAGE.",
+              },
+            },
+            required: ["call"],
+          },
+        },
+        steps: {
+          type: "array",
+          description:
+            "What the person does, in order, before the picture is taken. The app settles after each one.",
+          items: {
+            type: "object",
+            properties: {
+              click: { type: "string", description: "CSS selector to press." },
+              fill: {
+                type: "string",
+                description: "CSS selector of a field that gets text.",
+              },
+              text: { type: "string" },
+              key: {
+                type: "string",
+                description: "Key for the element used last, e.g. Enter.",
+              },
+            },
+          },
+        },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "tool_guide",
     description:
       "Read the Tansy SDK and HTML format for page widgets, panel apps and background tasks. Supply an app id to read its current HTML, or omit it for the linked HTML app, if any. It also lists the connected API integrations. For an app that uses one, call again with integration and goal to get the actions that app needs.",

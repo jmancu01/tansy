@@ -74,6 +74,8 @@ For a local browser agent, install Claude Code or Codex and choose **Connect Cla
 
 Click **Copy agent setup**, paste the command into the shell and press Enter. The first click also saves an installer to Downloads. Your agent verifies the file and runs it. Keep the setup tab open and approve the installation when prompted. To install directly, use the command under **Set up without an agent**. In Chrome, open Tansy’s details and enable **Allow User Scripts**.
 
+Chrome updates the extension but not the connector. When a new version needs a newer one, the chat says so and **Update setup** opens these steps again. The old connector keeps working until then.
+
 On Windows, the connector stores its runtime in `%LOCALAPPDATA%\Tansy` and registers with Chrome for the current user. To remove it, close Tansy and run the downloaded installer again with `--uninstall` using Node.js.
 
 ## Build or update from source on macOS or Windows

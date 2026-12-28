@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; form-action 'none'; base-uri 'none'">
+<link rel="stylesheet" href="ui/ui.css">
+<style>/* As in sandbox.html, where the app runs for the person. */
+:root:has(body[data-mode=dark]) { color-scheme: dark; } :root:has(body[data-mode=auto]) { color-scheme: light dark; }
+body { margin: 0; padding: 16px; background: var(--surface); }</style>
+<body class="ui">
+<div id="root"></div>
+<script src="isolate.js"></script>
+<script src="ui/ui.js"></script>
+<script src="sdk.js"></script>
+<script src="trial-frame.js"></script>
+<script src="sandbox.js"></script>

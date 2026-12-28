@@ -2,6 +2,7 @@
 import { openFrame, closeFrame, hasFrame } from './frames.js';
 import { complete } from './ai.js';
 import { requestCloudStep } from './cloud.js';
+import { tryApp } from './trial.js';
 
 let checker, ready, seq = 0, poll;
 const pending = new Map();
@@ -75,6 +76,7 @@ async function handle(m) {
   switch (m.op) {
     case 'chat': chat(m.name); return true;
     case 'check': return check(m.code);
+    case 'try': return tryApp(m);
     case 'open': return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         closeFrame(m.id);
