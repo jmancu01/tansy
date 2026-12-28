@@ -8,9 +8,7 @@ export const CAPABILITIES = {
   tabGroups: 'Manage tab groups',
   bookmarks: 'Read and change bookmarks',
   history: 'Read and change browsing history',
-  downloads: 'Start and manage downloads',
   notifications: 'Show desktop notifications',
-  cookies: 'Read and change cookies, including logged-in sessions',
   alarms: 'Run on a schedule',
   contextMenus: 'Add right-click menu items',
   commands: 'React to keyboard shortcuts (Alt+Shift+1 to 4)',
@@ -43,14 +41,26 @@ export const actionCapability = (integration, operation) => `api:${integration}:
 export const readerCapability = reader => `read:${reader}`;
 const READ = Object.fromEntries(Object.entries(READERS).map(([reader, { label }]) => [readerCapability(reader), label]));
 
-export const isCapability = name => Object.hasOwn(CAPABILITIES, name) || Object.hasOwn(READ, name) || ACTION.test(name);
+// Chrome access that Tansy no longer asks for. An app saved with it still opens in the
+// library, so people can find it and have it changed. It cannot run or be saved again.
+const RETIRED = [
+  // <full>
+  'cookies', 'downloads'
+  // </full>
+];
+export function checkRetired(capabilities) {
+  const gone = capabilities.filter(name => RETIRED.includes(name));
+  if (gone.length) throw new Error(`Tansy no longer has access to ${gone.join(' or ')}. Ask in chat for a version of this app that does not need it.`);
+}
+
+export const isCapability = name => Object.hasOwn(CAPABILITIES, name) || RETIRED.includes(name) || Object.hasOwn(READ, name) || ACTION.test(name);
 export const describeCapability = name => CAPABILITIES[name] ?? READ[name];
 
 export const EVENTS = [
   // <full>
   'tabs.onCreated', 'tabs.onUpdated', 'tabs.onActivated', 'tabs.onRemoved', 'windows.onFocusChanged',
   'tabGroups.onUpdated', 'bookmarks.onCreated', 'bookmarks.onRemoved', 'history.onVisited',
-  'downloads.onCreated', 'downloads.onChanged', 'cookies.onChanged', 'idle.onStateChanged',
+  'idle.onStateChanged',
   'webNavigation.onCompleted', 'webRequest.onCompleted', 'readingList.onEntryAdded'
   // </full>
 ];

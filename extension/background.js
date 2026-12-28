@@ -1,5 +1,5 @@
 import { checkActions } from '../shared/integrations/store.ts';
-import { CAPABILITIES, EVENTS, actionCapability, readerCapability } from './capabilities.js';
+import { CAPABILITIES, EVENTS, actionCapability, checkRetired, readerCapability } from './capabilities.js';
 import { readPage } from './readers.js';
 import { parseTool } from './parse.js';
 import { sp } from './brand.js';
@@ -186,6 +186,7 @@ function commitRuntime(state, changes) {
 }
 
 async function activate(t, changes) {
+  checkRetired(t.capabilities);
   const { id, surface, markup, code, theme, errors } = t;
   const tool = { markup, code, theme, errors };
   const token = crypto.randomUUID();
@@ -231,6 +232,7 @@ async function showHere({ id, surface, ui }) {
 async function run(id, updatedAt, owner) {
   const t = await getTool(id);
   if (updatedAt != null && updatedAt !== t.updatedAt) throw new Error('Tool changed. Review its permissions again.');
+  checkRetired(t.capabilities); // Before asking for the rest of its access.
   const missing = await missingCaps(t);
   if (missing.length) return { needsApproval: missing, name: t.name, sites: t.matches, updatedAt: t.updatedAt };
   await checkCode(t);
@@ -281,6 +283,7 @@ async function save({ id, html, source, from, updatedAt: expected }, operation =
   }
   if (!restoring && !from && before && before.html === html) return { id, updatedAt: before.updatedAt };
   const parsed = parseTool(html);
+  checkRetired(parsed.capabilities);
   await checkActions(parsed.capabilities);
   await checkCode({ id, code: parsed.code });
   const { name, description, surface, capabilities } = parsed;
@@ -395,7 +398,7 @@ async function putBack(id, undo) {
 }
 
 // ---------- tool RPC ----------
-const BLOCKED = new Set(['downloads.open', 'tabs.sendMessage', 'tabs.connect']);
+const BLOCKED = new Set(['tabs.sendMessage', 'tabs.connect']);
 
 async function callChrome(t, path, args) {
   const parts = path.split('.');
