@@ -22,6 +22,8 @@ export type TansyRequest =
   | { type: "approve"; at: number }
   | { type: "agree"; rev?: string }
   | { type: "copy"; windowId: number }
+  // What else the app offers. `first` asks for it once, after the first sign-in.
+  | { type: "ideas"; windowId: number; first?: boolean }
   | { type: "leave"; windowId: number }
   | { type: "remove" }
   // Asks the site for a newer version, and whether tabs the app opened are left.
@@ -41,6 +43,7 @@ export type Opened = {
   update?: { at: number; adds: string; hosts?: string[] };
   // It has no sign-in, and the person has not agreed to what it can do.
   ask?: true;
+  ideas?: true;
   // Only from the light build: the sites Chrome has to allow, and whether there
   // are more apps to go to.
   hosts?: string[];

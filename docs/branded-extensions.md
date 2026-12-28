@@ -39,6 +39,7 @@ This repository is public and holds only what every brand shares: the shell in `
 | `service` | `id`, `origin` and `"auth": "oauth"`. Include any fixed public headers and the OAuth endpoints. |
 | `account` | Optional. For a service where one person can have several workspaces and each call names one: `label` for the text, the `action` that lists them, the `list` field in its answer, the `value` and `name` fields of each, and the `header` that carries the value. An optional `detail` field is shown next to names that repeat. With more than one, the panel asks which and offers **Change workspace** in the menu. |
 | `services` | Instead of `service` and `account`: see [Several services, or none](#several-services-or-none). |
+| `ideas` | Optional list of [what the person can add](app-links.md#ideas) once the app is connected. Only for a link. Each has an `id`, `version`, `title` and `description`, up to 45 and 132 characters, the file name of an `app`, a `prompt` or both, and the optional `services` of other apps. |
 | `key` | Optional public key of the extension. See [The extension id](#the-extension-id). |
 
 ### Several services, or none

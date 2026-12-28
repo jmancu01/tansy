@@ -37,6 +37,7 @@ export default defineBackground(() => {
       case "approve":
       case "agree":
       case "copy":
+      case "ideas":
       case "leave":
       case "remove":
       case "check":

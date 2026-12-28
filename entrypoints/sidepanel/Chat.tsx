@@ -1,7 +1,12 @@
 import { Check, CornerDownLeft, Play, Plug } from "lucide-react";
 import { connectCommand, commandName } from "./integrations/command";
 import { Proposal } from "./integrations/Proposal";
-import { ContextPicker, References, SiteLinks } from "./Context";
+import {
+  ContextPicker,
+  LinkedLogo,
+  References,
+  SiteLinks,
+} from "./Context";
 import type { Reference } from "../../shared/chat/references";
 import type { Connection } from "../../shared/chat/client";
 import {
@@ -540,6 +545,8 @@ export function ChatView({
   const [references, setReferences] = useState<Reference[]>(
     saved?.references ?? [],
   );
+  // The connected app that a new chat is about.
+  const about = references.find((r) => r.share);
   function attach(item: Reference) {
     close("more");
     setReferences((list) =>
@@ -919,6 +926,7 @@ export function ChatView({
     status === "offline" &&
     !options.settings.provider &&
     !app &&
+    !about &&
     !state.chats.length;
   // With nothing written yet, what the chat needs first takes its place.
   const started = written || !!picks.length || !!references.length;
@@ -1072,6 +1080,8 @@ export function ChatView({
                   ? "Ask or change anything…"
                   : app
                     ? "What should change in this app?"
+                    : about
+                      ? "What do you want to build?"
                     : filled
                       ? "Reply…"
                       : "Ask about this page or build an app…"
@@ -1726,8 +1736,13 @@ export function ChatView({
             <div className="empty">
               {!blocked && app?.surface !== "panel" && (
                 <h1 className="greet">
+                  {about && <LinkedLogo share={about.share!} />}
                   <span>
-                    {app ? "Edit " + app.name : "What are we shipping?"}
+                    {app
+                      ? "Edit " + app.name
+                      : about
+                        ? "Customize " + about.label
+                        : "What are we shipping?"}
                   </span>
                 </h1>
               )}
@@ -1761,7 +1776,7 @@ export function ChatView({
               ) : (
                 composer
               )}
-              {page && !app && (
+              {page && !app && !about && (
                 <SiteLinks
                   page={page}
                   chats={state.chats}

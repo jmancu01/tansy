@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   mkdtempSync,
@@ -12,7 +13,12 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { accounts } from "../branded/accounts";
 import type { Area } from "../branded/session";
-import { connections, packageLimit, readPackage } from "../branded/app";
+import {
+  connections,
+  packageLimit,
+  readIdeaCode,
+  readPackage,
+} from "../branded/app";
 import { appCalls } from "../branded/calls";
 import { loadBrand, packBrand, readBrand } from "../branded/load";
 
@@ -101,7 +107,7 @@ test("a brand is packaged as one file that reads back the same", () => {
       });
     assert.equal(run(harbor, "--package", "app.json").status, 0);
     const written = readFileSync(file, "utf8");
-    assert.equal(written, packBrand(harbor));
+    assert.equal(written, packBrand(harbor).app);
     const app = JSON.parse(written);
     assert.deepEqual(readPackage(app).package, app);
     assert.equal(app.format, 1);
@@ -115,8 +121,123 @@ test("a brand is packaged as one file that reads back the same", () => {
   }
 });
 
+test("a brand lists ideas, and packs the code of each one apart", () => {
+  const folder = mkdtempSync(join(tmpdir(), "brand-"));
+  try {
+    cpSync(harbor, folder, { recursive: true });
+    const brand = readBrand(folder);
+    const matches = ["https://dock.example/*"];
+    const capabilities = ["api:harbor:notes.list"];
+    const code = (more: string[] = []) =>
+      `<!-- tansy ${JSON.stringify({ name: "x", icon: "clock", matches, capabilities: [...capabilities, ...more] })} --><p></p>`;
+    const write = (more?: string[]) =>
+      writeFileSync(join(folder, "dock.html"), code(more));
+    write();
+    const about = { version: "1.0.0", description: "Shows your notes." };
+    const dock = { id: "dock", title: "Notes on Dock", ...about };
+    const mine = { id: "mine", title: "In your product", ...about };
+    const prompt = "Show my notes in my product.";
+    const pier = { id: "pier", name: "Pier", share: "pier_22" };
+    const pack = (...ideas: unknown[]) => {
+      writeFileSync(
+        join(folder, "brand.json"),
+        JSON.stringify({ ...brand, ideas }),
+      );
+      const { app, ideas: files } = packBrand(folder);
+      return { app: JSON.parse(app), files };
+    };
+    const { app, files } = pack(
+      { ...dock, app: "dock.html" },
+      { ...mine, prompt },
+      { ...mine, id: "both", app: "dock.html", prompt },
+    );
+    const listed = {
+      hash: createHash("sha256").update(code()).digest("hex"),
+      surface: "page",
+      matches,
+      capabilities,
+      icon: "clock",
+    };
+    assert.deepEqual(app.ideas, [
+      { ...dock, app: listed },
+      { ...mine, prompt },
+      { ...mine, id: "both", prompt, app: listed },
+    ]);
+    assert(!JSON.stringify(app).includes("<p></p>"));
+    assert.deepEqual(readPackage(app).package, app);
+    assert.deepEqual(Object.keys(files), ["idea-dock.json", "idea-both.json"]);
+    const file = JSON.parse(files["idea-dock.json"]!);
+    assert.equal(readIdeaCode(file, app.ideas[0]), code());
+    // An app with none is packaged as it always was.
+    assert.equal(pack().app.ideas, undefined);
+
+    // Code that asks for more than its listing says is refused.
+    for (const html of [
+      code(["tabs"]),
+      code().replace("dock.example", "*"),
+      code().replace('"name"', '"surface":"background","name"'),
+    ])
+      assert.throws(
+        () => readIdeaCode({ ...file, html }, app.ideas[0]),
+        /something else than its listing/,
+      );
+    for (const value of [null, {}, { format: 1 }, { ...file, format: 2 }])
+      assert.throws(() => readIdeaCode(value, app.ideas[0]), /did not arrive/);
+
+    for (const [idea, reason] of [
+      [dock, /needs an app or a prompt/],
+      [{ ...mine, id: "../x", prompt }, /needs an id/],
+      [{ ...mine, version: "new", prompt }, /"version"/],
+      [{ ...mine, title: "x".repeat(46), prompt }, /45 characters/],
+      [{ ...mine, prompt: " " }, /prompt that is empty/],
+      [{ ...dock, app: "../dock.html" }, /HTML file/],
+      [{ ...dock, app: "dock.html", services: [pier] }, /does not use it/],
+      [{ ...mine, prompt, services: [{ id: "pier" }] }, /"share"/],
+      [{ ...mine, prompt, services: [{ ...pier, id: "harbor" }] }, /already/],
+      [{ ...mine, prompt, services: [pier, pier] }, /twice/],
+    ] as const)
+      assert.throws(() => pack(idea), reason);
+    assert.throws(
+      () => pack({ ...mine, prompt }, { ...mine, prompt }),
+      /Two ideas/,
+    );
+    // Its own actions have to exist. The others need the app that has them.
+    write(["api:harbor:notes.delete"]);
+    assert.throws(
+      () => pack({ ...dock, app: "dock.html" }),
+      /asks for "api:harbor:notes.delete"/,
+    );
+    write(["api:pier:boats.list"]);
+    assert.throws(
+      () => pack({ ...dock, app: "dock.html" }),
+      /asks for "api:pier:boats.list"/,
+    );
+    const two = pack({ ...dock, app: "dock.html", services: [pier] }).app;
+    assert.deepEqual(two.ideas[0].services, [pier]);
+
+    // Tansy leaves out the ones it cannot use, and the app goes on.
+    const { app: _app, ...bare } = app.ideas[0];
+    const newer = (more: object) => ({ ...bare, id: "newer", ...more });
+    const odd = [
+      null,
+      newer({ app: { ...listed, hash: "x" } }),
+      newer({ app: { ...listed, surface: "window" } }),
+      newer({ app: { ...listed, capabilities: ["teleport"] } }),
+    ];
+    assert.deepEqual(
+      readPackage({ ...app, ideas: [...odd, ...app.ideas] }).package,
+      app,
+    );
+    const { ideas: _, ...none } = app;
+    for (const ideas of ["x", {}, []])
+      assert.deepEqual(readPackage({ ...app, ideas }).package, none);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test("a packaged app that asks for too much or does not add up is refused", () => {
-  const good = JSON.parse(packBrand(harbor));
+  const good = JSON.parse(packBrand(harbor).app);
   assert(JSON.stringify(good).length < packageLimit);
   const refuses = (change: (app: any) => void, reason: RegExp) => {
     const app = structuredClone(good);
@@ -259,7 +380,7 @@ test("an app runs code only on the sites its package names", async () => {
     const { access, hosts } = load(sites);
     assert.deepEqual(access.sites, sites);
     assert.deepEqual(hosts.slice(2), sites);
-    const packed = JSON.parse(packBrand(folder));
+    const packed = JSON.parse(packBrand(folder).app);
     assert.deepEqual(readPackage(packed).package, packed);
     // What the person agrees to is what the app's own header says.
     packed.access.sites.pop();
@@ -324,7 +445,7 @@ test("a page script runs on its own sites and leaves writes to the panel", async
     assert.deepEqual(access.visits, good.matches);
     assert.equal(access.sites, undefined);
     assert.equal(tool.pages, true);
-    const packed = JSON.parse(packBrand(folder));
+    const packed = JSON.parse(packBrand(folder).app);
     assert.deepEqual(readPackage(packed).package, packed);
     delete packed.access.visits;
     assert.throws(() => readPackage(packed), /does not match/);
@@ -409,7 +530,7 @@ test("an app can use several services, or none", async () => {
       "https://api.pier.example/*",
       "https://pier.example/*",
     ]);
-    const packed = JSON.parse(packBrand(folder));
+    const packed = JSON.parse(packBrand(folder).app);
     assert.deepEqual(readPackage(packed).package, packed);
 
     // Each call goes to its own service, and one that fails is only that one.

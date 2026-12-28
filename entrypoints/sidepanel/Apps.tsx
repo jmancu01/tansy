@@ -13,11 +13,12 @@ import { copyLinked, removeWithConnection } from "../../shared/linked-copy";
 import {
   iconOf,
   isLinkedKey,
-  linkedApps,
   show,
   type Linked,
 } from "../../shared/linked";
+import { openIdeas } from "../../shared/ideas";
 import type { Chat } from "./state";
+import { useLinked } from "./use-linked";
 import { AppCode } from "./AppCode";
 import { BackButton, Head, Icon, ScriptsBanner } from "./Chat";
 
@@ -99,19 +100,6 @@ export function AppsView(props: {
 const linkedKey = (share: string) => "linked:" + share;
 const linkedCode = ({ app }: Pick<Linked, "app">) =>
   [app.html, app.page].filter(Boolean).join("\n\n");
-function useLinked(report: (error: unknown) => void) {
-  const [linked, setLinked] = useState<Linked[]>([]);
-  useEffect(() => {
-    const refresh = () => void linkedApps().then(setLinked).catch(report);
-    const changed = (changes: object) => {
-      if (Object.keys(changes).some(isLinkedKey)) refresh();
-    };
-    refresh();
-    browser.storage.local.onChanged.addListener(changed);
-    return () => browser.storage.local.onChanged.removeListener(changed);
-  }, []);
-  return linked;
-}
 
 function LibraryList(
   props: Parameters<typeof AppsView>[0] & {
@@ -120,7 +108,7 @@ function LibraryList(
 ) {
   const ref = useRef<HTMLDivElement>(null);
   const library = useLibrary();
-  const linked = useLinked(library.report);
+  const linked = useLinked(library.report) ?? [];
   const latest = useRef({ library, props, linked });
   latest.current = { library, props, linked };
   const update = useRef<ReturnType<typeof mountLibrary> | null>(null);
@@ -154,7 +142,10 @@ function LibraryList(
           if (isLinkedKey(key)) {
             const share = key.slice(linkedKey("").length);
             const windowId = (await browser.windows.getCurrent()).id!;
-            if (action === "edit") await copyLinked(share, windowId);
+            if (action === "edit") {
+              if (!(await openIdeas(share, windowId)))
+                await copyLinked(share, windowId);
+            }
             else if (action === "delete") await removeWithConnection(share);
             else await show(windowId, share);
             return;

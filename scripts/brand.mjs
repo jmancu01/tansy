@@ -4,9 +4,10 @@
 // build/brands in this repository.
 //   node scripts/brand.mjs <brand folder> --package <file>
 // Writes the app as one JSON file instead, for a link that opens it in Tansy.
+// The code of each of its ideas goes next to it, as idea-<id>.json.
 // Relative paths start where you run it.
 import { existsSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { tsImport } from "tsx/esm/api";
 import { zip } from "wxt";
@@ -42,7 +43,11 @@ if (!existsSync(join(folder, "brand.json")))
 if (values.package) {
   try {
     const { packBrand } = await tsImport("../branded/load.ts", import.meta.url);
-    writeFileSync(resolve(values.package), packBrand(folder));
+    const { app, ideas } = packBrand(folder);
+    const file = resolve(values.package);
+    writeFileSync(file, app);
+    for (const [name, code] of Object.entries(ideas))
+      writeFileSync(join(dirname(file), name), code);
   } catch (error) {
     stop(error.message);
   }

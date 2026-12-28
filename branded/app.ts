@@ -1,8 +1,10 @@
 import { parseTool } from "../extension/parse.js";
+import { isCapability } from "../extension/capabilities.js";
 import { READERS } from "../extension/readers.js";
 import { serviceName } from "../shared/integrations/describe";
 import type { Operation, Service } from "../shared/integrations/types";
 import {
+  canonical,
   checkOperation,
   checkService,
   record,
@@ -74,7 +76,33 @@ export type Package = {
   html: string;
   page?: string; // a tool of surface "page", for every visit to a site
   access: Access;
+  ideas?: Idea[];
 };
+// Something the person can add to Tansy once the app is connected. With `app` it
+// is ready to use, with `prompt` the person asks for it in their own words, and
+// with both the prompt adapts what is ready. The package only lists it: the site
+// serves the code apart, for whoever adds it. Each one asks for its own access
+// when it starts, as any app the person makes does.
+export type Idea = {
+  id: string;
+  version: string;
+  title: string;
+  description: string;
+  prompt?: string;
+  app?: IdeaApp;
+  // Services of other apps that it needs too.
+  services?: IdeaService[];
+};
+// What the code is and asks for, checked against the code once it is here.
+export type IdeaApp = {
+  hash: string; // SHA-256 of the code, in hexadecimal
+  surface: "page" | "panel" | "background";
+  matches: string[];
+  capabilities: string[];
+  icon?: string; // one that ships with Tansy, by name
+};
+// `share` is the link of the app that connects it, on the same site.
+export type IdeaService = { id: string; name: string; share: string };
 
 export const connections = (access: Access): Connection[] =>
   "services" in access ? access.services : [access];
@@ -215,23 +243,172 @@ function checkConnections(access: Record<string, unknown>) {
   return { services: found };
 }
 
+const versioned = (value: unknown): value is string =>
+  typeof value === "string" && /^\d{1,5}(\.\d{1,5}){0,3}$/.test(value);
+const slug = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(value);
+
+export const isShare = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9_-]{4,64}$/.test(value);
+
+export const ideaLimit = 200_000; // characters of code
+// The code of an idea, as its listing describes it.
+export function describeIdea(html: string): Omit<IdeaApp, "hash"> {
+  const { surface, matches, capabilities, icon } = parseTool(html);
+  return {
+    surface: surface as IdeaApp["surface"],
+    matches,
+    capabilities,
+    ...(icon ? { icon } : {}),
+  };
+}
+// The file a site serves for it, and what that file holds.
+export const ideaFile = (id: string) => `idea-${id}.json`;
+export function readIdeaCode(value: unknown, { app, title }: Idea) {
+  check(
+    record(value) && value.format === 1 && text(value.html, ideaLimit),
+    `“${title}” did not arrive as it should. Try again.`,
+  );
+  check(
+    app &&
+      canonical({ ...describeIdea(value.html), hash: app.hash }) ===
+        canonical(app),
+    `“${title}” asks for something else than its listing says.`,
+  );
+  return value.html;
+}
+
+const strings = (value: unknown): value is string[] =>
+  Array.isArray(value) &&
+  value.length <= 100 &&
+  value.every((one) => text(one, 300));
+const serviceIn = (capability: string) => /^api:([^:]+):/.exec(capability)?.[1];
+
+function checkIdea(value: unknown, actions: Set<string>, own: string[]): Idea {
+  check(record(value) && slug(value.id), "An idea needs an id like my-idea.");
+  const { id, version, title, description, prompt, app, services } = value;
+  function says(valid: unknown, problem: string): asserts valid {
+    check(valid, `Idea "${id}" ${problem}`);
+  }
+  says(versioned(version), 'needs a "version" like 1.0.0.');
+  says(text(title, 45), 'needs a "title" of up to 45 characters.');
+  says(
+    text(description, 132),
+    'needs a "description" of up to 132 characters.',
+  );
+  says(app !== undefined || prompt !== undefined, "needs an app or a prompt.");
+  says(
+    prompt === undefined || text(prompt, 2000),
+    "has a prompt that is empty or over 2,000 characters.",
+  );
+  says(
+    services === undefined ||
+      (Array.isArray(services) &&
+        services.length > 0 &&
+        services.length <= 5 &&
+        services.every(
+          (one) =>
+            record(one) &&
+            slug(one.id) &&
+            text(one.name, 45) &&
+            isShare(one.share),
+        )),
+    'lists up to 5 "services", each with an "id", a "name" and the "share" of its link.',
+  );
+  const others = ((services ?? []) as IdeaService[]).map(
+    ({ id, name, share }) => ({ id, name, share }),
+  );
+  says(
+    new Set([...own, ...others.map(({ id }) => id)]).size ===
+      own.length + others.length,
+    "names a service twice, or one that the app already has.",
+  );
+  let known: IdeaApp | undefined;
+  if (app !== undefined) {
+    says(
+      record(app) &&
+        typeof app.hash === "string" &&
+        /^[\da-f]{64}$/.test(app.hash) &&
+        ["page", "panel", "background"].includes(String(app.surface)) &&
+        strings(app.matches) &&
+        strings(app.capabilities) &&
+        (app.icon === undefined || text(app.icon, 40)),
+      "does not say what its app is and asks for.",
+    );
+    const { hash, surface, matches, capabilities, icon } =
+      app as unknown as IdeaApp;
+    for (const capability of capabilities) {
+      says(isCapability(capability), `asks for "${capability}", which is new.`);
+      const service = serviceIn(capability);
+      says(
+        !service ||
+          actions.has(capability) ||
+          others.some(({ id }) => id === service),
+        `asks for "${capability}", which the app does not list.`,
+      );
+    }
+    const unused = others.find(
+      ({ id }) => !capabilities.some((one) => serviceIn(one) === id),
+    );
+    says(
+      !unused || prompt !== undefined,
+      `names the service "${unused?.id}" and does not use it.`,
+    );
+    known = {
+      hash,
+      surface,
+      matches,
+      capabilities,
+      ...(icon ? { icon } : {}),
+    };
+  }
+  return {
+    id,
+    version,
+    title,
+    description,
+    ...(prompt === undefined ? {} : { prompt }),
+    ...(known ? { app: known } : {}),
+    ...(others.length ? { services: others } : {}),
+  };
+}
+// An idea that this Tansy cannot use, such as one made for a newer version, is
+// left out and the app goes on. `strict` refuses it, before it is published.
+function readIdeas(
+  value: unknown,
+  actions: Set<string>,
+  own: string[],
+  strict: boolean,
+) {
+  if (value === undefined) return [];
+  if (strict)
+    check(
+      Array.isArray(value) && value.length <= 24,
+      '"ideas" is a list of up to 24.',
+    );
+  const found = new Map<string, Idea>();
+  for (const one of Array.isArray(value) ? value.slice(0, 24) : [])
+    try {
+      const idea = checkIdea(one, actions, own);
+      check(!found.has(idea.id), `Two ideas have the id "${idea.id}".`);
+      found.set(idea.id, idea);
+    } catch (error) {
+      if (strict) throw error;
+    }
+  return [...found.values()];
+}
+
 // Refuses an app that could not work or that asks for more than the panel of a
 // business gives: pages of the sites it names, page readers and the listed
 // actions of its services.
-export function readPackage(value: unknown) {
+export function readPackage(value: unknown, strict = false) {
   check(record(value) && value.format === 1, "This is not a packaged app.");
   const { id, name, description, version, site, icon, html, page, access } =
     value;
-  check(
-    typeof id === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(id),
-    '"id" takes lowercase letters, digits and hyphens.',
-  );
+  check(slug(id), '"id" takes lowercase letters, digits and hyphens.');
   check(text(name, 45), '"name" takes up to 45 characters.');
   check(text(description, 132), '"description" takes up to 132 characters.');
-  check(
-    typeof version === "string" && /^\d{1,5}(\.\d{1,5}){0,3}$/.test(version),
-    '"version" must look like 1.0.0.',
-  );
+  check(versioned(version), '"version" must look like 1.0.0.');
   check(link(site), '"site" must be an HTTPS address.');
   check(
     text(icon, 100_000) && /^\s*(<\?xml|<!--|<svg)/.test(icon),
@@ -274,6 +451,12 @@ export function readPackage(value: unknown) {
         JSON.stringify([sites, visits]),
     '"access" does not match the app.',
   );
+  const ideas = readIdeas(
+    value.ideas,
+    actions,
+    services.map(({ service }) => service.id),
+    strict,
+  );
   // Every package with one service has its fields in this order.
   const { account, ...connection } = { account: undefined, ...used };
   const known: Package = {
@@ -295,6 +478,7 @@ export function readPackage(value: unknown) {
       ...(visits ? { visits } : {}),
       ...(account ? { account } : {}),
     } as Access,
+    ...(ideas.length ? { ideas } : {}),
   };
   return {
     package: known,

@@ -903,3 +903,9 @@ body:has(#linked) #root {
 body:has(#linked) dialog {
   visibility: visible;
 }
+
+/* What an app opened from a link offers to add, and chats about it. */
+.linked-title { display: inline-flex; align-items: center; gap: var(--s2); max-width: 100%; }
+.linked-title img, .linked-logo { width: 18px; height: 18px; flex: none; border-radius: 4px; }
+.greet .linked-logo { display: block; width: 44px; height: 44px; margin: 0 auto var(--s3); border-radius: var(--r-m); }
+.ideas #customize { width: 100%; margin-top: var(--s4); }

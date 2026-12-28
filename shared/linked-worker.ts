@@ -23,13 +23,18 @@ const linkOf = (url = "") => {
 // The full Tansy adds what its library needs: see shared/linked-copy.ts.
 type Library = {
   copy?: (share: string, windowId: number) => Promise<void>;
+  ideas?: (
+    share: string,
+    windowId: number,
+    first?: boolean,
+  ) => Promise<boolean>;
   remove?: (share: string) => Promise<void>;
   busy?: () => boolean; // while a chat works, Tansy must not restart
 };
 async function answer(
   share: string,
   message: Request,
-  { copy, remove = removeLinked }: Library,
+  { copy, ideas, remove = removeLinked }: Library,
 ): Promise<unknown> {
   switch (message.type) {
     case "open":
@@ -41,6 +46,8 @@ async function answer(
     case "copy":
       if (!copy) throw Error("This build keeps no copies.");
       return copy(share, message.windowId);
+    case "ideas":
+      return ideas?.(share, message.windowId, message.first) ?? false;
     case "leave":
       return show(message.windowId);
     case "remove":
@@ -73,7 +80,7 @@ export function registerLinked(library: Library = {}) {
       const share = sender.url.slice(page.length);
       if (!isShare(share)) return;
       // prettier-ignore
-      const own = ["open", "approve", "agree", "copy", "leave", "remove", "check", "working"];
+      const own = ["open", "approve", "agree", "copy", "ideas", "leave", "remove", "check", "working"];
       void (
         own.includes(message.type)
           ? settle(answer(share, message, library))

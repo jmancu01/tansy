@@ -2,10 +2,15 @@ import { accountKey } from "../branded/accounts";
 import {
   connections,
   everySite,
+  ideaFile,
+  ideaLimit,
+  isShare,
   operationOf,
   packageLimit,
+  readIdeaCode,
   readPackage,
   type Access,
+  type Idea,
   type Package,
 } from "../branded/app";
 import { light, type Off, type Opened } from "../branded/messages";
@@ -29,8 +34,7 @@ declare const __SITE__: string;
 // Set when Tansy is built (TANSY_SITE). Empty turns links off.
 export const site = typeof __SITE__ === "undefined" ? "" : __SITE__;
 
-export const isShare = (value: unknown): value is string =>
-  typeof value === "string" && /^[A-Za-z0-9_-]{4,64}$/.test(value);
+export { isShare };
 
 export type Linked = {
   share: string;
@@ -107,6 +111,9 @@ const signsIn = ({ access }: Package) => connections(access).length > 0;
 // Whether the person agreed to what the app can do, and still does.
 export const isActive = async (linked: Linked) =>
   signsIn(linked.app) ? sessionOf(linked).active() : !!linked.agreed;
+
+export const connects = (linked: Linked, service: string) =>
+  sessionOf(linked).signedIn(service);
 
 // Whether a version with more access has to wait for them.
 const hasSaid = async (linked: Linked) =>
@@ -257,9 +264,14 @@ async function replace(now: Linked, app: Package, agreed: boolean) {
 // The app as the site has it now, or nothing when the site turned it off. Only
 // that exact answer does: any failure throws, and the kept copy goes on.
 async function download(share: string) {
+  const answer = await fetchFile(share, "app.json", packageLimit);
+  if (record(answer) && answer.format === 1 && answer.disabled === true) return;
+  return readPackage(answer).package;
+}
+async function fetchFile(share: string, file: string, limit: number) {
   // The site can ask people with an old Tansy to update it.
   const { version } = browser.runtime.getManifest();
-  const response = await fetch(`${site}/a/${share}/app.json?tansy=${version}`, {
+  const response = await fetch(`${site}/a/${share}/${file}?tansy=${version}`, {
     credentials: "omit",
     redirect: "error",
     referrerPolicy: "no-referrer",
@@ -271,9 +283,31 @@ async function download(share: string) {
     !response.headers.get("content-type")?.startsWith("application/json")
   )
     throw Error("The site answered " + response.status);
-  const answer: unknown = await json(response, packageLimit);
-  if (record(answer) && answer.format === 1 && answer.disabled === true) return;
-  return readPackage(answer).package;
+  return (await json(response, limit)) as unknown;
+}
+
+// The code of an idea, only as the listing the person saw describes it.
+export async function downloadIdea(share: string, idea: Idea) {
+  // JSON takes more characters than the code it carries.
+  const file = ideaFile(idea.id);
+  const answer = await fetchFile(share, file, ideaLimit * 3).catch((error) => {
+    console.warn(error);
+    throw Error(
+      `“${idea.title}” could not be downloaded. Check your connection and try again.`,
+    );
+  });
+  const html = readIdeaCode(answer, idea);
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(html),
+  );
+  const hash = [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  // The site can change between the listing and this.
+  if (hash !== idea.app!.hash)
+    throw Error(`“${idea.title}” does not match its listing. Try again.`);
+  return html;
 }
 
 const downloads = new Map<string, Promise<void>>();
@@ -293,8 +327,8 @@ function refresh(share: string, install: boolean) {
         if (now.disabled) return;
         // The code goes. The sign-in and what the person saved are theirs, and
         // stay until they remove the app.
-        const { page: _, ...known } = now.app;
-        const { update: __, ...rest } = now;
+        const { page: _, ideas: __, ...known } = now.app;
+        const { update: ___, ...rest } = now;
         return save({ ...rest, app: { ...known, html: "" }, disabled: true });
       }
       if (!now) return save({ share, addedAt: Date.now(), app });
@@ -373,6 +407,7 @@ export async function openLinked(share: string): Promise<Opened | Off> {
     shell: { ...shell, icon: iconOf(app), can: describe(app.access) },
     app: tool,
     ...(!signsIn(app) && !linked.agreed ? { ask: true } : {}),
+    ...(app.ideas && !light ? { ideas: true } : {}),
     ...(light ? { hosts, others: (await linkedApps()).length > 1 } : {}),
     ...(update
       ? {
@@ -443,12 +478,22 @@ export function onShown(windowId: number, changed: () => void) {
   });
 }
 
+// The ideas of an app open by themselves once: true only the first time.
+const offered = "offered";
+export async function offerOnce(share: string) {
+  const own = area(share);
+  if ((await own.get(offered))[offered]) return false;
+  await own.set({ [offered]: true });
+  return true;
+}
+
 // Its sign-in, its data and the app itself go. As after any sign-out, only the
 // registration of the client stays.
 export async function removeLinked(share: string) {
   const linked = await find(share);
   await locked(share, () => browser.storage.local.remove(recordKey(share)));
   if (linked) await sessionOf(linked).signOut();
+  await area(share).remove(offered);
   sessions.delete(share);
   const { local, session } = browser.storage;
   const choices = Object.entries(await session.get()).filter(

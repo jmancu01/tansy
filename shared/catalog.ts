@@ -16,9 +16,18 @@ export type HtmlRevision = {
   surface: "page" | "panel" | "background";
   capabilities: string[];
 };
+// The idea of a linked app that this one was added from. `at` is the edit that
+// brought it, so any later one is the person's own.
+export type Origin = {
+  share: string;
+  idea: string;
+  version: string;
+  at: number;
+};
 export type HtmlApp = Versioned<HtmlRevision> & {
   kind: "html";
   source?: string;
+  from?: Origin;
 };
 export type SiteApp = App & { kind: "site"; surface: "page" };
 export type CatalogApp = SiteApp | HtmlApp;
@@ -79,15 +88,24 @@ function htmlSnapshot(app: HtmlRevision): HtmlRevision {
 
 export function nextHtmlApp(
   before: HtmlApp | undefined,
-  fields: Omit<HtmlRevision, "version"> & { id: string; source?: string },
+  fields: Omit<HtmlRevision, "version"> & {
+    id: string;
+    source?: string;
+    from?: Omit<Origin, "at">;
+  },
   restore = false,
 ): HtmlApp {
   if (before && before.id !== fields.id) throw new Error("App ID changed.");
   const candidate = htmlSnapshot({ ...fields, version: before?.version ?? 1 });
+  const next = nextVersion(before, candidate, htmlSnapshot, restore, fields.id);
+  const from = fields.from
+    ? { ...fields.from, at: next.updatedAt }
+    : before?.from;
   return {
-    ...nextVersion(before, candidate, htmlSnapshot, restore, fields.id),
+    ...next,
     kind: "html",
     source: fields.source ?? before?.source ?? "chat",
+    ...(from ? { from } : {}),
   };
 }
 

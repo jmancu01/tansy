@@ -109,6 +109,34 @@ It becomes `page` in the package, and its sites `access.visits`. Tansy registers
 
 The script can use `tk.log`, `tk.store` and the operations that read. An operation that writes is refused, because the page around the script could press its buttons. Leave writes to the panel, which shares the same `tk.store`.
 
+## Ideas
+
+An app can list ideas: things the person can add to Tansy once it is connected, such as its data inside another website. They open after the first sign-in, and later from **Customize**. Each one has a title and a description, and one of these or both:
+
+| It has | What the person gets |
+|---|---|
+| `app` | Ready to use: an HTML app with its own markup, styles and JavaScript, of any [surface](../extension/prompt.js). No model is needed |
+| `prompt` | A chat with that text written, to build it from nothing |
+| Both | The ready app, and a chat with the text to adapt it |
+
+An idea that is added is an ordinary app of the library. It asks for its access when it starts, every write asks first, and the person can pause, change or delete it. The same screen lists it with whatever else they built on that service, and **Customize** there opens an empty chat about it, with the logo of the app.
+
+**The package lists each idea and leaves out its code.** The listing has what the app asks for and a SHA-256 of its code. Tansy downloads `idea-<id>.json` only when somebody adds the idea or takes a newer version. It refuses code with another hash, or whose header differs from the listing in its surface, sites or capabilities.
+
+**Updates.** An idea has its own `version`. While the person has not changed the app, a newer version replaces it on its own. When they changed it, or when the new version asks for more, the screen offers **Update** and nothing changes until they press it. Undo brings back what they had. Tansy looks for new versions when the app or its ideas open, and when Chrome starts.
+
+**Several services.** An idea can use the services of other apps on the same site. It names each one with the `share` of the app that connects it:
+
+```json
+"services": [{ "id": "pier", "name": "Pier Boats", "share": "pier_22" }]
+```
+
+The screen offers **Connect Pier Boats** until the person has signed in there, and then comes back to the idea. Actions of the app's own services are checked when it is packaged. Those of another service are checked against its connected app when the idea is added, and Tansy names the one that is missing. Each call goes through the app of its own service, with that app's sign-in, so tokens never mix.
+
+An idea that Tansy cannot use, such as one with a capability of a newer version, is left out and the app goes on. A Tansy from before ideas ignores the whole list.
+
+Turning the app off removes its ideas from the screen. The ones already added are the person's own, as a copy is.
+
 ## Services
 
 A service is an API the app signs in to. An app can use one, several or none. Harbor's package, with one, has `service`, `operations` and an optional `account` in `access`. Any other number goes in a list:
@@ -139,8 +167,9 @@ Chrome installs a new version of Tansy by itself, once no part of it is in use. 
 |---|---|
 | `/a/<share>` | The page with the button. `<share>` is 4 to 64 letters, digits, `_` or `-`. |
 | `/a/<share>/app.json` | The app, as `application/json`, without a redirect. Up to 800 KB. Or `{"format":1,"disabled":true}` to [turn it off](#turn-an-app-off). |
+| `/a/<share>/idea-<id>.json` | The code of one [idea](#ideas), as `{"format":1,"id":"…","html":"…"}`. Up to 200,000 characters of HTML. |
 
-`node <tansy>/scripts/brand.mjs <brand folder> --package <file>` writes `app.json` from a [brand folder](branded-extensions.md#add-a-brand). `readPackage` in `branded/app.ts` describes and checks the format. The script and Tansy both use it, so an app that Tansy would refuse is not written.
+`node <tansy>/scripts/brand.mjs <brand folder> --package <file>` writes `app.json`, and the file of each idea next to it, from a [brand folder](branded-extensions.md#add-a-brand). `readPackage` in `branded/app.ts` describes and checks the format. The script and Tansy both use it, so an app that Tansy would refuse is not written.
 
 The page talks to Tansy with `chrome.runtime.sendMessage(<extension id>, message)`:
 
@@ -164,7 +193,7 @@ The menu has **Change workspace** (or the service's own word for it), **Open Tan
 
 Each window remembers what its panel shows, on every tab, since an app may work with other sites. A new window starts with the last choice made in any window.
 
-**Customize**, beside the menu, saves a copy in the library under its own name and opens a chat to edit it. The copy follows Tansy's rules: it asks for access on Run and before every write. It calls each service with the sign-in of the app it comes from, so it needs no connector. It is a copy of the panel, without the script for every visit. When several apps use the same service, that is the last one copied. Editing it in chat needs an account or a model, as any other app does.
+**Customize**, beside the menu, opens the [ideas](#ideas) of the app. **Your own …** there starts from the app itself. When it has no ideas, **Customize** does that at once: it saves a copy in the library under its own name and opens a chat to edit it. The copy follows Tansy's rules: it asks for access on Run and before every write. It calls each service with the sign-in of the app it comes from, so it needs no connector. It is a copy of the panel, without the script for every visit. When several apps use the same service, that is the last one copied. Editing it in chat needs an account or a model, as any other app does.
 
 **Remove** signs out and deletes the app and its data from Chrome. The registration of the client at the service stays, as after **Sign out**. A copy stays in the library and answers `AUTH_EXPIRED` until the user opens the link and signs in again.
 
@@ -198,4 +227,4 @@ The site answers `{"format":1,"disabled":true}` at `/a/<share>/app.json`, with s
 
 ## Test
 
-`pnpm test:links` builds unified Tansy and the legacy fixture under `build/test-links` for a local test site. Both run in Chrome against a fictional business and simulated service. The tests cover the limited SDK, storage boundaries, blocked external images and pop-ups, and preservation of the signed-in session after upgrading. They also cover pages, tabs and the script for every visit, with **Allow User Scripts** off and on; new versions and the end of an app in an open panel; and apps with two services or none, including an update from a package with one. Each journey has its own Chrome and they run at the same time. Name one to run it alone, such as `node tests/links.mjs updates`. The legacy flow simulates the optional host permission prompt. Set `SHOTS=<folder>` to save screenshots.
+`pnpm test:links` builds unified Tansy and the legacy fixture under `build/test-links` for a local test site. Both run in Chrome against a fictional business and simulated service. The tests cover the limited SDK, storage boundaries, blocked external images and pop-ups, and preservation of the signed-in session after upgrading. They also cover pages, tabs and the script for every visit, with **Allow User Scripts** off and on; new versions and the end of an app in an open panel; apps with two services or none, including an update from a package with one; and ideas, from the first sign-in to an update, a second service and a chat. Each journey has its own Chrome and they run at the same time. Name one to run it alone, such as `node tests/links.mjs updates`. The legacy flow simulates the optional host permission prompt. Set `SHOTS=<folder>` to save screenshots.

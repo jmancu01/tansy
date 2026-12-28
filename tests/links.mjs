@@ -3,7 +3,7 @@
 // legacy fixture are built for that site in their own folders and
 // go through the same steps. There is no local connector and no model, and Allow
 // User Scripts is on only where an app works with pages.
-//   node tests/links.mjs [full | store | pages | tabs | updates | services | versions]
+//   node tests/links.mjs [full | store | pages | tabs | updates | services | ideas | versions]
 //   SHOTS=dir  also saves screenshots at 320 and 420 px, in a folder per build
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
@@ -94,6 +94,19 @@ const bad = changed((app) => {
   app.access.capabilities.push("tabs");
   app.html = app.html.replace('"read:maps"', '"read:maps","tabs"');
 });
+// The service of a third business.
+const pierService = {
+  id: "pier",
+  origin: "https://api.pier.example",
+  auth: "oauth",
+  oauth: {
+    authorize: "https://login.pier.example/authorize",
+    token: "https://login.pier.example/token",
+    register: "https://login.pier.example/register",
+    scopes: ["boats"],
+    resource: "https://api.pier.example",
+  },
+};
 const served = {};
 
 // ---------- the site ----------
@@ -115,6 +128,9 @@ globalThis.chrome?.runtime && ask({ type: "tansy:hello" }).then(({ ok, version }
 button.onclick = async () => { window.answer = await ask({ type: "tansy:open", app }); };
 </script>`;
 const requests = [];
+// The code of the ideas, by the name of the file, and the files Tansy took.
+const codes = {};
+const taken = [];
 const site = createServer((request, response) => {
   const { pathname, search } = new URL(request.url, "http://localhost");
   const [, a, share, name] = pathname.split("/");
@@ -125,6 +141,14 @@ const site = createServer((request, response) => {
     if (typeof app === "function") return app(response);
     response.writeHead(app ? 200 : 500, { "content-type": "application/json" });
     return response.end(JSON.stringify(app ?? {}));
+  }
+  if (/^idea-[\w-]+\.json$/.test(name)) {
+    const html = codes[name];
+    if (html) taken.push(name);
+    response.writeHead(html ? 200 : 404, {
+      "content-type": "application/json",
+    });
+    return response.end(JSON.stringify({ format: 1, html }));
   }
   response.writeHead(a === "a" ? 200 : 404, { "content-type": "text/html" });
   response.end(page);
@@ -600,12 +624,7 @@ async function journey(light) {
       await linked.ev(items),
       light
         ? ["Change team", "Sign out", "Remove"]
-        : [
-            "Change team",
-            "Open Tansy",
-            "Sign out",
-            "Remove",
-          ],
+        : ["Change team", "Open Tansy", "Sign out", "Remove"],
     );
     if (shots) {
       await linked.ev("document.querySelector('[aria-label=Menu]').click()");
@@ -927,7 +946,10 @@ async function journey(light) {
       legacy = false;
       const pilot = await app(connected);
       assert.equal(await pilot.ev(text("connection")), "Docks · 0 sent");
-      assert.equal(await linked.ev("document.getElementById('copy').hidden"), false);
+      assert.equal(
+        await linked.ev("document.getElementById('copy').hidden"),
+        false,
+      );
       await linked.ev(click("leave"));
       await panel.until("!document.getElementById('linked')");
     } else assert.equal(left.appCatalog.apps.length, 1);
@@ -1490,18 +1512,6 @@ document.body.dataset.tabs = await tk.chrome.tabs.query({}).then(() => "seen", e
 
 // An app with two services, one with none, and today's packages turning into them.
 async function servicesJourney() {
-  const pierService = {
-    id: "pier",
-    origin: "https://api.pier.example",
-    auth: "oauth",
-    oauth: {
-      authorize: "https://login.pier.example/authorize",
-      token: "https://login.pier.example/token",
-      register: "https://login.pier.example/register",
-      scopes: ["boats"],
-      resource: "https://api.pier.example",
-    },
-  };
   const both = changed((app) => {
     const { name, capabilities, service, operations, account } = app.access;
     app.version = "3.0.0";
@@ -1976,10 +1986,9 @@ async function versionsJourney() {
   served["renew-1"] = harbor;
   // Chrome turns an unpacked folder off when it restarts without developer mode,
   // which comes with the switch for user scripts.
-  const { chrome, worker, tab, panel, shoot, stored } = await stage(
-    "renew-1",
-    { userScripts: true },
-  );
+  const { chrome, worker, tab, panel, shoot, stored } = await stage("renew-1", {
+    userScripts: true,
+  });
   try {
     const { version } = read(join(builds.full, "manifest.json"));
     const update = () =>
@@ -2024,6 +2033,356 @@ async function versionsJourney() {
   }
 }
 
+// What an app offers once it is connected: ready to add, or to ask for.
+async function ideasJourney() {
+  const share = "ideas-1";
+  // Serves the code of an idea, and answers with what the package lists.
+  const list = ({ html, ...idea }, header) => {
+    codes[`idea-${idea.id}.json`] = html;
+    const hash = createHash("sha256").update(html).digest("hex");
+    const { matches, capabilities } = header;
+    const app = { hash, surface: "page", matches, capabilities };
+    return { ...idea, app };
+  };
+  const headerOf = (more) => ({
+    name: "x",
+    ui: false,
+    matches: peopleSites,
+    capabilities: ["api:harbor:notes.list"],
+    ...more,
+  });
+  const dock = (version, more) => {
+    const header = headerOf(more);
+    return list(
+      {
+        id: "dock",
+        version,
+        title: "Notes on people",
+        description: "Counts your notes on every person.",
+        html: `<!-- tansy ${JSON.stringify(header)} -->
+<script>const { notes } = await tk.integration("harbor").call("notes.list");
+document.body.dataset.notes = "${version}:" + notes.length;</script>`,
+      },
+      header,
+    );
+  };
+  const product = list(
+    {
+      id: "product",
+      version: "1.0.0",
+      title: "Notes in your product",
+      description: "See the notes of a customer on their page.",
+      prompt: "Show the notes of each customer in my product.",
+      html: `<!-- tansy ${JSON.stringify(headerOf())} --><script>1</script>`,
+    },
+    headerOf(),
+  );
+  // One that also needs the service of another app.
+  const both = headerOf({
+    capabilities: ["api:harbor:notes.list", "api:pier:boats.list"],
+  });
+  const fleet = {
+    ...list(
+      {
+        id: "fleet",
+        version: "1.0.0",
+        title: "Boats and notes",
+        description: "Shows the boats of every person next to your notes.",
+        html: `<!-- tansy ${JSON.stringify(both)} -->
+<script>const { boats } = await tk.integration("pier").call("boats.list");
+const { notes } = await tk.integration("harbor").call("notes.list");
+document.body.dataset.fleet = boats + ":" + notes.length;</script>`,
+      },
+      both,
+    ),
+    services: [{ id: "pier", name: "Pier Boats", share: "boats-1" }],
+  };
+  const boats = (operations) =>
+    changed((app) => {
+      app.id = "boats";
+      app.name = app.access.name = "Pier Boats";
+      app.html = `<!-- tansy {"name":"Boats","surface":"panel","capabilities":[]} --><p id="connection" data-tone="ok">Boats</p>`;
+      app.access = {
+        name: app.name,
+        capabilities: [],
+        service: pierService,
+        operations,
+      };
+    });
+  const boatsList = {
+    ...harbor.access.operations["notes.list"],
+    id: "boats.list",
+    path: "/boats",
+    output: {},
+  };
+  const with_ = (...ideas) => changed((app) => (app.ideas = ideas));
+  served[share] = with_(dock("1.0.0"), product);
+  served["boats-1"] = boats({
+    "boats.all": { ...boatsList, id: "boats.all", path: "/all" },
+  });
+  const self = await stage(share, {
+    userScripts: true,
+    answer: {
+      ...answers,
+      "POST https://login.pier.example/token": {
+        ...granted,
+        access_token: "pier-access",
+      },
+      "GET /boats": { boats: 3 },
+    },
+  });
+  const { chrome, linked, panel, stored } = self;
+  const titles =
+    "[...document.querySelectorAll('#library b')].map(b=>b.textContent)";
+  const apps = async () => (await stored()).appCatalog?.apps ?? [];
+  const go = async (selector) => {
+    const node = `document.querySelector(${JSON.stringify(selector)})`;
+    await panel.until(`!!${node} && !${node}.disabled`);
+    await panel.ev(node + ".click()");
+  };
+  const openIdeas = async () => {
+    await linked.until("!document.getElementById('copy').hidden");
+    await linked.ev(click("copy"));
+    await panel.until("!document.getElementById('linked')");
+    await panel.until("!!document.getElementById('customize')");
+  };
+  const back = async () => {
+    await go("[aria-label='Open Harbor Notes']");
+    await panel.until("!!document.getElementById('linked')");
+  };
+  const visit = async (value) => {
+    const page = await chrome.open(person("ana"));
+    await page.until(
+      `document.body.dataset.notes === ${JSON.stringify(value)}`,
+    );
+    await chrome.cdp("Target.closeTarget", { targetId: page.targetId });
+  };
+  try {
+    // ---------- the first sign-in leads to them ----------
+    await linked.until(signedOut);
+    await linked.ev(click("sign-in"));
+    await linked.until("!document.getElementById('choose').hidden");
+    await linked.ev("document.querySelectorAll('#choices button')[1].click()");
+    await panel.until("!document.getElementById('linked')");
+    await panel.until("!!document.getElementById('customize')");
+    const own = "Your own Harbor Notes";
+    assert.deepEqual(await panel.ev(titles), [
+      "Notes on people",
+      product.title,
+      own,
+    ]);
+    assert.deepEqual(await apps(), []);
+    await self.shoot("1-first");
+
+    // The code of an idea comes only when somebody adds it.
+    assert.deepEqual(taken, []);
+
+    // ---------- one that is ready asks for its access and works ----------
+    await go("[aria-label^='Add Notes on people']");
+    await panel.until("!!document.querySelector('#approve[open]')");
+    assert.equal(
+      await panel.ev("document.getElementById('approveName').textContent"),
+      "Allow Notes on people to run?",
+    );
+    await self.shoot("2-allow");
+    await go("#approve [value=yes]");
+    await panel.until(
+      "!!document.querySelector(\"[aria-label='Pause Notes on people']\")",
+    );
+    assert.deepEqual(await panel.ev(titles), [
+      "Notes on people",
+      product.title,
+      own,
+    ]);
+    await self.shoot("3-added");
+    await visit("1.0.0:0");
+    assert.deepEqual(taken, ["idea-dock.json"]);
+    const [added] = await apps();
+    assert.equal(added.from.at, added.updatedAt);
+    // Off and on, as any app.
+    await go("[aria-label='Pause Notes on people']");
+    await go("[aria-label='Start Notes on people']");
+    await panel.until(
+      "!!document.querySelector(\"[aria-label='Pause Notes on people']\")",
+    );
+
+    // ---------- a newer version arrives alone ----------
+    await back();
+    await self.app(connected);
+    served[share] = with_(dock("1.1.0"), product);
+    await self.reload();
+    await self.app(connected);
+    for (let i = 0; i < 50; i++) {
+      if ((await apps())[0].from.version === "1.1.0") break;
+      await sleep(100);
+    }
+    await visit("1.1.0:0");
+
+    // ---------- one that wants more waits for the person ----------
+    served[share] = with_(
+      dock("1.2.0", {
+        capabilities: ["api:harbor:notes.list", "api:harbor:teams.list"],
+      }),
+      product,
+    );
+    await self.reload();
+    await self.app(connected);
+    await openIdeas();
+    await panel.until(
+      "!!document.querySelector(\"[aria-label='Update Notes on people']\")",
+    );
+    assert.equal((await apps())[0].from.version, "1.1.0");
+    await self.shoot("4-update");
+    await go("[aria-label='Update Notes on people']");
+    await go("#approve [value=yes]");
+    await panel.until(
+      "!!document.querySelector(\"[aria-label='Pause Notes on people']\") && !document.querySelector(\"[aria-label='Update Notes on people']\")",
+    );
+    await visit("1.2.0:0");
+
+    // ---------- one the person changed is theirs ----------
+    await panel.ev(
+      `chrome.storage.local.get("appCatalog").then(({appCatalog:{apps:[app]}})=>chrome.runtime.sendMessage({type:"save",id:app.id,updatedAt:app.updatedAt,html:app.html.replace("1.2.0:","mine:")}))`,
+    );
+    await visit("mine:0");
+    await back();
+    await self.app(connected);
+    served[share] = with_(
+      dock("1.3.0", {
+        capabilities: ["api:harbor:notes.list", "api:harbor:teams.list"],
+      }),
+      product,
+    );
+    await self.reload();
+    await self.app(connected);
+    await openIdeas();
+    await panel.until(
+      "!!document.querySelector(\"[aria-label='Update Notes on people']\")",
+    );
+    assert.equal((await apps())[0].from.version, "1.2.0");
+    await visit("mine:0");
+
+    // ---------- their own idea, in a chat with the logo of the app ----------
+    await go("#customize");
+    await panel.until("!!document.querySelector('#msg')");
+    await panel.until(
+      "document.querySelector('.greet')?.textContent === 'Customize Harbor Notes'",
+    );
+    await panel.until("!!document.querySelector('.greet img')");
+    assert.equal(
+      await panel.ev(
+        "document.querySelector('.composer .references').innerText.includes('Harbor Notes')",
+      ),
+      true,
+    );
+    await self.shoot("5-chat");
+    // It goes on in the page it is for.
+    const other = await chrome.open(person("eva"));
+    await chrome.cdp("Page.bringToFront", {}, other.sessionId);
+    await sleep(500);
+    assert.equal(
+      await panel.ev("document.querySelector('.greet')?.textContent"),
+      "Customize Harbor Notes",
+    );
+
+    // ---------- one that starts from code asks for the rest ----------
+    await go("[aria-label='Menu']");
+    await go("button[title=Apps]");
+    await go("[aria-label='More for Harbor Notes']");
+    await go("#toolMenu [data-edit]");
+    await go("[aria-label^='Add Notes in your product']");
+    await panel.until(
+      `document.querySelector('#msg')?.value === ${JSON.stringify(product.prompt)}`,
+    );
+    await panel.until(
+      "document.querySelector('.greet')?.textContent === 'Edit Notes in your product'",
+    );
+    await self.shoot("6-from-code");
+    assert.equal((await apps()).length, 2);
+    const { integrations } = await stored();
+    assert.equal(integrations.harbor.app, share);
+
+    // ---------- code that is not what the listing says is refused ----------
+    const menu = async () => {
+      await go("[aria-label='Menu']");
+      await go("button[title=Apps]");
+      await go("[aria-label='More for Harbor Notes']");
+      await go("#toolMenu [data-edit]");
+      await panel.until("!!document.getElementById('customize')");
+    };
+    const lists = (title) =>
+      panel.until(`!!document.querySelector("[aria-label^='Add ${title}']")`);
+    const says = (words) =>
+      panel.until(`document.body.innerText.includes(${JSON.stringify(words)})`);
+    served[share] = with_(dock("1.3.0"), product, fleet);
+    const good = codes["idea-fleet.json"];
+    await menu();
+    await lists("Boats and notes");
+
+    // ---------- another service is connected first, and then it goes on ----------
+    await self.shoot("7-needs-service");
+    await go("[aria-label='Connect Pier Boats for Boats and notes']");
+    await panel.until(
+      "document.getElementById('linked')?.dataset.app === 'boats-1'",
+    );
+    await linked.until(signedOut);
+    await linked.ev(click("sign-in"));
+    await panel.until("!document.getElementById('linked')");
+    await lists("Boats and notes");
+    await panel.until(
+      "!document.querySelector(\"[aria-label^='Connect Pier Boats']\")",
+    );
+    // Its app does not have the action yet, and says so.
+    await go("[aria-label^='Add Boats and notes']");
+    await says("needs “boats.list”, which Pier Boats does not have yet");
+    assert.equal((await apps()).length, 2);
+    // Nobody is asked about it: the person agreed to less than this.
+    served["boats-1"] = boats({ "boats.list": boatsList });
+    await go("[aria-label^='Back to']");
+    await go("[aria-label='Menu'], [title='Menu']");
+    await go("button[title=Apps]");
+    await go("[aria-label='Open Pier Boats']");
+    await linked.until(`${text("title")} === "Pier Boats has an update"`);
+    await linked.ev(click("sign-in"));
+    await linked.until("!document.getElementById('app').hidden");
+    await linked.ev(click("leave"));
+    await panel.until("!document.getElementById('linked')");
+    await go("[aria-label='More for Harbor Notes']");
+    await go("#toolMenu [data-edit]");
+    await lists("Boats and notes");
+    codes["idea-fleet.json"] = good + " ";
+    await go("[aria-label^='Add Boats and notes']");
+    await says("does not match its listing");
+    codes["idea-fleet.json"] = good.replace(
+      '"ui":false',
+      '"ui":false,"surface":"background"',
+    );
+    await go("[aria-label^='Add Boats and notes']");
+    await says("asks for something else than its listing says");
+    assert.equal((await apps()).length, 2);
+    codes["idea-fleet.json"] = good;
+    await go("[aria-label^='Add Boats and notes']");
+    await go("#approve [value=yes]");
+    await panel.until(
+      "!!document.querySelector(\"[aria-label='Pause Boats and notes']\")",
+    );
+    const ana = await chrome.open(person("ana"));
+    await ana.until("document.body.dataset.fleet === '3:0'");
+    // Each service gets its own token.
+    const sent = await self.worker.ev(
+      "calls.filter(c=>/\\/(boats|notes)$/.test(c.url)).slice(-6).map(c=>[c.url, c.headers.authorization])",
+    );
+    assert(sent.some(([url]) => url.includes("pier")));
+    for (const [url, bearer] of sent)
+      assert.equal(
+        bearer,
+        url.includes("pier") ? "Bearer pier-access" : "Bearer access-secret",
+      );
+  } finally {
+    await chrome.close();
+  }
+}
+
 const journeys = {
   // Both use the same link, so one goes after the other.
   full: async () => {
@@ -2034,6 +2393,7 @@ const journeys = {
   tabs: tabsJourney,
   updates: updatesJourney,
   services: servicesJourney,
+  ideas: ideasJourney,
   versions: versionsJourney,
 };
 const says = {
@@ -2045,6 +2405,8 @@ const says = {
     "An open panel takes a new version and the end of an app without losing work.",
   services:
     "An app works with two services or none, and today's packages turn into either.",
+  ideas:
+    "A connected app offers what to add, keeps it up to date and starts a chat about the rest.",
   versions: "A newer Tansy is offered in the panel, and a site can ask for it.",
 };
 const only = process.argv[2];

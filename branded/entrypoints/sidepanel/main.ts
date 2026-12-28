@@ -71,8 +71,11 @@ const allow = (hosts?: string[]) =>
     : Promise.resolve(true);
 const allowed = async (hosts?: string[]) =>
   !hosts || browser.permissions.contains({ origins: hosts });
-const inWindow = async (type: "copy" | "leave") =>
-  send({ type, windowId: (await browser.windows.getCurrent()).id! });
+const inWindow = async (
+  type: "copy" | "ideas" | "leave",
+  more: { first?: boolean } = {},
+) =>
+  send({ type, windowId: (await browser.windows.getCurrent()).id!, ...more });
 
 // The worker stores each new version, and the end of the app. The panel takes it
 // by starting again, once `ready` says that nothing is lost.
@@ -151,7 +154,7 @@ function ended({ shell, rev }: Off) {
   follow(rev);
 }
 
-function run({ shell, app, update, hosts, rev, ask }: Opened) {
+function run({ shell, app, update, hosts, rev, ask, ideas }: Opened) {
   const { name, services } = shell;
   type Service = (typeof services)[number];
   const several = services.length > 1;
@@ -275,6 +278,9 @@ function run({ shell, app, update, hosts, rev, ask }: Opened) {
       "warn",
     );
 
+  // The first sign-in leads to everything the person can add, or back to the
+  // idea that needed this app.
+  let welcome = false;
   async function signIn(service: Service) {
     // Another version, with other access, may have taken the place of this one.
     if (latest && latest.rev !== rev && !frame) return again();
@@ -283,7 +289,9 @@ function run({ shell, app, update, hosts, rev, ask }: Opened) {
       get("message").textContent = "Continue in the window that opened.";
       get("message").dataset.tone = "";
     }
+    welcome = !!own && !light && !frame;
     const reply = await send({ type: "signIn", service: service.id });
+    if (!reply.ok) welcome = false;
     if (!reply.ok) failed(reply.error, several ? service.name : name);
   }
 
@@ -318,7 +326,14 @@ function run({ shell, app, update, hosts, rev, ask }: Opened) {
       ...(several ? [new Promise((done) => setTimeout(done, 3000))] : []),
     ]);
     if (mine !== turn || (services.length && !connected.size)) return;
-    if (!found[0]) return show(true);
+    if (!found[0]) {
+      const offer = welcome && inWindow("ideas", { first: true });
+      welcome = false;
+      const reply = offer && (await offer);
+      // This panel gives its place to them.
+      if (reply && reply.ok && reply.result) return;
+      return show(true);
+    }
     const { service, answer } = found[0];
     get("choose-title").textContent =
       `Choose a ${several ? service.name + " " : ""}${service.account}`;
@@ -416,7 +431,7 @@ function run({ shell, app, update, hosts, rev, ask }: Opened) {
   get("create").onclick = () =>
     void browser.tabs.create({ url: shell.createMore! });
   get("copy").onclick = async () => {
-    const reply = await inWindow("copy");
+    const reply = await inWindow(ideas ? "ideas" : "copy");
     if (!reply.ok)
       ui.toast(reply.error || "The copy was not saved. Try again.", {
         tone: "danger",

@@ -44,6 +44,8 @@ import { Blank } from "./Blank";
 import { ChatView, providerName, type ComposerDraft } from "./Chat";
 import { Recents } from "./Recents";
 import { AppsView } from "./Apps";
+import { IdeasView } from "./Ideas";
+import type { Reference } from "../../shared/chat/references";
 import { AppPanel } from "./AppPanel";
 import { copyText, getSettings, saveSettings } from "../../extension/connect.js";
 import { nativeStatus, signIn } from "../../extension/ai.js";
@@ -99,7 +101,9 @@ type View =
       start: string | Integration;
       from: "chat" | "settings";
     }
-  | { screen: "apps" };
+  | { screen: "apps" }
+  // What an app opened from a link offers to add.
+  | { screen: "ideas"; share: string; from: "chat" | "apps" };
 
 function locationFor(tab?: Parameters<typeof pageFromTab>[0]) {
   const page = pageFromTab(tab);
@@ -392,6 +396,7 @@ function Root({
     const handoff = async () => {
       const {
         openApps,
+        openIdeas,
         openSettings,
         editApp,
         firstPrompt,
@@ -400,14 +405,25 @@ function Root({
       } = await browser.storage.session.get([
         "editApp",
         "openApps",
+        "openIdeas",
         "openSettings",
         "firstPrompt",
         "firstMode",
         "handoffWindow",
       ]);
       if (handoffWindow !== undefined && handoffWindow !== windowId) return;
-      if (!live || current.current.running.has(current.current.active ?? ""))
+      if (!live) return;
+      // Another screen, which leaves a running chat alone.
+      if (typeof openIdeas === "string") {
+        await browser.storage.session.remove(["openIdeas", "handoffWindow"]);
+        setView(({ screen }) => ({
+          screen: "ideas",
+          share: openIdeas,
+          from: screen === "apps" ? "apps" : "chat",
+        }));
         return;
+      }
+      if (current.current.running.has(current.current.active ?? "")) return;
       if (openApps) setView({ screen: "apps" });
       else if (openSettings) setView({ screen: "settings" });
       else if (typeof editApp === "string") openChat(undefined, editApp);
@@ -442,6 +458,7 @@ function Root({
         (changes.firstPrompt?.newValue !== undefined ||
           changes.editApp?.newValue ||
           changes.openSettings?.newValue ||
+          changes.openIdeas?.newValue ||
           changes.openApps?.newValue)
       )
         void handoff();
@@ -766,6 +783,25 @@ function Root({
     setView({ screen: "chat" });
   }
 
+  // A new chat about a connected app, with its logo, and the text of an idea to
+  // start from. What was already written there stays.
+  function discuss(reference: Reference, prompt = "", key?: string) {
+    const name = draftKey(locationRef.current, key);
+    const old = drafts.current.get(name);
+    const others = old?.references.filter((r) => !r.share) ?? [];
+    // Another idea takes the place of the last one.
+    const replaced = others.length !== (old?.references.length ?? 0);
+    drafts.current.set(name, {
+      images: [],
+      attachment: true,
+      connectors: [],
+      ...old,
+      text: [prompt, replaced ? "" : old?.text].filter(Boolean).join("\n\n"),
+      references: [reference, ...others],
+    });
+    openChat(undefined, key);
+  }
+
   // Removes one chat, or all of them with every draft. Returns the way back.
   async function removeChats(id?: string) {
     const before = current.current;
@@ -884,7 +920,27 @@ function Root({
     locationRef.current = next;
     setLocation(next);
     if (previous.tabId === next.tabId && previous.host === next.host) return;
-    if (!viewerRef.current) return resume(next, choice);
+    if (!viewerRef.current) {
+      // A chat about a connected app starts in one tab and goes on in the page
+      // it is for, when nothing is open there.
+      const { active, draftApp } = current.current;
+      const from = draftKey(previous);
+      const to = draftKey(next);
+      const draft = drafts.current.get(from);
+      const other = drafts.current.get(to);
+      if (
+        !active &&
+        !draftApp &&
+        !choice?.id &&
+        !choice?.key &&
+        !(other?.text || other?.images.length || other?.references.length) &&
+        draft?.references.some((r) => r.share)
+      ) {
+        drafts.current.delete(from);
+        drafts.current.set(to, draft);
+      }
+      return resume(next, choice);
+    }
     // The open app stays while tabs change, and so does what is being written.
     const { active, draftApp, access } = current.current;
     const from = draftKey(previous, draftApp, active);
@@ -1188,6 +1244,23 @@ function Root({
             newChat={() => openChat()}
           />
         );
+      case "ideas": {
+        const { share, from } = view;
+        return (
+          <IdeasView
+            key={share}
+            share={share}
+            scripts={scripts}
+            back={() => setView({ screen: from })}
+            backTitle={"Back to " + from}
+            open={(key) => {
+              edit(key);
+              setDetails(true);
+            }}
+            discuss={discuss}
+          />
+        );
+      }
       default:
         return (
           <ChatView
