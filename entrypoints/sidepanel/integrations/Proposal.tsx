@@ -58,7 +58,11 @@ export function Proposal({ detail }: { detail?: string }) {
   const count = connected ? added : actions;
   return (
     <div className="proposal" data-ui="integration-proposal">
-      <ServiceIcon origin={proposal.origin} name={proposal.id} />
+      <ServiceIcon
+        origin={proposal.origin}
+        name={proposal.id}
+        app={connected ? known.app : undefined}
+      />
       <div>
         <b>{title(proposal.id)}</b>
         <small>

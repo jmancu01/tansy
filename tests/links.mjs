@@ -724,6 +724,14 @@ async function journey(light) {
         ),
         "Read the business open in Google Maps. Read Harbor data and ask before each change.",
       );
+      // The service wears the app's icon, not what Chrome has for its address.
+      const worn = "document.querySelector('#approve .access-art img')";
+      await panel.until(`${worn}?.naturalWidth > 0`);
+      assert.equal(
+        await panel.ev(worn + ".src"),
+        "data:image/svg+xml," + encodeURIComponent(harbor.icon),
+      );
+      await shoot("6b-own-version-access");
       await press2("#approve [value=yes]");
       const mine = await find(
         chrome,
