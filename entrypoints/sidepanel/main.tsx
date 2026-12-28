@@ -1,6 +1,6 @@
 import { IntegrationSetup } from "./integrations/Integrations";
 import type { Integration } from "../../shared/integrations/types";
-import { HOST_VERSION } from "../../extension/host-version.js";
+import { HOST_VERSION, IMAGES_VERSION } from "../../extension/host-version.js";
 import type { Image } from "../../shared/protocol";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -226,8 +226,11 @@ function Root({
 
   // The fix happens in another tab or in Terminal. Look again on the way back.
   const offline = !state.api && state.status === "offline";
+  // It still answers, but without what this version of Tansy added to it.
+  const outdated =
+    !state.api && state.status === "ready" && (state.host ?? 0) < HOST_VERSION;
   useEffect(() => {
-    if (!offline) return;
+    if (!offline && !outdated) return;
     const check = () => {
       if (!document.hidden) connect(true);
     };
@@ -239,7 +242,7 @@ function Root({
       document.removeEventListener("visibilitychange", check);
       browser.tabs.onActivated.removeListener(check);
     };
-  }, [offline]);
+  }, [offline, outdated]);
 
   const [signingIn, setSigningIn] = useState<{
     account: Selection;
@@ -273,6 +276,8 @@ function Root({
       setSigningIn((now) => (now?.stop === stop ? undefined : now));
     }
   }
+  const setUp = () =>
+    void browser.tabs.create({ url: "welcome.html#connect-" + state.provider });
   function solve(): Solve | undefined {
     if (!offline) return;
     const { provider, fix } = state;
@@ -297,8 +302,7 @@ function Root({
         title,
         hint: "Finish setup to start chatting.",
         label: "Open setup",
-        run: () =>
-          void browser.tabs.create({ url: "welcome.html#connect-" + provider }),
+        run: setUp,
       };
     return {
       title,
@@ -617,7 +621,7 @@ function Root({
   // An older setup on this computer would drop the images.
   function takes(images: Image[]) {
     const { api, host = 0 } = current.current;
-    if (!images.length || api || host >= HOST_VERSION) return true;
+    if (!images.length || api || host >= IMAGES_VERSION) return true;
     dispatch({
       type: "notice",
       message:
@@ -1233,6 +1237,7 @@ function Root({
             queue={queue}
             stop={stop}
             solve={solve()}
+            update={outdated ? setUp : undefined}
             setProvider={choose}
             openApps={() => setView({ screen: "apps" })}
             details={details}

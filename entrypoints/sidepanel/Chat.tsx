@@ -146,6 +146,7 @@ const steps: Record<string, { label: string; icon: string }> = {
   save_tool: { label: "Saved app", icon: I.check },
   save_app: { label: "Save request", icon: I.tool },
   check_app: { label: "Checked app", icon: I.tool },
+  try_app: { label: "Tried the app", icon: I.tool },
   app_evidence: { label: "Local results", icon: I.text },
   app_rejected: { label: "App not saved", icon: I.x },
   delete_app: { label: "Deleted app", icon: I.x },
@@ -448,6 +449,7 @@ export function ChatView({
   send,
   stop,
   solve: solution,
+  update,
   setProvider,
   openApps,
   details,
@@ -487,6 +489,8 @@ export function ChatView({
   stop: () => void;
   // How to get the account in use working again, while it is offline.
   solve?: Solve;
+  // Opens the setup that updates an old connector, which still works meanwhile.
+  update?: () => void;
   setProvider: (choice: Selection) => void;
   options: {
     settings: Settings;
@@ -962,6 +966,17 @@ export function ChatView({
             onClick={() => browser.runtime.reload()}
           >
             Reload Tansy
+          </button>
+        </Note>
+      )}
+      {update && (
+        <Note tone="warn">
+          <p>
+            Tansy’s setup on this computer is out of date. Update it so your
+            agent can try the apps it builds.
+          </p>
+          <button className="btn small press" onClick={update}>
+            Update setup
           </button>
         </Note>
       )}

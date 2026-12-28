@@ -1,3 +1,4 @@
+import { offscreen } from "../../extension/background.js";
 import { findActions } from "../integrations/actions";
 import { infer, getSettings } from "../../extension/ai.js";
 import type { Settings } from "../../entrypoints/sidepanel/settings";
@@ -8,7 +9,7 @@ import {
   imagesOnly,
   type Approval,
 } from "../../entrypoints/sidepanel/builder";
-import type { ToolContext } from "../../entrypoints/sidepanel/tools";
+import type { ToolContext, Tried } from "../../entrypoints/sidepanel/tools";
 import {
   builderOnly,
   type Action,
@@ -139,6 +140,14 @@ export async function execute({
       confirmDelete: (name) => ask({ name }),
       onDeleted: (kind, id) =>
         emit({ type: "unlink", key: appKey({ kind, id }) }),
+      tryApp: async (trial) => {
+        const tried: Partial<Tried> = await offscreen({ op: "try", ...trial });
+        signal.throwIfAborted();
+        // The hidden page answers with only an error when the trial did not run.
+        if (tried.text === undefined)
+          throw new Error(tried.error ?? "The app could not be tried.");
+        return tried as Tried;
+      },
       onEvidence: (detail) =>
         emit({ type: "activity", name: "app_evidence", detail }),
       onSaved: (app) => link(siteKey(app.id)),

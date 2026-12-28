@@ -2,6 +2,7 @@ import { applyEdits } from "../../shared/edits";
 import { setupTool } from "./integrations/setup-tool";
 import { callIntegration } from "../../shared/integrations/dispatch";
 import { valid } from "../../shared/integrations/request";
+import { record as isRecord } from "../../shared/integrations/validate";
 import {
   actionsGuide,
   integrations,
@@ -45,6 +46,7 @@ import {
   siteKey,
   type CatalogApp,
 } from "../../shared/catalog";
+import { parseTool } from "../../extension/parse.js";
 import { toolGuide } from "../../extension/prompt.js";
 import { loadToolUI } from "./tool-ui";
 import {
@@ -56,6 +58,27 @@ import {
 } from "./tool-store";
 
 type Tab = Browser.tabs.Tab;
+type Answer = {
+  call: string;
+  input?: unknown;
+  output?: unknown;
+  error?: string;
+};
+type Step = { click?: string; fill?: string; text?: string; key?: string };
+export type Trial = {
+  tool: ReturnType<typeof parseTool>;
+  answers: Answer[];
+  steps: Step[];
+};
+// What extension/trial.js answers.
+export type Tried = {
+  picture: { url: string; height: number; drawn: number } | null;
+  text: string;
+  error: string | null;
+  fold: number;
+  notes: string[];
+  calls: string[];
+};
 export type ToolContext = {
   findActions?: (integration: string, goal: string) => Promise<Actions>;
   onProposal?: (integration: Integration, actions: number) => void;
@@ -66,6 +89,7 @@ export type ToolContext = {
   confirmScope?: (sites: string[], main: boolean) => Promise<boolean>;
   confirmDelete?: (name: string) => Promise<boolean>;
   onEvidence?: (detail: string) => void;
+  tryApp?: (trial: Trial) => Promise<Tried>;
   draft?: { id?: string; original?: Tool; saved: (id: string) => void };
   readVersions?: Map<string, number>;
   repair?: { url: string; signal: AbortSignal; required: string[] };
@@ -611,6 +635,73 @@ function selectApp(apps: CatalogApp[], id: string) {
   return app;
 }
 
+const list = (input: Record<string, unknown>, key: string) => {
+  const value = input[key] ?? [];
+  if (!Array.isArray(value) || !value.every(isRecord))
+    throw new Error(key + " must be a list of objects.");
+  return value;
+};
+
+// Runs a panel app on examples, so its screen can be judged before it is open.
+async function tryApp(
+  input: Record<string, unknown>,
+  context: ToolContext,
+): Promise<ToolReply> {
+  const id = optional(input, "id");
+  if (!id) throw new Error("Pass id.");
+  if (!context.tryApp) throw new Error("Apps cannot be tried here.");
+  const app = selectApp(await readCatalog(), id);
+  if (app.kind !== "html" || app.surface !== "panel")
+    throw new Error("Only panel apps can be tried. Use inspect and observe.");
+  const answers = list(input, "answers") as Answer[];
+  const steps = list(input, "steps") as Step[];
+  const all = await integrations();
+  for (const { call, output, error } of answers) {
+    if (typeof call !== "string") throw new Error("Every answer needs call.");
+    const [service = "", ...action] = call.split(":");
+    const operation = Object.hasOwn(all, service)
+      ? all[service]!.operations[action.join(":")]
+      : undefined;
+    // An example that the service could never send would prove nothing.
+    if (operation && error === undefined && !valid(operation.output, output))
+      throw new Error(
+        `The answer for ${call} does not match its output schema: ${JSON.stringify(operation.output)}`,
+      );
+  }
+  for (const { click, fill, key } of steps)
+    if ([click, fill, key].filter((v) => typeof v === "string").length !== 1)
+      throw new Error("Every step needs one of click, fill or key.");
+  const { picture, text: shown, error, fold, notes, calls } =
+    await context.tryApp({ tool: parseTool(app.html), answers, steps });
+  const lines = [
+    "Tried with your example answers, not with the person's data.",
+    ...(picture
+      ? [
+          `The panel shows about ${fold} px at once; this view is ${picture.height} px tall${picture.drawn < picture.height ? `, and the picture stops at ${picture.drawn}` : ""}.`,
+        ]
+      : []),
+    ...(error ? ["Problem: " + error] : []),
+    ...notes,
+    "Calls: " + (calls.slice(0, 40).join(" · ") || "none"),
+    "What it shows:\n" + shown,
+  ];
+  return {
+    content: [
+      ...(picture
+        ? [
+            {
+              type: "image" as const,
+              data: picture.url.split(",")[1]!,
+              mimeType: "image/png",
+            },
+          ]
+        : []),
+      text(lines.join("\n")),
+    ],
+    isError: !!error,
+  };
+}
+
 async function save(
   tab: Tab,
   context: ToolContext,
@@ -1052,6 +1143,7 @@ export async function runTool(
       return { content: await removeSaved(id, context) };
     }
 
+    if (name === "try_app") return await tryApp(input, context);
     if (name === "check_app") {
       const id = optional(input, "id");
       if (!id) throw new Error("Pass id.");

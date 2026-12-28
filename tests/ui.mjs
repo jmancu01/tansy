@@ -11,6 +11,7 @@ import { PARTS, uiGuide } from '../extension/ui/registry.js';
 import { checkUI } from '../extension/ui/check.js';
 import { parseTool } from '../extension/parse.js';
 import { firstAsk, WELCOME } from '../extension/sites.js';
+import { HOST_VERSION } from '../extension/host-version.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), ui = path.join(root, 'extension/ui');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
@@ -95,7 +96,7 @@ await check('switching agents ignores stale status and handles a signed-out CLI'
       return {
         onMessage: { addListener(fn) { reply = fn; } }, onDisconnect: { addListener() {} }, disconnect() {},
         postMessage({ type, provider }) {
-          if (type === 'status') replies[provider] = signedIn => reply({ type, provider, signedIn, version: 'test', host: 3 });
+          if (type === 'status') replies[provider] = signedIn => reply({ type, provider, signedIn, version: 'test', host: ${HOST_VERSION} });
         }
       };
     };
