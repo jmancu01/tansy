@@ -108,7 +108,11 @@ export function IntegrationsList({
                       : open(integration)
                   }
                 >
-                  <ServiceIcon origin={origin} name={id} />
+                  <ServiceIcon
+                    origin={origin}
+                    name={id}
+                    app={integration.app}
+                  />
                   <span className="t">
                     <b>{title(id)}</b>
                     <small>

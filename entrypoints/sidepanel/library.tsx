@@ -125,8 +125,8 @@ function PermissionDialog({
           <>
             <Icon html={appIcon(app)} />
             <ArrowRight size={18} />
-            {approval.services.map(({ id, origin }) => (
-              <ServiceIcon key={id} origin={origin} name={id} />
+            {approval.services.map(({ id, origin, app }) => (
+              <ServiceIcon key={id} origin={origin} name={id} app={app} />
             ))}
           </>
         ) : (
