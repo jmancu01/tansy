@@ -1,7 +1,7 @@
 // The block a chat reply ships: the component itself, ready to look at, restyle and run.
 //   log.append(toolBlock({ html, onRun, onStop, onTheme }))
 // Lives in a shadow root, so the chat around it and the block can't restyle each other. Needs ui.js loaded first.
-import { parseTool, previewable } from '../parse.js';
+import { everywhere, parseTool, previewable } from '../parse.js';
 export { previewable };
 import { highlight } from './code.js';
 
@@ -27,7 +27,7 @@ let count = 0;
 export function toolBlock({ html, mode, previewHeight, grow = false, running = false, runLabel = 'Run', onRun = () => {}, onStop = () => {}, onTheme = () => {} }) {
   const tool = parseTool(html), id = `block-${++count}`;
   let theme = themeOf(html);
-  const where = tool.surface === 'panel' ? 'Side panel' : tool.surface === 'background' ? 'Background' : tool.matches.includes('<all_urls>') ? 'Every website' : tool.matches.map(m => m.replace(/^[^/]*\/\/(\*\.)?|\/.*$/g, '')).join(', ');
+  const where = tool.surface === 'panel' ? 'Side panel' : tool.surface === 'background' ? 'Background' : everywhere(tool.matches) ? 'Every website' : tool.matches.map(m => m.replace(/^[^/]*\/\/(\*\.)?|\/.*$/g, '')).join(', ');
   const host = document.createElement('section'), el = document.createElement('div'), hasUI = previewable(html);
   host.dataset.toolBlock = '';
   el.toggleAttribute('data-grow', grow);

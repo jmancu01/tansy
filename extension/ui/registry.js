@@ -197,6 +197,11 @@ export const PARTS = [
     example: `<div data-ui="approval"><p><b>Notes</b>: search</p><pre tabindex="0">{ "query": "groceries" }</pre><div data-part="footer"><button data-ui="button" data-variant="primary" data-size="small">Allow</button><button data-ui="button" data-size="small">Don’t allow</button></div></div>` },
 ];
 
+// How a whole screen is judged. Every agent that makes or changes an app is told this.
+export const screenRules = `Design the whole screen, never only the part you add. First settle what the person comes to do, what they see first and what each press leads to. When a new part changes what a screen is for, rearrange, merge or remove what was there: one starting point, and no empty state, second heading or hint left beside real content.
+A search field goes above what it searches. Before a search, recent or suggested items fill the place of its results; a search replaces them there with every match, named so the person can tell them apart. Open one item only when the person picks it, never the first match by itself.
+Order words such as "first" or "on top" are about what the person needs to see, not a place in the code. When a request allows layouts that differ, build the one that suits the task and say in one sentence which you chose.`;
+
 // What the chat is told. Built from the list above, so the two can't drift apart.
 export const uiGuide = icons => `Design system. Already loaded; build every interface from it. Use plain HTML elements plus data-ui. Keyboard, focus, dragging, animation, dark mode and labels are built in, so never write those yourself.
 Button, input, textarea, select, checkbox, radio, range, progress, table and kbd look right with no attributes at all.
@@ -204,5 +209,6 @@ ${PARTS.filter(p => !p.app && !['kbd', 'switch', 'accordion'].includes(p.name)).
 Icon names: ${icons.join(', ')}.
 Text helpers: class "muted" (secondary), class "big" (one large number).
 Also: await tk.confirm({title, body, action, tone:"danger"}) -> true or false. await tk.busy(button, promise) shows loading on a button while the promise runs. Parts you add later from the script work too.
+${screenRules}
 Give each view a short title and one obvious primary action. The interface explains itself through its layout, labels and button names: add no subtitle, caption or footnote that says how the tool, Tansy or its servers work, or what a control does. If something needs explaining, rename or simplify it; a data-tip is a last resort. Keep only text the user needs to act: an empty state's next step, a field's required format, an error and its fix, and one short line beside an action that sends data, contacts people or can't be undone. Use buttons named for their actions. Never use switches, toggles or collapsible sections. Sentence case, short labels, no emoji. Every control has a label or aria-label. Write real content into the markup so it looks right before the script runs. Put your own CSS on your own classes, only for layout or something the system has no part for, and use its variables, never raw colours: --ink, --ink-2, --surface, --inset, --fill, --line, --accent, --ok, --warn, --danger, --r-s, --r-m, --r-l.
 Optional "theme" in the header, only when the user asks for a look: {"accent":"#rrggbb","radius":"square|soft|round","density":"compact|regular|roomy","mode":"light|dark|auto"}. Keep the theme already in the current tool.`;

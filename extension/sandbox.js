@@ -51,14 +51,14 @@ addEventListener('message', async ({ source, data }) => {
     const root = document.getElementById('root');
     root.innerHTML = data.tool.markup;
     const ui = __ui.mount(document.body, { theme: data.tool.theme });
-    const sdk = __tansySdk.api(call, () => {}, () => ui, {});
+    const sdk = __tansySdk.api(call, () => {}, () => ui, {}, data.tool.errors);
     emit = sdk.emit;
     try {
       const AsyncFunction = (async () => {}).constructor;
       await new AsyncFunction('tk', 'root', 'chrome', data.tool.code)(sdk.tk, root, sdk.tk.chrome);
     } catch (e) {
       sdk.tk.log('error', e.message);
-      root.append(__tansySdk.failed(e));
+      root.append(__tansySdk.failed(e, data.tool.errors));
     }
   }
 });

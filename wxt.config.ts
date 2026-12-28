@@ -15,6 +15,10 @@ const runtimeFiles = [
   "frames.js",
   "sandbox.html",
   "sandbox.js",
+  "trial.html",
+  "trial.js",
+  "trial-frame.js",
+  "isolate.js",
   "sdk.js",
   "welcome.html",
   "welcome.css",
@@ -30,6 +34,7 @@ const runtimeFiles = [
   "cloud.js",
   "parse.js",
   "capabilities.js",
+  "errors.js",
   "readers.js",
   "native.js",
   "brand.js",
@@ -165,7 +170,11 @@ export default defineConfig({
       ),
     },
     sandbox: {
-      pages: ["sandbox.html", ...(site ? ["linked-sandbox.html"] : [])],
+      pages: [
+        "sandbox.html",
+        "trial.html",
+        ...(site ? ["linked-sandbox.html"] : []),
+      ],
     },
     content_security_policy: {
       sandbox:

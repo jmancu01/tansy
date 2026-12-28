@@ -55,6 +55,20 @@ export async function missingServices({ services = [] }: Idea) {
   return services.filter((_, i) => !found[i]);
 }
 
+// Services the person is signed in to in a connected app, which the chats and
+// the apps of the library do not have yet: see `connect`.
+export async function waitingServices() {
+  const all = await integrations();
+  const found = new Map<string, { id: string; app: string }>();
+  for (const one of await linkedApps())
+    for (const { service } of connections(one.app.access)) {
+      const { id } = service;
+      if (one.disabled || Object.hasOwn(all, id) || found.has(id)) continue;
+      if (await connects(one, id)) found.set(id, { id, app: one.app.name });
+    }
+  return [...found.values()];
+}
+
 // Lets the library use the services of the app, and the others of an idea. The
 // app of each of those has to offer what the idea calls.
 async function connect(linked: Linked, idea?: Idea) {

@@ -24,6 +24,7 @@ const actions = {
   screenshot: "Share a screenshot?",
   list_apps: "Share saved app details?",
   tool_guide: "Share this app’s source?",
+  try_app: "Share how this app looks?",
   ...setupQuestions,
   call_action: "Call this API and share the answer?",
 };
