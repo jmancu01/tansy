@@ -250,7 +250,7 @@ function checkRevision(before, expected) {
     throw new Error('Tool changed or was removed. Reopen the current version and try again.');
 }
 
-async function save({ id, html, source, updatedAt: expected }, operation = 'edit') {
+async function save({ id, html, source, from, updatedAt: expected }, operation = 'edit') {
   const restoring = operation === 'restore';
   if (restoring && !Number.isFinite(expected)) throw new Error('A revision is required to restore an app.');
   id ??= crypto.randomUUID();
@@ -264,13 +264,13 @@ async function save({ id, html, source, updatedAt: expected }, operation = 'edit
     if (!before.previous) throw new Error('No previous version.');
     html = before.previous.html;
   }
-  if (!restoring && before && before.html === html) return { id, updatedAt: before.updatedAt };
+  if (!restoring && !from && before && before.html === html) return { id, updatedAt: before.updatedAt };
   const parsed = parseTool(html);
   await checkActions(parsed.capabilities);
   await checkCode({ id, code: parsed.code });
   const { name, description, surface, capabilities } = parsed;
   const app = nextHtmlApp(before, {
-    id, html, source: source || before?.source || 'chat', name, description, surface, capabilities
+    id, html, source: source || before?.source || 'chat', from, name, description, surface, capabilities
   }, restoring);
   const { updatedAt } = app;
   if (!before) await erase(id); // A new app never inherits what a deleted one saved.

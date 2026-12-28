@@ -180,6 +180,20 @@ test("HTML edits and undo swap one revision and never restore runtime or permiss
   );
 });
 
+test("an app remembers the idea it came from, and whether it changed since", () => {
+  const from = { share: "link-1", idea: "clock", version: "1.0.0" };
+  const added = nextHtmlApp(undefined, { ...html, from });
+  assert.deepEqual(added.from, { ...from, at: added.updatedAt });
+  const edited = nextHtmlApp(added, { ...html, html: "mine" });
+  assert.deepEqual(edited.from, added.from);
+  assert.notEqual(edited.from!.at, edited.updatedAt);
+  const next = { ...from, version: "1.1.0" };
+  const updated = nextHtmlApp(edited, { ...html, html: "new", from: next });
+  assert.deepEqual(updated.from, { ...next, at: updated.updatedAt });
+  assert.equal(updated.previous?.html, "mine");
+  assert(!Object.hasOwn(updated.previous!, "from"));
+});
+
 test("concurrent adapter commits merge the latest opposite kind and publish SDK state atomically", async () => {
   const { writes, data } = setup({});
   const app = nextHtmlApp(undefined, html);

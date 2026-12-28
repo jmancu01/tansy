@@ -46,6 +46,8 @@ import {
   type CatalogApp,
 } from "../../shared/catalog";
 import { toolGuide } from "../../extension/prompt.js";
+import { checkUI } from "../../extension/ui/check.js";
+import { parseTool } from "../../extension/parse.js";
 import { loadToolUI } from "./tool-ui";
 import {
   command,
@@ -552,6 +554,15 @@ function appChange(input: Record<string, unknown>): AppChange {
   return change;
 }
 
+// Where the look of an app leaves the design system, and how to correct it. How
+// many primary buttons it has says little: views that take turns have one each.
+async function designOf(html: string) {
+  if (!parseTool(html).ui) return [];
+  return checkUI(html, (await loadToolUI()).icons)
+    .filter(({ rule }) => rule !== "one-primary")
+    .map(({ message }) => message);
+}
+
 // A pending promise in generated code must not hold the app write lock forever.
 async function verifyBehavior(tab: Tab, check: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -991,7 +1002,19 @@ export async function runTool(
           ? { ...original, html, updatedAt: saved.updatedAt }
           : undefined;
       draft.saved(saved.id);
-      return { content: [text(JSON.stringify({ id: saved.id, saved: true }))] };
+      // The app is saved by now, whatever this finds.
+      const design = await designOf(html).catch(() => []);
+      return {
+        content: [
+          text(
+            JSON.stringify({
+              id: saved.id,
+              saved: true,
+              ...(design.length ? { fix_with_edits: design } : {}),
+            }),
+          ),
+        ],
+      };
     }
     const setup = await setupTool(name, input, context, { text, optional, number, targetTab, reloadTab });
     if (setup) return setup;

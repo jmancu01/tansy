@@ -22,6 +22,8 @@ export type TansyRequest =
   | { type: "approve"; at: number }
   | { type: "agree"; rev?: string }
   | { type: "copy"; windowId: number }
+  // What the person can add with the app. `first` asks for it once, after the first sign-in.
+  | { type: "ideas"; windowId: number; first?: boolean }
   | { type: "leave"; windowId: number }
   | { type: "remove" }
   // Asks the site for a newer version, and whether tabs the app opened are left.

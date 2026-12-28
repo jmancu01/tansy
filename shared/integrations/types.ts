@@ -60,6 +60,7 @@ export type Integration = Service & {
   // The app opened from a link whose sign-in the extension uses for this
   // service, without the local connector. See shared/linked.ts.
   app?: string;
+  notes?: string; // what that app says about building with the service
   operations: Record<string, Operation>;
 };
 

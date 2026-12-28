@@ -40,7 +40,7 @@ await check('parts use tokens, not fixed colours', () => {
   const raw = parts.split('\n').filter(l => /#[\da-f]{3,6}\b/i.test(l) && !/toast|tip\]|thumb|switch|color-mix|::-webkit-slider/.test(l));
   same(raw.map(l => l.trim().slice(0, 80)), []);
 });
-await check('mistakes are caught', () => same(checkUI('<style>.a{color:#333}</style><div data-ui="buton"><button data-icon="nope"></button><input onclick="x()"></div>', icons).map(f => f.rule), ['unknown-part', 'unknown-icon', 'no-label', 'inline-handler', 'no-label', 'raw-color']));
+await check('mistakes are caught', () => same(checkUI('<style>.a{color:#333;--r-l:4px}.b:is(#add){color:var(--ink)}</style><div data-ui="buton"><button data-icon="nope"></button><input onclick="x()"></div>', icons).map(f => f.rule), ['unknown-part', 'unknown-icon', 'no-label', 'inline-handler', 'no-label', 'raw-color', 'own-look']));
 await check('any accent stays readable', () => {
   for (const c of ['#ffe14d', '#ffffff', '#000000', '#808080', '#ff0000', '#00ff88', '#1a1aff']) {
     for (const [surface, toward] of [['#ffffff', 0], ['#171717', 255]]) { const [fill, on] = __ui.readable(c, surface, toward); expect(__ui.contrast(fill, surface) >= 3 && __ui.contrast(fill, on) >= 4.5, `${c} on ${surface}`); }

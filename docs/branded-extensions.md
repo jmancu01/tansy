@@ -32,18 +32,20 @@ This repository is public and holds only what every brand shares: the shell in `
 | `version` | Chrome's version format, such as `1.0.0`. Raise it for each upload to the Chrome Web Store. |
 | `site` | The business's website. |
 | `createMore` | Where **Create more with Tansy** leads. Not part of the packaged file. |
-| `theme` | `accent` as `#rrggbb` and an optional `mode`: `light`, `dark` or `auto`. It applies to the panel and to the app. |
+| `theme` | `accent` as `#rrggbb` and an optional `mode`: `light`, `dark` or `auto`. It applies to the panel and to the app. Inside Tansy, whose panel is light, the app is light too. |
 | `app` | File name of the app. |
 | `visit` | Optional file name of a script for [every visit to a site](app-links.md#change-a-site-on-every-visit). Only for a link: the build of an extension refuses it. |
 | `actions` | Ids of the operations the app uses. |
 | `service` | `id`, `origin` and `"auth": "oauth"`. Include any fixed public headers and the OAuth endpoints. |
 | `account` | Optional. For a service where one person can have several workspaces and each call names one: `label` for the text, the `action` that lists them, the `list` field in its answer, the `value` and `name` fields of each, and the `header` that carries the value. An optional `detail` field is shown next to names that repeat. With more than one, the panel asks which and offers **Change workspace** in the menu. |
-| `services` | Instead of `service` and `account`: see [Several services, or none](#several-services-or-none). |
+| `notes` | Optional facts about the service for whoever builds with it in the chat, up to 2,000 characters: limits a team shares, what it cannot search, what must wait for a press. Only Tansy reads them. |
+| `services` | Instead of `service`, `account` and `notes`: see [Several services, or none](#several-services-or-none). |
+| `ideas` | Optional list of [what the person can add](app-links.md#ideas) once the app is connected. Only for a link. Each has an `id`, `version`, `title` and `description`, up to 45 and 132 characters, the file name of an `app`, a `prompt` or both, an optional `icon` when it has no app, and the optional `services` of other apps. |
 | `key` | Optional public key of the extension. See [The extension id](#the-extension-id). |
 
 ### Several services, or none
 
-`services` is a list of up to 10. Each one has a `service`, an optional `account` and the name of its own file of `actions` in the brand's folder. An empty list makes an app without a sign-in, and `actions.json` is not needed.
+`services` is a list of up to 10. Each one has a `service`, an optional `account`, optional `notes` and the name of its own file of `actions` in the brand's folder. An empty list makes an app without a sign-in, and `actions.json` is not needed.
 
 ```json
 "services": [

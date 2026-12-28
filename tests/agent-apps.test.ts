@@ -157,6 +157,35 @@ test("An SDK app is changed in parts, and a wrong part saves nothing", async () 
   );
 });
 
+test("Saving an app says where it leaves the design system", async () => {
+  const { panel, call } = fixture();
+  Object.assign(globalThis, { __ui: { icons: ["clock"] } });
+  try {
+    await call("list_apps", { id: panel.id });
+    const save = async (header: object, style: string) => {
+      const reply = await call("save_tool", {
+        html: `<!-- tansy ${JSON.stringify({ name: "Clock", surface: "panel", ...header })} --><style>p{${style}}</style><p>One</p>`,
+      });
+      assert(!reply.isError);
+      return text(reply);
+    };
+    const wrong = await save({}, "color:#123456;--r-l:2px");
+    assert.match(wrong, /"saved":true/);
+    assert.match(wrong, /fixed colour \(#123456\)/);
+    assert.match(wrong, /The CSS sets --r-l/);
+    assert.doesNotMatch(await save({}, "color:var(--ink)"), /fix_with_edits/);
+    // Code that changes a website has no screen of its own.
+    const site = {
+      ui: false,
+      surface: "page",
+      matches: ["https://a.example/*"],
+    };
+    assert.doesNotMatch(await save(site, "color:#123456"), /fix_with_edits/);
+  } finally {
+    Reflect.deleteProperty(globalThis, "__ui");
+  }
+});
+
 test("MCP cannot delete a synced file or an unconfirmed or stale app", async () => {
   const { panel, call, messages, context, linked } = fixture();
   const target = { id: panel.id };

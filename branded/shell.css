@@ -42,7 +42,24 @@ body {
   font-size: 14px;
 }
 .start button {
-  margin-top: var(--s3);
+  margin-top: var(--s2);
+}
+/* What the person agrees to by going on, one thing per line. */
+#can {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: var(--s2);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--r-l);
+  background: var(--inset);
+  color: var(--ink-2);
+  font-size: var(--t-s);
+  line-height: 1.5;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+#can li + li {
+  margin-top: var(--s2);
 }
 /* Long lists scroll with the page. */
 #choices,
@@ -70,28 +87,47 @@ body {
 }
 
 #bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   flex: none;
   align-items: center;
-  gap: var(--s2);
-  padding: var(--s2) var(--s2) var(--s2) var(--s4);
-  border-bottom: 1px solid var(--line);
+  height: 48px;
+  padding: 0 var(--s2);
+}
+#bar > :last-child {
+  justify-self: end;
+}
+#bar .side {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+}
+#bar .side:has(#leave[hidden]) {
+  padding-left: var(--s2);
 }
 #bar .logo {
   width: 22px;
   height: 22px;
+  margin-right: var(--s1);
 }
 #bar b {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The other screens already show the logo and the name. */
-#bar:has(~ #app[hidden]) {
-  border-color: transparent;
+/* The tabs take its place. The logo stays. */
+#bar:has(#tabs:not([hidden])) b {
+  display: none;
 }
+#bar:has(#tabs[hidden]) {
+  grid-template-columns: 1fr auto;
+}
+#tabs > button {
+  min-width: 72px;
+}
+/* The other screens already show the logo and the name. */
 #bar:has(~ #app[hidden]) :is(.logo, b) {
   visibility: hidden;
 }

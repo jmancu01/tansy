@@ -406,14 +406,12 @@
   font-size: var(--t-m);
   font-weight: 500;
 }
-#library [data-kind="panel"] .row {
-  gap: var(--s2);
-}
+/* The name of a panel app is often long. It wraps, and what it does takes a line. */
 #library [data-kind="panel"] b {
-  font-weight: 600;
+  white-space: normal;
 }
 #library [data-kind="panel"] small {
-  margin-top: 2px;
+  -webkit-line-clamp: 1;
 }
 #tools {
   /* Templates arrive after the empty state. Keep its center fixed. */
@@ -902,4 +900,77 @@ body:has(#linked) #root {
 }
 body:has(#linked) dialog {
   visibility: visible;
+}
+
+/* An app opened from a link has two halves under one bar: its panel, drawn by
+   branded/shell.css, and its actions. The bar and the surface match. */
+.phead:has(.linked-tabs) {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  padding: 0 var(--s2);
+  background: var(--surface);
+}
+.linked-tabs { font-size: var(--t-m); }
+.linked-tabs > button { min-width: 72px; }
+.linked-tabs > [aria-checked="true"] {
+  background: var(--surface);
+  box-shadow: 0 0 0 0.5px var(--line), 0 1px 3px rgb(0 0 0/.12);
+}
+.linked-logo { width: 18px; height: 18px; flex: none; border-radius: 4px; }
+.linked-mark { position: relative; display: block; width: 56px; height: 56px; margin: 0 auto var(--s3); }
+.linked-mark img { position: relative; display: block; width: 100%; height: 100%; border-radius: 14px; outline: 0; }
+.linked-mark [aria-hidden] { position: absolute; inset: 0; transform: translateY(8px) scale(1.15); filter: blur(22px) saturate(1.4); opacity: 0.38; }
+
+#view.ideas { background: var(--surface); }
+.ideas-list { flex: 1; min-height: 0; overflow: auto; padding: var(--s4) var(--s3) var(--s5); scrollbar-gutter: stable; }
+.ideas-list > header { padding: var(--s3) var(--s4) var(--s1); text-align: center; }
+.ideas-list h1 { font: 600 20px/1.25 var(--display); letter-spacing: -0.02em; text-wrap: balance; }
+.ideas-list section { margin-top: var(--s5); }
+.ideas-list h2 { margin: 0 var(--s1) var(--s2); color: var(--ink-2); font-size: var(--t-m); font-weight: 500; letter-spacing: 0; }
+.ideas-list [data-ui="item"] { min-height: 64px; padding: var(--s3); transition: background-color var(--fast) ease; }
+.ideas-list [data-part="tile"] { width: 38px; height: 38px; border-radius: 10px; }
+.ideas-list :not([data-on]) > [data-part="tile"] { color: var(--ink); }
+.ideas-list [data-part="tile"] img { width: 22px; height: 22px; border-radius: 5px; outline: 0; }
+.ideas-list [data-on] > [data-part="tile"]:has(img) { background: var(--surface); box-shadow: 0 0 0 1.5px var(--solid); }
+.ideas-list [data-part="main"] { flex: 1; min-width: 0; text-align: start; outline: 0; }
+.ideas-list [data-part="main"]::before { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.ideas-list [data-ui="item"] b { font-size: 14px; line-height: 20px; white-space: normal; }
+.ideas-list [data-ui="item"] small { margin-top: 1px; line-height: 17px; white-space: normal; text-wrap: pretty; }
+.ideas-list [data-ui="item"]:has([data-part="main"]:focus-visible) { outline: 2px solid var(--ink); outline-offset: -2px; }
+.ideas-list [data-ui="item"]:has([data-part="main"]:active) { background: var(--fill); }
+.ideas-list [data-ui="item"] > button:not([data-part]) { z-index: 1; }
+.ideas-list span[data-ui="button"] { pointer-events: none; }
+.ideas-list .go { color: var(--ink-2); }
+/* Two buttons, or a long one, take a line of their own where the text needs the width. */
+@media (max-width: 400px) {
+  .ideas-list [data-ui="item"]:has(> [aria-label^="Update "], > [aria-label^="Connect "]) { flex-wrap: wrap; }
+  .ideas-list [data-ui="item"]:has(> [aria-label^="Update "], > [aria-label^="Connect "]) > [data-part="main"] { flex-basis: calc(100% - 38px - var(--s3)); }
+  .ideas-list [data-part="main"] + :is([aria-label^="Update "], [aria-label^="Connect "]) { margin-inline-start: calc(38px + var(--s3)); }
+}
+
+/* With nothing to list, the app and the way to customize it are the screen. */
+.ideas-list:not(:has(section)) { display: grid; place-content: center; }
+/* A message stays above the button. */
+body:has(#view .ideas-foot) #toasts { bottom: 76px; }
+
+/* It looks like the composer it leads to. */
+.ideas-foot { flex: none; padding: 0 var(--s3) var(--s3); }
+#customize {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 52px;
+  padding: 0 var(--s2) 0 var(--s4);
+  border-radius: var(--r-l);
+  background: var(--surface);
+  box-shadow: var(--raised);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+#customize i { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 99px; background: var(--solid); color: var(--on-solid); }
+@media (hover: hover) {
+  .ideas-list [data-ui="item"]:hover { background: var(--fill); }
+  #customize:hover { background: var(--inset); }
 }

@@ -54,9 +54,18 @@ function start(
   action: string,
   go: Action["go"],
   more: Action[] = [],
+  can: string[] = [],
 ) {
   get("title").textContent = title;
   get("subtitle").textContent = subtitle;
+  get("can").hidden = !can.length;
+  get("can").replaceChildren(
+    ...can.map((text) => {
+      const line = document.createElement("li");
+      line.textContent = text;
+      return line;
+    }),
+  );
   get("sign-in").textContent = action;
   get("sign-in").onclick = () => go(get("sign-in"));
   get("more").replaceChildren(...more.map((action) => button(action, big)));
@@ -71,8 +80,11 @@ const allow = (hosts?: string[]) =>
     : Promise.resolve(true);
 const allowed = async (hosts?: string[]) =>
   !hosts || browser.permissions.contains({ origins: hosts });
-const inWindow = async (type: "copy" | "leave") =>
-  send({ type, windowId: (await browser.windows.getCurrent()).id! });
+const inWindow = async (
+  type: "copy" | "ideas" | "leave",
+  more: { first?: boolean } = {},
+) =>
+  send({ type, windowId: (await browser.windows.getCurrent()).id!, ...more });
 
 // The worker stores each new version, and the end of the app. The panel takes it
 // by starting again, once `ready` says that nothing is lost.
@@ -102,7 +114,8 @@ const opened = await send({ type: "open" });
 get("bar").hidden = !own;
 get("leave").hidden =
   !own || (light && opened.ok && !(opened.result as Opened).others);
-if (light) get("leave").textContent = "Your apps";
+const home = light ? "Your apps" : "Open Tansy";
+get("leave").setAttribute("aria-label", home);
 get("leave").onclick = () => void inWindow("leave");
 if (opened.ok && (opened.result as Off).off) ended(opened.result as Off);
 else if (opened.ok) run(opened.result as Opened);
@@ -143,7 +156,7 @@ function ended({ shell, rev }: Off) {
   start(
     `${shell?.name ?? "This app"} is turned off`,
     shell ? "What you saved stays in Chrome until you remove it." : "",
-    get("leave").textContent!,
+    home,
     () => void inWindow("leave"),
   );
   get("start").hidden = false;
@@ -240,7 +253,7 @@ function run({ shell, app, update, hosts, rev, ask }: Opened) {
     get("app").hidden = !open;
     get("bar").hidden = !own && !open;
     get("sign-out").hidden = !open || !services.length;
-    get("copy").hidden = !own || !open || light;
+    get("tabs").hidden = get("own").hidden = !own || !open || light;
     get("message").textContent = message;
     get("message").dataset.tone = tone;
     if (open !== !!frame) {
@@ -275,6 +288,9 @@ function run({ shell, app, update, hosts, rev, ask }: Opened) {
       "warn",
     );
 
+  // The first sign-in leads to everything the person can add, or back to the
+  // idea that needed this app.
+  let welcome = false;
   async function signIn(service: Service) {
     // Another version, with other access, may have taken the place of this one.
     if (latest && latest.rev !== rev && !frame) return again();
@@ -283,7 +299,9 @@ function run({ shell, app, update, hosts, rev, ask }: Opened) {
       get("message").textContent = "Continue in the window that opened.";
       get("message").dataset.tone = "";
     }
+    welcome = !!own && !light && !frame;
     const reply = await send({ type: "signIn", service: service.id });
+    if (!reply.ok) welcome = false;
     if (!reply.ok) failed(reply.error, several ? service.name : name);
   }
 
@@ -318,7 +336,13 @@ function run({ shell, app, update, hosts, rev, ask }: Opened) {
       ...(several ? [new Promise((done) => setTimeout(done, 3000))] : []),
     ]);
     if (mine !== turn || (services.length && !connected.size)) return;
-    if (!found[0]) return show(true);
+    if (!found[0]) {
+      // This panel may give its place to them, and waits behind as it is.
+      if (welcome) await inWindow("ideas", { first: true });
+      welcome = false;
+      if (mine !== turn) return;
+      return show(true);
+    }
     const { service, answer } = found[0];
     get("choose-title").textContent =
       `Choose a ${several ? service.name + " " : ""}${service.account}`;
@@ -415,7 +439,16 @@ function run({ shell, app, update, hosts, rev, ask }: Opened) {
   get("sign-out").onclick = () => void send({ type: "signOut" });
   get("create").onclick = () =>
     void browser.tabs.create({ url: shell.createMore! });
+  // The other half of the app: what the person has added to Tansy with it. This
+  // page waits behind that screen, so it goes back to its own tab.
+  const tabs = get<HTMLElement & { value: string }>("tabs");
   get("copy").onclick = async () => {
+    const reply = await inWindow("ideas");
+    tabs.value = "app";
+    if (!reply.ok)
+      ui.toast("Tansy did not answer. Try again.", { tone: "danger" });
+  };
+  get("own").onclick = async () => {
     const reply = await inWindow("copy");
     if (!reply.ok)
       ui.toast(reply.error || "The copy was not saved. Try again.", {
@@ -467,24 +500,25 @@ function run({ shell, app, update, hosts, rev, ask }: Opened) {
     );
     return show(false);
   }
-  const about = [shell.description, shell.can].filter(Boolean).join(" ");
+  const { description: about, can } = shell;
   if (ask) {
     // No sign-in will ask, so this screen does.
-    start(`Welcome to ${name}`, about, `Open ${name}`, async () => {
+    const open = async () => {
       if (!(await allow(hosts))) return refused();
       await send({ type: "agree", rev });
       again();
-    });
+    };
+    start(name, about, `Open ${name}`, open, [], can);
     return show(false);
   }
   const [first, ...rest] = services.map((service) => ({
-    text: several ? `Connect ${service.name}` : `Sign in to ${name}`,
+    text: several ? `Connect ${service.name}` : "Sign in",
     go: (button: HTMLElement) => {
       get("message").textContent = "";
       void ui.busy(button, signIn(service));
     },
   }));
-  if (first) start(`Welcome to ${name}`, about, first.text, first.go, rest);
+  if (first) start(name, about, first.text, first.go, rest, can);
   void send({ type: "signedIn" }).then(async (reply) => {
     for (const id of reply.ok ? (reply.result as string[]) : [])
       connected.add(id);

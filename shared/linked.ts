@@ -2,11 +2,17 @@ import { accountKey } from "../branded/accounts";
 import {
   connections,
   everySite,
+  ideaFile,
+  ideaLimit,
+  isShare,
   operationOf,
   packageLimit,
+  readIdeaCode,
   readPackage,
   type Access,
+  type Idea,
   type Package,
+  type Theme,
 } from "../branded/app";
 import { light, type Off, type Opened } from "../branded/messages";
 import { hasOpenTabs } from "../branded/pages";
@@ -29,8 +35,7 @@ declare const __SITE__: string;
 // Set when Tansy is built (TANSY_SITE). Empty turns links off.
 export const site = typeof __SITE__ === "undefined" ? "" : __SITE__;
 
-export const isShare = (value: unknown): value is string =>
-  typeof value === "string" && /^[A-Za-z0-9_-]{4,64}$/.test(value);
+export { isShare };
 
 export type Linked = {
   share: string;
@@ -108,6 +113,9 @@ const signsIn = ({ access }: Package) => connections(access).length > 0;
 export const isActive = async (linked: Linked) =>
   signsIn(linked.app) ? sessionOf(linked).active() : !!linked.agreed;
 
+export const connects = (linked: Linked, service: string) =>
+  sessionOf(linked).signedIn(service);
+
 // Whether a version with more access has to wait for them.
 const hasSaid = async (linked: Linked) =>
   (await isActive(linked)) || sessionOf(linked).asking();
@@ -123,6 +131,7 @@ export async function panelSession(share: string, type?: string) {
 }
 
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const onItsOwn = "open those pages and go through them on its own";
 const everyVisit = (sites: string) => `change ${sites} on every visit`;
@@ -132,7 +141,7 @@ const dataOf = (doing: string, service: string) =>
   `${doing} your ${serviceName(service)} data`;
 
 // Worded from what the app may do, never by the app.
-function describe(access: Access) {
+function describe(access: Access): string[] {
   const { capabilities, sites, visits } = access;
   const parts = connections(access).flatMap(({ service: { id } }) => {
     const used = new Set(
@@ -154,7 +163,7 @@ function describe(access: Access) {
   if (sites) parts.push(`read and change pages on ${list(sites.map(pagesOf))}`);
   if (capabilities.includes("tabs")) parts.push(onItsOwn);
   if (visits) parts.push(everyVisit(list(visits.map(pagesOf))));
-  return parts.length ? `It can ${list(parts)}.` : "";
+  return parts.map(upper);
 }
 
 // Everything the person agrees to, each with its words. A service they do not
@@ -257,9 +266,14 @@ async function replace(now: Linked, app: Package, agreed: boolean) {
 // The app as the site has it now, or nothing when the site turned it off. Only
 // that exact answer does: any failure throws, and the kept copy goes on.
 async function download(share: string) {
+  const answer = await fetchFile(share, "app.json", packageLimit);
+  if (record(answer) && answer.format === 1 && answer.disabled === true) return;
+  return readPackage(answer).package;
+}
+async function fetchFile(share: string, file: string, limit: number) {
   // The site can ask people with an old Tansy to update it.
   const { version } = browser.runtime.getManifest();
-  const response = await fetch(`${site}/a/${share}/app.json?tansy=${version}`, {
+  const response = await fetch(`${site}/a/${share}/${file}?tansy=${version}`, {
     credentials: "omit",
     redirect: "error",
     referrerPolicy: "no-referrer",
@@ -271,9 +285,31 @@ async function download(share: string) {
     !response.headers.get("content-type")?.startsWith("application/json")
   )
     throw Error("The site answered " + response.status);
-  const answer: unknown = await json(response, packageLimit);
-  if (record(answer) && answer.format === 1 && answer.disabled === true) return;
-  return readPackage(answer).package;
+  return (await json(response, limit)) as unknown;
+}
+
+// The code of an idea, only as the listing the person saw describes it.
+export async function downloadIdea(share: string, idea: Idea) {
+  // JSON takes more characters than the code it carries.
+  const file = ideaFile(idea.id);
+  const answer = await fetchFile(share, file, ideaLimit * 3).catch((error) => {
+    console.warn(error);
+    throw Error(
+      `“${idea.title}” could not be downloaded. Check your connection and try again.`,
+    );
+  });
+  const html = readIdeaCode(answer, idea);
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(html),
+  );
+  const hash = [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  // The site can change between the listing and this.
+  if (hash !== idea.app!.hash)
+    throw Error(`“${idea.title}” does not match its listing. Try again.`);
+  return html;
 }
 
 const downloads = new Map<string, Promise<void>>();
@@ -293,8 +329,8 @@ function refresh(share: string, install: boolean) {
         if (now.disabled) return;
         // The code goes. The sign-in and what the person saved are theirs, and
         // stay until they remove the app.
-        const { page: _, ...known } = now.app;
-        const { update: __, ...rest } = now;
+        const { page: _, ideas: __, ...known } = now.app;
+        const { update: ___, ...rest } = now;
         return save({ ...rest, app: { ...known, html: "" }, disabled: true });
       }
       if (!now) return save({ share, addedAt: Date.now(), app });
@@ -362,16 +398,21 @@ export async function openLinked(share: string): Promise<Opened | Off> {
   }
   const { app, update, rev } = linked;
   if (linked.disabled) {
-    const { name, theme } = app;
-    return { off: true, rev, shell: { name, theme, icon: iconOf(app) } };
+    const shell = { name: app.name, theme: themeOf(app), icon: iconOf(app) };
+    return { off: true, rev, shell };
   }
   // Turned on again with more access: there is no older code, and the screen
   // that asks for it runs none.
   const { shell, app: tool, hosts } = readPackage(app.html ? app : update!.app);
   return {
     rev,
-    shell: { ...shell, icon: iconOf(app), can: describe(app.access) },
-    app: tool,
+    shell: {
+      ...shell,
+      theme: themeOf(app),
+      icon: iconOf(app),
+      can: describe(app.access),
+    },
+    app: { ...tool, theme: themeOf(app) },
     ...(!signsIn(app) && !linked.agreed ? { ask: true } : {}),
     ...(light ? { hosts, others: (await linkedApps()).length > 1 } : {}),
     ...(update
@@ -385,6 +426,10 @@ export async function openLinked(share: string): Promise<Opened | Off> {
       : {}),
   };
 }
+// A business brings its accent. Inside Tansy the app is as light as the rest of
+// the panel. The light build is only a frame around the app.
+export const themeOf = ({ theme }: Package): Theme =>
+  light ? theme : { accent: theme.accent, mode: "light" };
 export const iconOf = ({ icon }: Package) =>
   "data:image/svg+xml," + encodeURIComponent(icon);
 
@@ -435,12 +480,43 @@ export async function show(windowId: number, share = "") {
   await browser.storage.session.set({ [choiceOf(windowId)]: share });
   await browser.storage.local.set({ [choice]: share });
 }
+// The app whose actions are on screen. Its panel waits behind them, with what
+// the person wrote in it.
+const asideOf = (windowId: number) => "linkedAside:" + windowId;
+export const setAside = (windowId: number, share: string) =>
+  browser.storage.session.set({ [asideOf(windowId)]: share });
+export const endAside = (windowId: number) =>
+  browser.storage.session.remove(asideOf(windowId));
+export async function aside(windowId: number) {
+  const key = asideOf(windowId);
+  return (await browser.storage.session.get(key))[key] as string | undefined;
+}
+export function onAsideEnd(windowId: number, share: string, ended: () => void) {
+  const changed = (
+    changes: Record<string, { oldValue?: unknown; newValue?: unknown }>,
+  ) => {
+    const change = changes[asideOf(windowId)];
+    if (change?.oldValue === share && !change.newValue) ended();
+  };
+  browser.storage.session.onChanged.addListener(changed);
+  return () => browser.storage.session.onChanged.removeListener(changed);
+}
 export const forget = (windowId: number) =>
-  browser.storage.session.remove(choiceOf(windowId));
+  browser.storage.session.remove([choiceOf(windowId), asideOf(windowId)]);
 export function onShown(windowId: number, changed: () => void) {
   browser.storage.session.onChanged.addListener((changes) => {
-    if (choiceOf(windowId) in changes) changed();
+    if (choiceOf(windowId) in changes || asideOf(windowId) in changes)
+      changed();
   });
+}
+
+// The ideas of an app open by themselves once: true only the first time.
+const offered = "offered";
+export async function offerOnce(share: string) {
+  const own = area(share);
+  if ((await own.get(offered))[offered]) return false;
+  await own.set({ [offered]: true });
+  return true;
 }
 
 // Its sign-in, its data and the app itself go. As after any sign-out, only the
@@ -449,6 +525,7 @@ export async function removeLinked(share: string) {
   const linked = await find(share);
   await locked(share, () => browser.storage.local.remove(recordKey(share)));
   if (linked) await sessionOf(linked).signOut();
+  await area(share).remove(offered);
   sessions.delete(share);
   const { local, session } = browser.storage;
   const choices = Object.entries(await session.get()).filter(

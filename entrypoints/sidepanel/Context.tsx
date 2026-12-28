@@ -7,6 +7,8 @@ import { appKey, type CatalogApp } from "../../shared/catalog";
 import { chatReference, type Reference } from "../../shared/chat/references";
 import { Icon } from "./Chat";
 import { useLibrary } from "./library";
+import { useLinked } from "./use-linked";
+import { iconOf } from "../../shared/linked";
 import type { Chat } from "./state";
 import { pageFromTab } from "./tools";
 
@@ -131,6 +133,31 @@ export function SiteLinks({
   );
 }
 
+// The logo of an app opened from a link, over a soft light of its own colors.
+export function LinkedMark({ app }: { app: Parameters<typeof iconOf>[0] }) {
+  return (
+    <span className="linked-mark">
+      <img src={iconOf(app)} alt="" aria-hidden="true" />
+      <img src={iconOf(app)} alt="" />
+    </span>
+  );
+}
+export function LinkedLogo({
+  share,
+  large,
+}: {
+  share: string;
+  large?: boolean;
+}) {
+  const app = useLinked()?.find((one) => one.share === share)?.app;
+  if (!app) return null;
+  return large ? (
+    <LinkedMark app={app} />
+  ) : (
+    <img className="linked-logo" src={iconOf(app)} alt="" />
+  );
+}
+
 export function References({
   items,
   remove,
@@ -143,7 +170,11 @@ export function References({
     <div className="references">
       {items.map((item, i) => (
         <span key={i} title={item.label + "\n" + item.text}>
-          <Icon html={icons[item.kind]} />
+          {item.share ? (
+            <LinkedLogo share={item.share} />
+          ) : (
+            <Icon html={icons[item.kind]} />
+          )}
           <span>{item.label}</span>
           {remove && (
             <button

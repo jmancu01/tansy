@@ -48,6 +48,7 @@ globalThis.__ui = (() => {
       if (i >= 25 || ((!surface || contrast(c, surface) >= 3) && contrast(c, on) >= 4.5)) return [c, on];
     }
   };
+  const colourful = hex => Math.max(...rgb(hex)) - Math.min(...rgb(hex)) > 16;
   const RADIUS = { square: [4, 6, 8, 6], soft: [6, 10, 14, 10], round: [8, 12, 18, 99] };
   const DENSITY = { compact: ['32px', '26px', '12px'], regular: ['36px', '30px', '13px'], roomy: ['42px', '34px', '14px'] };
   const MODES = ['light', 'dark', 'auto'];
@@ -64,9 +65,11 @@ globalThis.__ui = (() => {
     el.classList.add('ui');
     el.dataset.mode = t.mode || 'light';
     const [l, d] = t.accent ? [readable(t.accent, '#ffffff', 0), readable(t.accent, '#171717', 255)] : [];
-    set('--accent', l && `light-dark(${l[0]}, ${d[0]})`); set('--on-accent', l && `light-dark(${l[1]}, ${d[1]})`);
+    // A brand in black or white has no colour that shows on both surfaces: it gets the system's own ink, which turns with the mode.
+    const plain = t.accent && !colourful(t.accent) && Math.min(contrast(t.accent, '#ffffff'), contrast(t.accent, '#171717')) < 1.5;
+    set('--accent', plain ? 'light-dark(#161616, #fff)' : l && `light-dark(${l[0]}, ${d[0]})`); set('--on-accent', plain ? 'light-dark(#fff, #111)' : l && `light-dark(${l[1]}, ${d[1]})`);
     // A filled button only needs a readable label, so it keeps the exact accent.
-    const fill = t.accent && readable(t.accent);
+    const fill = t.accent && !plain && readable(t.accent);
     set('--solid', fill && fill[0]); set('--on-solid', fill && fill[1]);
     ['--r-s', '--r-m', '--r-l', '--r-control'].forEach((k, i) => set(k, t.radius && RADIUS[t.radius][i] + 'px'));
     ['--h', '--h-s', '--t-m'].forEach((k, i) => set(k, t.density && DENSITY[t.density][i]));

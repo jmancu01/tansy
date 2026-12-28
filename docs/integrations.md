@@ -10,7 +10,7 @@ The worker checks capabilities and request schemas before calling the service. I
 
 ## Personal apps
 
-In the full extension, **Customize** copies the app into the library. The copy uses the linked app's session. Tansy asks before every write and again before running with additional capabilities. Signing out of the original app ends the copy's access until the next sign-in.
+In the full extension, **Actions** opens [what the person can add to the app](app-links.md#ideas), and **Edit a copy** copies it into the library. The copy uses the linked app's session. Tansy asks before every write and again before running with additional capabilities. Signing out of the original app ends the copy's access until the next sign-in.
 
 Existing local connections keep their approved actions and their original authentication method. Reconnect them in Settings. A session connection still needs a signed-in tab, and credentials held by the local connector still need the connector. The public builder can select existing actions. Provider discovery, schema generation and adding a new provider are outside this build.
 

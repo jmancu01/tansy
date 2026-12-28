@@ -141,6 +141,7 @@ export function brandSession({
   return {
     // The person agreed to the app by signing in, to any of its services.
     active: async () => (await connected()).length > 0,
+    signedIn: (service: string) => linkOf(service).runtime.signedIn(),
     // A sign-in is open: they are agreeing to what the app is now.
     asking: () => signingIn > 0,
     signOut,

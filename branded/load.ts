@@ -1,9 +1,13 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseTool } from "../extension/parse.js";
 import { checkOperation, record } from "../shared/integrations/validate";
 import {
   check,
+  describeIdea,
+  ideaFile,
+  ideaLimit,
   link,
   packageLimit,
   pageAccess,
@@ -24,7 +28,7 @@ export const readBrand = (folder: string) => {
 function readHtml(folder: string, name: unknown) {
   check(
     text(name, 100) && basename(name) === name,
-    'brand.json "app" must be the name of an HTML file.',
+    'An "app" in brand.json must be the name of an HTML file.',
   );
   const file = [folder, templates]
     .map((place) => join(place, name))
@@ -46,7 +50,9 @@ export function loadBrand(folder: string) {
     key,
     service,
     account,
+    notes,
     services,
+    ideas,
     ...brand
   } = readBrand(folder);
   check(link(createMore), 'brand.json "createMore" must be an HTTPS address.');
@@ -69,12 +75,18 @@ export function loadBrand(folder: string) {
       (Array.isArray(services) &&
         services.every(record) &&
         service === undefined &&
-        account === undefined),
-    'brand.json "services" must be a list, instead of "service" and "account".',
+        account === undefined &&
+        notes === undefined),
+    'brand.json "services" must be a list, instead of "service", "account" and "notes".',
   );
   const html = readHtml(folder, app);
   const page = visit === undefined ? undefined : readHtml(folder, visit);
-  const read = readPackage({
+  check(
+    ideas === undefined || (Array.isArray(ideas) && ideas.every(record)),
+    'brand.json "ideas" must be a list.',
+  );
+  const codes = new Map<string, string>();
+  const content = {
     ...brand,
     format: 1,
     icon: readFileSync(join(folder, "icon.svg"), "utf8"),
@@ -84,20 +96,35 @@ export function loadBrand(folder: string) {
       name: brand.name,
       ...(services
         ? {
-            services: services.map(({ service, account, actions }) => ({
+            services: services.map(({ service, account, notes, actions }) => ({
               service,
               operations: operations(actions),
               account,
+              notes,
             })),
           }
-        : { service, operations: operations("actions.json"), account }),
+        : { service, operations: operations("actions.json"), account, notes }),
       capabilities: parseTool(html).capabilities,
       ...pageAccess(html, page),
     },
-  });
+    // As in the brand itself, "app" names the file with the code.
+    ideas: ideas?.map(({ app, ...idea }) => {
+      if (app === undefined) return idea;
+      const html = readHtml(folder, app);
+      check(
+        text(html, ideaLimit),
+        `${app} takes up to ${ideaLimit / 1000} KB of HTML.`,
+      );
+      codes.set(String(idea.id), html);
+      const hash = createHash("sha256").update(html).digest("hex");
+      return { ...idea, app: { hash, ...describeIdea(html) } };
+    }),
+  };
+  const read = readPackage(content, true);
   const { id, name, description, version, site, access } = read.package;
   return {
     ...read,
+    codes,
     id,
     name,
     description,
@@ -109,12 +136,23 @@ export function loadBrand(folder: string) {
   };
 }
 
-// The one file a site serves for a link that opens this app in Tansy.
+// The files a site serves for a link that opens this app in Tansy: the app, and
+// the code of each idea that has some.
 export function packBrand(folder: string) {
-  const text = JSON.stringify(loadBrand(folder).package, null, 2) + "\n";
+  const { package: app, codes } = loadBrand(folder);
+  const text = (value: object) => JSON.stringify(value, null, 2) + "\n";
+  const file = text(app);
   check(
-    Buffer.byteLength(text) <= packageLimit,
+    Buffer.byteLength(file) <= packageLimit,
     `The packaged app takes up to ${packageLimit / 1000} KB.`,
   );
-  return text;
+  return {
+    app: file,
+    ideas: Object.fromEntries(
+      [...codes].map(([id, html]) => [
+        ideaFile(id),
+        text({ format: 1, id, html }),
+      ]),
+    ),
+  };
 }
