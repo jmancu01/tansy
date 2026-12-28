@@ -466,12 +466,16 @@ async function journey(light) {
     await linked.until(signedOut);
     await tab.until("window.answer");
     assert.deepEqual(await tab.ev("answer"), { ok: true });
-    assert.equal(await linked.ev(text("title")), "Welcome to Harbor Notes");
+    assert.equal(await linked.ev(text("title")), "Harbor Notes");
     assert.equal(
       await linked.ev(text("subtitle")),
-      "Send a note to your Harbor team from any page. It can read and change your Harbor data and read the business open in Google Maps.",
+      "Send a note to your Harbor team from any page.",
     );
-    assert.equal(await linked.ev(text("sign-in")), "Sign in to Harbor Notes");
+    assert.deepEqual(await linked.ev(can), [
+      "Read and change your Harbor data",
+      "Read the business open in Google Maps",
+    ]);
+    assert.equal(await linked.ev(text("sign-in")), "Sign in");
     assert.equal(
       await linked.ev("document.querySelectorAll('#start button').length"),
       1,
@@ -624,7 +628,7 @@ async function journey(light) {
       await linked.ev(items),
       light
         ? ["Change team", "Sign out", "Remove"]
-        : ["Change team", "Open Tansy", "Sign out", "Remove"],
+        : ["Change team", "Edit a copy", "Sign out", "Remove"],
     );
     if (shots) {
       await linked.ev("document.querySelector('[aria-label=Menu]').click()");
@@ -679,7 +683,7 @@ async function journey(light) {
 
     // ---------- the person's own version follows Tansy's rules ----------
     if (!light) {
-      await linked.ev(click("copy"));
+      await linked.ev(click("own"));
       await panel.until("!document.getElementById('linked')");
       await panel.until("!!document.querySelector('#msg')");
       await panel.until(
@@ -692,11 +696,19 @@ async function journey(light) {
         [["My Harbor Notes", "chat"]],
       );
       assert.equal(integrations.harbor.app, "harbor-1");
-      // Customize again, before any change, opens the same copy.
+      // Another copy, before any change, opens the same one.
       const [{ id }] = appCatalog.apps;
       await openApps();
       await press2("[aria-label='More for Harbor Notes']");
       await press2("#toolMenu [data-edit]");
+      // It has no ideas, and its actions list what the person made with it.
+      await panel.until(
+        "document.querySelector('.ideas-list b')?.textContent === 'My Harbor Notes'",
+      );
+      await press2("[aria-label='Open Harbor Notes']");
+      await panel.until("!!document.getElementById('linked')");
+      await linked.until("!document.getElementById('tabs').hidden");
+      await linked.ev(click("own"));
       await panel.until("!!document.querySelector('#msg')");
       assert.deepEqual(
         (await stored()).appCatalog.apps.map((app) => app.id),
@@ -797,9 +809,7 @@ async function journey(light) {
     }
     await linked.ev(click("sign-in"));
     // The service moved its sign-in, so the person signs in again.
-    await linked.until(
-      `${text("title")} === "Welcome to Harbor Notes" && ${signedOut}`,
-    );
+    await linked.until(`${text("title")} === "Harbor Notes" && ${signedOut}`);
     assert.equal((await stored())["linked:harbor-1"].app.version, "3.0.0");
     await linked.ev(click("sign-in"));
     await app(
@@ -839,9 +849,7 @@ async function journey(light) {
       `location.pathname === "/a/pier_22" && ${text("open")}.startsWith("Open")`,
     );
     await press(tab);
-    await linked.until(
-      `${signedOut} && ${text("title")} === "Welcome to Pier Notes"`,
-    );
+    await linked.until(`${signedOut} && ${text("title")} === "Pier Notes"`);
     await shoot("9-second-business");
     await linked.ev(click("sign-in"));
     await linked.until("!document.getElementById('choose').hidden");
@@ -857,7 +865,6 @@ async function journey(light) {
     if (light)
       assert.deepEqual(await linked.ev(items), [
         "Change team",
-        "Your apps",
         "Sign out",
         "Remove",
       ]);
@@ -874,9 +881,13 @@ async function journey(light) {
       error: "This app is not available right now.",
     });
     await linked.until(`${text("title")} === "This app did not open"`);
-    assert.deepEqual(await linked.ev(items), [
+    assert.deepEqual(await linked.ev(items), []);
+    assert.equal(
+      await linked.ev(
+        "document.getElementById('leave').getAttribute('aria-label')",
+      ),
       light ? "Your apps" : "Open Tansy",
-    ]);
+    );
     assert.equal((await stored())["linked:bad-app"], undefined);
     await shoot("10-unavailable");
     await linked.ev(click("leave"));
@@ -947,7 +958,7 @@ async function journey(light) {
       const pilot = await app(connected);
       assert.equal(await pilot.ev(text("connection")), "Docks · 0 sent");
       assert.equal(
-        await linked.ev("document.getElementById('copy').hidden"),
+        await linked.ev("document.getElementById('tabs').hidden"),
         false,
       );
       await linked.ev(click("leave"));
@@ -1064,6 +1075,7 @@ const fill = (app, value) =>
   app.ev(
     `(e=>{e.value=${JSON.stringify(value)};for(const type of ["input","change"])e.dispatchEvent(new Event(type,{bubbles:true}))})(document.getElementById("text"))`,
   );
+const can = "[...document.querySelectorAll('#can li')].map(b=>b.textContent)";
 const items =
   "[...document.querySelectorAll('#bar [data-part=list] button')].filter(b=>!b.hidden).map(b=>b.textContent.trim())";
 
@@ -1226,7 +1238,7 @@ async function updatesJourney() {
       await linked.ev("document.querySelectorAll('iframe').length"),
       0,
     );
-    assert.deepEqual(await linked.ev(items), ["Open Tansy", "Remove"]);
+    assert.deepEqual(await linked.ev(items), ["Remove"]);
     const off = await stored();
     assert.equal(off["linked:" + share].app.html, "");
     assert.doesNotMatch(JSON.stringify(off["linked:" + share]), /<script>/);
@@ -1269,11 +1281,11 @@ async function updatesJourney() {
     await self.press();
     await linked.until(`${text("title")} === "This app is turned off"`);
     await self.shoot("3-never-added");
-    assert.deepEqual(await linked.ev(items), ["Open Tansy"]);
+    assert.deepEqual(await linked.ev(items), []);
     assert.equal(await record(), undefined);
     served[share] = versioned("3.0.7");
     await self.reload();
-    await linked.until(`${text("title")} === "Welcome to Harbor Notes"`);
+    await linked.until(`${text("title")} === "Harbor Notes"`);
   } finally {
     await chrome.close();
   }
@@ -1312,10 +1324,10 @@ document.body.dataset.tabs = await tk.chrome.tabs.query({}).then(() => "seen", e
   const { chrome, worker, linked, stored } = self;
   try {
     await linked.until(signedOut);
-    assert.match(
-      await linked.ev(text("subtitle")),
-      /read and change pages on people\.localhost, and open those pages and go through them on its own\.$/,
-    );
+    assert.deepEqual((await linked.ev(can)).slice(-2), [
+      "Read and change pages on people.localhost",
+      "Open those pages and go through them on its own",
+    ]);
     await self.shoot("1-sign-in");
     let app = await enterTeam(self);
     const tabs = (path, ...args) =>
@@ -1634,7 +1646,7 @@ async function servicesJourney() {
       );
     assert.deepEqual(await linked.ev(items), [
       "Change Harbor team",
-      "Open Tansy",
+      "Edit a copy",
       "Disconnect Pier",
       "Disconnect Harbor",
       "Sign out",
@@ -1700,8 +1712,13 @@ async function servicesJourney() {
     // ---------- the first screen has a button for each ----------
     assert.equal(
       await linked.ev(text("subtitle")),
-      "Send a note to your Harbor team from any page. It can read your Pier data, read and change your Harbor data, and read the business open in Google Maps.",
+      "Send a note to your Harbor team from any page.",
     );
+    assert.deepEqual(await linked.ev(can), [
+      "Read your Pier data",
+      "Read and change your Harbor data",
+      "Read the business open in Google Maps",
+    ]);
     assert.deepEqual(
       await linked.ev(
         "[...document.querySelectorAll('#start button')].map(b=>b.textContent.trim())",
@@ -1717,7 +1734,7 @@ async function servicesJourney() {
     await linked.until(`${missing} === "Pier is not connected."`);
 
     // ---------- the person's own version uses both ----------
-    await linked.ev(click("copy"));
+    await linked.ev(click("own"));
     await self.panel.until("!document.getElementById('linked')");
     await self.panel.until("!!document.querySelector('#msg')");
     const { integrations } = await stored();
@@ -1754,11 +1771,14 @@ async function servicesJourney() {
       `location.pathname === "/a/free-1" && ${text("open")}.startsWith("Open")`,
     );
     await self.press();
-    await linked.until(`${text("title")} === "Welcome to Free Tool"`);
+    await linked.until(`${text("title")} === "Free Tool"`);
     assert.equal(
       await linked.ev(text("subtitle")),
-      "Counts what a page shows. It can read and change pages on people.localhost.",
+      "Counts what a page shows.",
     );
+    assert.deepEqual(await linked.ev(can), [
+      "Read and change pages on people.localhost",
+    ]);
     assert.deepEqual(
       await linked.ev(
         "[...document.querySelectorAll('#start button')].map(b=>b.textContent.trim())",
@@ -1783,7 +1803,7 @@ async function servicesJourney() {
     const signIns = await worker.ev("signIns.length");
     await linked.ev(click("sign-in"));
     await self.app(`${text("version")} === "1.0.0"`);
-    assert.deepEqual(await linked.ev(items), ["Open Tansy", "Remove"]);
+    assert.deepEqual(await linked.ev(items), ["Edit a copy", "Remove"]);
     assert.equal((await stored())["linked:free-1:app:opened"], "1.0.0");
     await self.reload();
     await self.app(`${text("version")} === "1.0.0"`);
@@ -1820,9 +1840,7 @@ async function servicesJourney() {
     await self.reload();
     await linked.until(`${text("title")} === "Free Tool has an update"`);
     await linked.ev(click("sign-in"));
-    await linked.until(
-      `${signedOut} && ${text("sign-in")} === "Sign in to Free Tool"`,
-    );
+    await linked.until(`${signedOut} && ${text("sign-in")} === "Sign in"`);
   } finally {
     await chrome.close();
   }
@@ -1874,9 +1892,9 @@ async function pagesJourney() {
     const limited = "!document.getElementById('limited').hidden";
 
     await linked.until(signedOut);
-    assert.match(
-      await linked.ev(text("subtitle")),
-      /read and change pages on people\.example\.$/,
+    assert.equal(
+      (await linked.ev(can)).at(-1),
+      "Read and change pages on people.example",
     );
     assert.equal(await linked.ev(limited), false);
     await linked.ev(click("sign-in"));
@@ -2115,7 +2133,12 @@ document.body.dataset.fleet = boats + ":" + notes.length;</script>`,
     path: "/boats",
     output: {},
   };
-  const with_ = (...ideas) => changed((app) => (app.ideas = ideas));
+  const limits = "The whole team shares ten calls a day.";
+  const with_ = (...ideas) =>
+    changed((app) => {
+      app.ideas = ideas;
+      app.access.notes = limits;
+    });
   served[share] = with_(dock("1.0.0"), product);
   served["boats-1"] = boats({
     "boats.all": { ...boatsList, id: "boats.all", path: "/all" },
@@ -2133,7 +2156,9 @@ document.body.dataset.fleet = boats + ":" + notes.length;</script>`,
   });
   const { chrome, linked, panel, stored } = self;
   const titles =
-    "[...document.querySelectorAll('#library b')].map(b=>b.textContent)";
+    "[...document.querySelectorAll('.ideas-list b')].map(b=>b.textContent)";
+  const groups =
+    "[...document.querySelectorAll('.ideas-list h2')].map(b=>b.textContent)";
   const apps = async () => (await stored()).appCatalog?.apps ?? [];
   const go = async (selector) => {
     const node = `document.querySelector(${JSON.stringify(selector)})`;
@@ -2141,7 +2166,7 @@ document.body.dataset.fleet = boats + ":" + notes.length;</script>`,
     await panel.ev(node + ".click()");
   };
   const openIdeas = async () => {
-    await linked.until("!document.getElementById('copy').hidden");
+    await linked.until("!document.getElementById('tabs').hidden");
     await linked.ev(click("copy"));
     await panel.until("!document.getElementById('linked')");
     await panel.until("!!document.getElementById('customize')");
@@ -2165,12 +2190,12 @@ document.body.dataset.fleet = boats + ":" + notes.length;</script>`,
     await linked.ev("document.querySelectorAll('#choices button')[1].click()");
     await panel.until("!document.getElementById('linked')");
     await panel.until("!!document.getElementById('customize')");
-    const own = "Your own Harbor Notes";
     assert.deepEqual(await panel.ev(titles), [
       "Notes on people",
       product.title,
-      own,
     ]);
+    // What is ready and what a chat builds are told apart.
+    assert.deepEqual(await panel.ev(groups), ["Ready to add", "Build in chat"]);
     assert.deepEqual(await apps(), []);
     await self.shoot("1-first");
 
@@ -2192,8 +2217,12 @@ document.body.dataset.fleet = boats + ":" + notes.length;</script>`,
     assert.deepEqual(await panel.ev(titles), [
       "Notes on people",
       product.title,
-      own,
     ]);
+    assert.deepEqual(await panel.ev(groups), ["Your actions", "Build in chat"]);
+    // The message names the website.
+    await panel.until(
+      "document.getElementById('toasts').innerText.includes('On. Open or reload people.localhost.')",
+    );
     await self.shoot("3-added");
     await visit("1.0.0:0");
     assert.deepEqual(taken, ["idea-dock.json"]);
@@ -2206,8 +2235,23 @@ document.body.dataset.fleet = boats + ":" + notes.length;</script>`,
       "!!document.querySelector(\"[aria-label='Pause Notes on people']\")",
     );
 
-    // ---------- a newer version arrives alone ----------
+    // ---------- the two tabs, with the panel as it was ----------
     await back();
+    const notes = await self.app(connected);
+    await fill(notes, "Half a note");
+    await openIdeas();
+    await back();
+    assert.equal(
+      await notes.ev("document.getElementById('text').value"),
+      "Half a note",
+    );
+    assert.equal(
+      await linked.ev("document.getElementById('tabs').value"),
+      "app",
+    );
+    await fill(notes, "");
+
+    // ---------- a newer version arrives alone ----------
     await self.app(connected);
     served[share] = with_(dock("1.1.0"), product);
     await self.reload();
@@ -2276,6 +2320,8 @@ document.body.dataset.fleet = boats + ":" + notes.length;</script>`,
       true,
     );
     await self.shoot("5-chat");
+    // What the service says about its limits is there for any chat that uses it.
+    assert.equal((await stored()).integrations.harbor.notes, limits);
     // It goes on in the page it is for.
     const other = await chrome.open(person("eva"));
     await chrome.cdp("Page.bringToFront", {}, other.sessionId);
@@ -2332,15 +2378,28 @@ document.body.dataset.fleet = boats + ":" + notes.length;</script>`,
     await panel.until(
       "!document.querySelector(\"[aria-label^='Connect Pier Boats']\")",
     );
+    // An app without ideas has its own actions and chat all the same.
+    await go("[aria-label='Back to apps']");
+    await go("[aria-label='More for Pier Boats']");
+    await go("#toolMenu [data-edit]");
+    await panel.until(
+      "document.querySelector('.ideas-list h1')?.textContent === 'Pier Boats'",
+    );
+    assert.deepEqual(await panel.ev(titles), []);
+    await self.shoot("8-no-ideas");
+    await go("#customize");
+    await panel.until(
+      "document.querySelector('.greet')?.textContent === 'Customize Pier Boats'",
+    );
+    await menu();
+    await lists("Boats and notes");
     // Its app does not have the action yet, and says so.
     await go("[aria-label^='Add Boats and notes']");
     await says("needs “boats.list”, which Pier Boats does not have yet");
     assert.equal((await apps()).length, 2);
     // Nobody is asked about it: the person agreed to less than this.
     served["boats-1"] = boats({ "boats.list": boatsList });
-    await go("[aria-label^='Back to']");
-    await go("[aria-label='Menu'], [title='Menu']");
-    await go("button[title=Apps]");
+    await go("[aria-label='Back to apps']");
     await go("[aria-label='Open Pier Boats']");
     await linked.until(`${text("title")} === "Pier Boats has an update"`);
     await linked.ev(click("sign-in"));

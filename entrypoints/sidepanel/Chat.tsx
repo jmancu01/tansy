@@ -1736,7 +1736,7 @@ export function ChatView({
             <div className="empty">
               {!blocked && app?.surface !== "panel" && (
                 <h1 className="greet">
-                  {about && <LinkedLogo share={about.share!} />}
+                  {about && <LinkedLogo share={about.share!} large />}
                   <span>
                     {app
                       ? "Edit " + app.name

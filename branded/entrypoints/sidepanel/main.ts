@@ -54,9 +54,18 @@ function start(
   action: string,
   go: Action["go"],
   more: Action[] = [],
+  can: string[] = [],
 ) {
   get("title").textContent = title;
   get("subtitle").textContent = subtitle;
+  get("can").hidden = !can.length;
+  get("can").replaceChildren(
+    ...can.map((text) => {
+      const line = document.createElement("li");
+      line.textContent = text;
+      return line;
+    }),
+  );
   get("sign-in").textContent = action;
   get("sign-in").onclick = () => go(get("sign-in"));
   get("more").replaceChildren(...more.map((action) => button(action, big)));
@@ -105,7 +114,8 @@ const opened = await send({ type: "open" });
 get("bar").hidden = !own;
 get("leave").hidden =
   !own || (light && opened.ok && !(opened.result as Opened).others);
-if (light) get("leave").textContent = "Your apps";
+const home = light ? "Your apps" : "Open Tansy";
+get("leave").setAttribute("aria-label", home);
 get("leave").onclick = () => void inWindow("leave");
 if (opened.ok && (opened.result as Off).off) ended(opened.result as Off);
 else if (opened.ok) run(opened.result as Opened);
@@ -146,7 +156,7 @@ function ended({ shell, rev }: Off) {
   start(
     `${shell?.name ?? "This app"} is turned off`,
     shell ? "What you saved stays in Chrome until you remove it." : "",
-    get("leave").textContent!,
+    home,
     () => void inWindow("leave"),
   );
   get("start").hidden = false;
@@ -154,7 +164,7 @@ function ended({ shell, rev }: Off) {
   follow(rev);
 }
 
-function run({ shell, app, update, hosts, rev, ask, ideas }: Opened) {
+function run({ shell, app, update, hosts, rev, ask }: Opened) {
   const { name, services } = shell;
   type Service = (typeof services)[number];
   const several = services.length > 1;
@@ -243,7 +253,7 @@ function run({ shell, app, update, hosts, rev, ask, ideas }: Opened) {
     get("app").hidden = !open;
     get("bar").hidden = !own && !open;
     get("sign-out").hidden = !open || !services.length;
-    get("copy").hidden = !own || !open || light;
+    get("tabs").hidden = get("own").hidden = !own || !open || light;
     get("message").textContent = message;
     get("message").dataset.tone = tone;
     if (open !== !!frame) {
@@ -327,11 +337,10 @@ function run({ shell, app, update, hosts, rev, ask, ideas }: Opened) {
     ]);
     if (mine !== turn || (services.length && !connected.size)) return;
     if (!found[0]) {
-      const offer = welcome && inWindow("ideas", { first: true });
+      // This panel may give its place to them, and waits behind as it is.
+      if (welcome) await inWindow("ideas", { first: true });
       welcome = false;
-      const reply = offer && (await offer);
-      // This panel gives its place to them.
-      if (reply && reply.ok && reply.result) return;
+      if (mine !== turn) return;
       return show(true);
     }
     const { service, answer } = found[0];
@@ -430,8 +439,17 @@ function run({ shell, app, update, hosts, rev, ask, ideas }: Opened) {
   get("sign-out").onclick = () => void send({ type: "signOut" });
   get("create").onclick = () =>
     void browser.tabs.create({ url: shell.createMore! });
+  // The other half of the app: what the person has added to Tansy with it. This
+  // page waits behind that screen, so it goes back to its own tab.
+  const tabs = get<HTMLElement & { value: string }>("tabs");
   get("copy").onclick = async () => {
-    const reply = await inWindow(ideas ? "ideas" : "copy");
+    const reply = await inWindow("ideas");
+    tabs.value = "app";
+    if (!reply.ok)
+      ui.toast("Tansy did not answer. Try again.", { tone: "danger" });
+  };
+  get("own").onclick = async () => {
+    const reply = await inWindow("copy");
     if (!reply.ok)
       ui.toast(reply.error || "The copy was not saved. Try again.", {
         tone: "danger",
@@ -482,24 +500,25 @@ function run({ shell, app, update, hosts, rev, ask, ideas }: Opened) {
     );
     return show(false);
   }
-  const about = [shell.description, shell.can].filter(Boolean).join(" ");
+  const { description: about, can } = shell;
   if (ask) {
     // No sign-in will ask, so this screen does.
-    start(`Welcome to ${name}`, about, `Open ${name}`, async () => {
+    const open = async () => {
       if (!(await allow(hosts))) return refused();
       await send({ type: "agree", rev });
       again();
-    });
+    };
+    start(name, about, `Open ${name}`, open, [], can);
     return show(false);
   }
   const [first, ...rest] = services.map((service) => ({
-    text: several ? `Connect ${service.name}` : `Sign in to ${name}`,
+    text: several ? `Connect ${service.name}` : "Sign in",
     go: (button: HTMLElement) => {
       get("message").textContent = "";
       void ui.busy(button, signIn(service));
     },
   }));
-  if (first) start(`Welcome to ${name}`, about, first.text, first.go, rest);
+  if (first) start(name, about, first.text, first.go, rest, can);
   void send({ type: "signedIn" }).then(async (reply) => {
     for (const id of reply.ok ? (reply.result as string[]) : [])
       connected.add(id);

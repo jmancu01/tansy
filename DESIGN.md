@@ -15,7 +15,7 @@ belong to the tool, and any CSS a tool writes wins over the system without `!imp
 | `ui.js` | Behaviour. `__ui.mount(root, { theme })` wakes up everything inside, including parts added later. |
 | `registry.js` | Every part: how to write it, its options, what it is not for, an example. Feeds the docs, the chat and the tests. |
 | `code.js` | Colours the code in a block. |
-| `check.js` | `checkUI(html, icons)` lists mistakes in a tool and how to fix each one. |
+| `check.js` | `checkUI(html, icons)` lists mistakes in a tool and how to fix each one. The chat gets that list when it saves an app. |
 | `block.js`, `block.css` | The component block in a chat reply: preview, Customize, Code, Run. Claude and ChatGPT skins. `writingBlock` is the same block while the tool is being written: the code streams into a window the height of the preview that replaces it. |
 | `preview.html`, `preview.js` | Locked-down frame the block previews in. Gets markup, never the tool's script. |
 | `index.html` | All of it on one page. |
@@ -36,7 +36,9 @@ Why not custom elements: page tools run in Chrome's isolated world, where `custo
 The only knobs. They live in the tool's header, so a look survives edits, exports and the CLI folder:
 `"theme": {"accent":"#0e7a43","radius":"square|soft|round","density":"compact|regular|roomy","mode":"light|dark|auto"}`
 
-Any accent works: `ui.js` moves it until text on it reaches 4.5:1 and the shape reaches 3:1 against the surface.
+Any accent works: `ui.js` moves it until text on it reaches 4.5:1 and the shape reaches 3:1 against the surface. A black or white accent becomes the system's own ink, which turns with the mode.
+
+A tool never sets a token or a font in its CSS: every app has the same type, shapes and spacing, and only the accent tells one service from another. `checkUI` reports it as `own-look`.
 
 ## Colour
 Named by job. `light-dark()` holds both modes, so no part mentions dark mode.

@@ -3,6 +3,7 @@ import {
   agree,
   approve,
   check,
+  endAside,
   install,
   isShare,
   openLinked,
@@ -49,6 +50,7 @@ async function answer(
     case "ideas":
       return ideas?.(share, message.windowId, message.first) ?? false;
     case "leave":
+      await endAside(message.windowId);
       return show(message.windowId);
     case "remove":
       return remove(share);

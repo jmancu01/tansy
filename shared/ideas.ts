@@ -9,7 +9,7 @@ import { parseTool, withHeader } from "../extension/parse.js";
 import { readHtmlApps, type HtmlApp } from "./catalog";
 import type { Reference } from "./chat/references";
 import { actionTitle } from "./integrations/describe";
-import { adopt, integrations } from "./integrations/store";
+import { adopt, integrations, notesGuide } from "./integrations/store";
 import {
   check,
   connects,
@@ -18,7 +18,9 @@ import {
   isLinkedKey,
   linkedApps,
   offerOnce,
+  setAside,
   show,
+  themeOf,
   type Linked,
 } from "./linked";
 
@@ -90,7 +92,7 @@ async function connect(linked: Linked, idea?: Idea) {
 // ---------- in the library ----------
 // The title of the idea is the name of the app, in the colors of its business.
 function dress({ app }: Linked, { title, description }: Idea, html: string) {
-  const { theme = app.theme } = parseTool(html);
+  const { theme = themeOf(app) } = parseTool(html);
   return withHeader(html, { name: title, description, theme });
 }
 
@@ -173,6 +175,8 @@ export async function connectService(
   await show(windowId, next);
 }
 
+// Everything the person can add with an app. `first` is after a sign-in, when
+// only an app that has something ready opens it, and only once.
 export async function openIdeas(
   share: string,
   windowId: number,
@@ -186,13 +190,14 @@ export async function openIdeas(
     if (wait?.share === share) return openIdeas(wait.back, windowId);
   }
   const linked = await find(share);
-  if (!linked?.app.ideas) return false;
-  if (first && !(await offerOnce(share))) return false;
+  if (!linked) throw Error("This app was removed.");
+  if (first && !(linked.app.ideas && (await offerOnce(share)))) return false;
   // The panel shows them: see the handoff in main.tsx.
   await browser.storage.session.set({
     openIdeas: share,
     handoffWindow: windowId,
   });
+  await setAside(windowId, share);
   await show(windowId);
   return true;
 }
@@ -219,6 +224,7 @@ export async function ideaReference(
     label: app.name,
     text:
       `The user connected ${app.name} and wants to build something with it. ` +
-      `Connected integrations and their actions: ${JSON.stringify(list)}`,
+      `Connected integrations and their actions: ${JSON.stringify(list)}` +
+      all.map(({ service, notes }) => notesGuide(service.id, notes)).join(""),
   };
 }

@@ -20,6 +20,7 @@ import {
   readPackage,
 } from "../branded/app";
 import { appCalls } from "../branded/calls";
+import { actionsGuide } from "../shared/integrations/store";
 import { loadBrand, packBrand, readBrand } from "../branded/load";
 
 const harbor = resolve("tests/fixtures/brands/harbor");
@@ -121,6 +122,40 @@ test("a brand is packaged as one file that reads back the same", () => {
   }
 });
 
+test("a service can say what somebody who builds with it has to know", () => {
+  const folder = mkdtempSync(join(tmpdir(), "brand-"));
+  try {
+    cpSync(harbor, folder, { recursive: true });
+    const brand = readBrand(folder);
+    const pack = (notes: unknown) => {
+      writeFileSync(
+        join(folder, "brand.json"),
+        JSON.stringify({ ...brand, notes }),
+      );
+      return JSON.parse(packBrand(folder).app);
+    };
+    const notes = "The whole team shares ten calls a day.";
+    const app = pack(notes);
+    assert.equal(app.access.notes, notes);
+    assert.deepEqual(readPackage(app).package, app);
+    assert.equal(pack(undefined).access.notes, undefined);
+    for (const wrong of ["", 1, "x".repeat(2001)])
+      assert.throws(() => pack(wrong), /"notes"/);
+
+    // The chat reads it with the actions, as information.
+    const { service, operations } = app.access;
+    const guide = (more: object) =>
+      actionsGuide({
+        integration: { ...service, operations, ...more },
+        operations: Object.values(operations),
+      });
+    assert(guide({ notes }).includes(JSON.stringify(notes)));
+    assert(!guide({}).includes("What to know"));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test("a brand lists ideas, and packs the code of each one apart", () => {
   const folder = mkdtempSync(join(tmpdir(), "brand-"));
   try {
@@ -148,7 +183,7 @@ test("a brand lists ideas, and packs the code of each one apart", () => {
     };
     const { app, files } = pack(
       { ...dock, app: "dock.html" },
-      { ...mine, prompt },
+      { ...mine, icon: "user", prompt },
       { ...mine, id: "both", app: "dock.html", prompt },
     );
     const listed = {
@@ -160,7 +195,7 @@ test("a brand lists ideas, and packs the code of each one apart", () => {
     };
     assert.deepEqual(app.ideas, [
       { ...dock, app: listed },
-      { ...mine, prompt },
+      { ...mine, icon: "user", prompt },
       { ...mine, id: "both", prompt, app: listed },
     ]);
     assert(!JSON.stringify(app).includes("<p></p>"));
@@ -190,6 +225,7 @@ test("a brand lists ideas, and packs the code of each one apart", () => {
       [{ ...mine, version: "new", prompt }, /"version"/],
       [{ ...mine, title: "x".repeat(46), prompt }, /45 characters/],
       [{ ...mine, prompt: " " }, /prompt that is empty/],
+      [{ ...mine, icon: 1, prompt }, /"icon"/],
       [{ ...dock, app: "../dock.html" }, /HTML file/],
       [{ ...dock, app: "dock.html", services: [pier] }, /does not use it/],
       [{ ...mine, prompt, services: [{ id: "pier" }] }, /"share"/],

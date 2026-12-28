@@ -8,29 +8,32 @@
   </head>
   <body class="ui" data-mode="auto">
     <header id="bar" hidden>
-      <img class="logo" alt="" />
-      <b id="name"></b>
-      <button
-        id="copy"
-        data-ui="button"
-        data-variant="ghost"
-        data-size="small"
-        data-icon="edit"
-        hidden
-      >
-        Customize
-      </button>
+      <div class="side">
+        <button
+          id="leave"
+          data-ui="button"
+          data-variant="ghost"
+          data-icon="left"
+          aria-label="Open Tansy"
+          hidden
+        ></button>
+        <img class="logo" alt="" />
+        <b id="name"></b>
+      </div>
+      <div id="tabs" data-ui="segmented" data-value="app" hidden>
+        <button value="app">App</button>
+        <button id="copy" value="actions">Actions</button>
+      </div>
       <div data-ui="menu" data-align="end">
         <button
           data-ui="button"
           data-variant="ghost"
-          data-size="small"
           data-icon="more"
           aria-label="Menu"
         ></button>
         <div data-part="list">
           <button id="create" hidden>Create more with Tansy</button>
-          <button id="leave" hidden>Open Tansy</button>
+          <button id="own" hidden>Edit a copy</button>
           <button id="sign-out">Sign out</button>
           <button id="remove" hidden>Remove</button>
         </div>
@@ -48,6 +51,7 @@
       <img class="logo" alt="" />
       <h1 id="title"></h1>
       <p id="subtitle"></p>
+      <ul id="can" hidden></ul>
       <button
         id="sign-in"
         data-ui="button"

@@ -3,6 +3,7 @@ import { PARTS } from './registry.js';
 // Finds interface mistakes in a tool's markup and says how to fix each one. Works on text, so it runs in
 // the extension, in the CLI and in tests. It never blocks a tool: ui.js already makes most of these safe.
 const NAMES = new Map(PARTS.filter(p => !p.tag && !p.attr && !p.js).map(p => [p.name, p]));
+const TOKEN = /^--(bg|surface|inset|fill|fill-press|ink|ink-2|line|edge|mark|solid|on-solid|accent|on-accent|ok|warn|danger|ring|raised|float|r-(s|m|l|control)|h|h-s|s[1-5]|t-(s|m|l|xl)|sans|mono)$/;
 const VARIANT_HOME = { variant: 1, size: 1, tone: 1, gap: 1, align: 1, side: 1, cols: 1, from: 1 };
 
 export function checkUI(html, icons) {
@@ -37,7 +38,11 @@ export function checkUI(html, icons) {
   const view = body.replace(/<dialog\b[\s\S]*?<\/dialog\s*>/gi, '');
   const primaries = (view.match(/<(?:button|a)\b[^>]*(?:data-variant="primary"|class="[^"]*\bprimary\b)/gi) || []).length;
   if (primaries > 1 && !/data-part="panel"/.test(view)) add('one-primary', `${primaries} primary buttons in one view. Keep the most important one and remove data-variant from the rest.`);
-  const raw = css.replace(/url\([^)]*\)/g, '').match(/:[^;{}]*(#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|oklch)\()/i);
-  if (raw) add('raw-color', `The CSS uses a fixed colour (${raw[1]}), which breaks dark mode and themes. Use a variable such as --ink, --surface, --line or --accent.`);
+  // Declarations only: a selector such as :is(#add) is no colour.
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\/|url\([^)]*\)/g, '').matchAll(/[{;]\s*([\w-]+)\s*:([^;{}]*)(?=[;}])/g)].map(([, name, value]) => ({ name, value }));
+  const raw = rules.map(r => /#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(/i.exec(r.value)?.[0]).find(Boolean);
+  if (raw) add('raw-color', `The CSS uses a fixed colour (${raw}), which breaks dark mode and themes. Use a variable such as --ink, --surface, --line or --accent.`);
+  const own = rules.find(r => TOKEN.test(r.name) || (/^font(-family)?$/.test(r.name) && !/var\(--(sans|mono)\)|inherit/.test(r.value)));
+  if (own) add('own-look', `The CSS sets ${own.name}, so this app looks unlike the others. Remove it: the parts bring their shape, type and colour, and "theme" in the header is the only place to change them.`);
   return found;
 }

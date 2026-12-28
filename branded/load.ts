@@ -50,6 +50,7 @@ export function loadBrand(folder: string) {
     key,
     service,
     account,
+    notes,
     services,
     ideas,
     ...brand
@@ -74,8 +75,9 @@ export function loadBrand(folder: string) {
       (Array.isArray(services) &&
         services.every(record) &&
         service === undefined &&
-        account === undefined),
-    'brand.json "services" must be a list, instead of "service" and "account".',
+        account === undefined &&
+        notes === undefined),
+    'brand.json "services" must be a list, instead of "service", "account" and "notes".',
   );
   const html = readHtml(folder, app);
   const page = visit === undefined ? undefined : readHtml(folder, visit);
@@ -94,13 +96,14 @@ export function loadBrand(folder: string) {
       name: brand.name,
       ...(services
         ? {
-            services: services.map(({ service, account, actions }) => ({
+            services: services.map(({ service, account, notes, actions }) => ({
               service,
               operations: operations(actions),
               account,
+              notes,
             })),
           }
-        : { service, operations: operations("actions.json"), account }),
+        : { service, operations: operations("actions.json"), account, notes }),
       capabilities: parseTool(html).capabilities,
       ...pageAccess(html, page),
     },

@@ -9,7 +9,7 @@ import { useLibrary } from "./library";
 import { command } from "./tool-store";
 import { I } from "../../extension/kit.js";
 import { type SiteApp } from "../../shared/catalog";
-import { copyLinked, removeWithConnection } from "../../shared/linked-copy";
+import { removeWithConnection } from "../../shared/linked-copy";
 import {
   iconOf,
   isLinkedKey,
@@ -142,10 +142,7 @@ function LibraryList(
           if (isLinkedKey(key)) {
             const share = key.slice(linkedKey("").length);
             const windowId = (await browser.windows.getCurrent()).id!;
-            if (action === "edit") {
-              if (!(await openIdeas(share, windowId)))
-                await copyLinked(share, windowId);
-            }
+            if (action === "edit") await openIdeas(share, windowId);
             else if (action === "delete") await removeWithConnection(share);
             else await show(windowId, share);
             return;

@@ -133,10 +133,29 @@ export function SiteLinks({
   );
 }
 
-// The logo of an app opened from a link, while the person has it.
-export function LinkedLogo({ share }: { share: string }) {
+// The logo of an app opened from a link, over a soft light of its own colors.
+export function LinkedMark({ app }: { app: Parameters<typeof iconOf>[0] }) {
+  return (
+    <span className="linked-mark">
+      <img src={iconOf(app)} alt="" aria-hidden="true" />
+      <img src={iconOf(app)} alt="" />
+    </span>
+  );
+}
+export function LinkedLogo({
+  share,
+  large,
+}: {
+  share: string;
+  large?: boolean;
+}) {
   const app = useLinked()?.find((one) => one.share === share)?.app;
-  return app ? <img className="linked-logo" src={iconOf(app)} alt="" /> : null;
+  if (!app) return null;
+  return large ? (
+    <LinkedMark app={app} />
+  ) : (
+    <img className="linked-logo" src={iconOf(app)} alt="" />
+  );
 }
 
 export function References({

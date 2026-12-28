@@ -111,7 +111,17 @@ The script can use `tk.log`, `tk.store` and the operations that read. An operati
 
 ## Ideas
 
-An app can list ideas: things the person can add to Tansy once it is connected, such as its data inside another website. They open after the first sign-in, and later from **Customize**. Each one has a title and a description, and one of these or both:
+Every connected app has a screen of **Actions**, beside the app in its bar and in the menu of **Apps**. It has up to three groups, and **Customize in chat** below them:
+
+| Group | What it lists |
+|---|---|
+| **Your actions** | What the person added or built on the service. Each one can be turned on and off there |
+| **Ready to add** | Ideas that bring an app |
+| **Build in chat** | Ideas that bring a text for the chat |
+
+**Customize in chat** opens an empty chat about the app, with its logo, to build anything else. It is there for every app, also for one without ideas. The chat knows the actions of the service and its [`notes`](branded-extensions.md#add-a-brand), so it can design within a limit and tell the person about it.
+
+An app can list ideas: things the person can add to Tansy once it is connected, such as its data inside another website. They open after the first sign-in. Each one has a title and a description, and one of these or both:
 
 | It has | What the person gets |
 |---|---|
@@ -119,7 +129,7 @@ An app can list ideas: things the person can add to Tansy once it is connected, 
 | `prompt` | A chat with that text written, to build it from nothing |
 | Both | The ready app, and a chat with the text to adapt it |
 
-An idea that is added is an ordinary app of the library. It asks for its access when it starts, every write asks first, and the person can pause, change or delete it. The same screen lists it with whatever else they built on that service, and **Customize** there opens an empty chat about it, with the logo of the app.
+An idea that is added is an ordinary app of the library. It asks for its access when it starts, every write asks first, and the person can pause, change or delete it. An idea without an app can name an `icon` of the [design system](../DESIGN.md).
 
 **The package lists each idea and leaves out its code.** The listing has what the app asks for and a SHA-256 of its code. Tansy downloads `idea-<id>.json` only when somebody adds the idea or takes a newer version. It refuses code with another hash, or whose header differs from the listing in its surface, sites or capabilities.
 
@@ -185,7 +195,7 @@ Send `tansy:open` straight from the click. Chrome opens a side panel only for a 
 
 ## Use an app
 
-1. **Sign in**, or press **Open** when the app has no service. The screen names the app and says in one line what it can do. Tansy words that line from the access the app has.
+1. **Sign in**, or press **Open** when the app has no service. The screen names the app and lists what it can do. Tansy words that list from the access the app has.
 2. **Choose an account**, when the service has several.
 3. **Use it.** A write is sent when the user presses the app's own button, because the app is exactly the one the site published.
 
@@ -193,7 +203,9 @@ The menu has **Change workspace** (or the service's own word for it), **Open Tan
 
 Each window remembers what its panel shows, on every tab, since an app may work with other sites. A new window starts with the last choice made in any window.
 
-**Customize**, beside the menu, opens the [ideas](#ideas) of the app. **Your own …** there starts from the app itself. When it has no ideas, **Customize** does that at once: it saves a copy in the library under its own name and opens a chat to edit it. The copy follows Tansy's rules: it asks for access on Run and before every write. It calls each service with the sign-in of the app it comes from, so it needs no connector. It is a copy of the panel, without the script for every visit. When several apps use the same service, that is the last one copied. Editing it in chat needs an account or a model, as any other app does.
+**App** and **Actions**, in the bar, switch between the app and [what the person can add to it](#ideas). The app keeps its state meanwhile.
+
+**Edit a copy**, in the menu, starts from the app itself: it saves a copy in the library under its own name and opens a chat to edit it. The copy follows Tansy's rules: it asks for access on Run and before every write. It calls each service with the sign-in of the app it comes from, so it needs no connector. It is a copy of the panel, without the script for every visit. When several apps use the same service, that is the last one copied. Editing it in chat needs an account or a model, as any other app does.
 
 **Remove** signs out and deletes the app and its data from Chrome. The registration of the client at the service stays, as after **Sign out**. A copy stays in the library and answers `AUTH_EXPIRED` until the user opens the link and signs in again.
 

@@ -416,10 +416,15 @@ function Root({
       // Another screen, which leaves a running chat alone.
       if (typeof openIdeas === "string") {
         await browser.storage.session.remove(["openIdeas", "handoffWindow"]);
-        setView(({ screen }) => ({
+        setView((view) => ({
           screen: "ideas",
           share: openIdeas,
-          from: screen === "apps" ? "apps" : "chat",
+          from:
+            view.screen === "ideas"
+              ? view.from
+              : view.screen === "apps"
+                ? "apps"
+                : "chat",
         }));
         return;
       }

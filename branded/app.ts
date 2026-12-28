@@ -26,7 +26,7 @@ export type Shell = {
   createMore?: string; // only an extension of its own has it
   // Only in Tansy: the icon as an image address, and what the app can do.
   icon?: string;
-  can?: string;
+  can?: string[];
 };
 export type App = {
   name: string;
@@ -53,6 +53,9 @@ export type Connection = {
   service: Service;
   operations: Record<string, Operation>;
   account?: Account;
+  // What somebody who builds with the service has to know, such as a limit that
+  // a whole team shares. The chat reads it.
+  notes?: string;
 };
 // What the worker needs to answer the app. An app with one service can name it
 // here, as every package did at first. "services" holds any number, or none.
@@ -88,6 +91,7 @@ export type Idea = {
   version: string;
   title: string;
   description: string;
+  icon?: string; // for one without an app, which brings its own
   prompt?: string;
   app?: IdeaApp;
   // Services of other apps that it needs too.
@@ -222,7 +226,17 @@ function checkConnection(value: unknown): Connection {
     operations[key] = operation;
   }
   const account = checkAccount(value.account, operations);
-  return { service, operations, ...(account ? { account } : {}) };
+  const { notes } = value;
+  check(
+    notes === undefined || text(notes, 2000),
+    '"notes" of a service take up to 2,000 characters.',
+  );
+  return {
+    service,
+    operations,
+    ...(account ? { account } : {}),
+    ...(notes ? { notes } : {}),
+  };
 }
 function checkConnections(access: Record<string, unknown>) {
   const { services } = access;
@@ -230,7 +244,7 @@ function checkConnections(access: Record<string, unknown>) {
   check(
     Array.isArray(services) &&
       services.length <= 10 &&
-      ["service", "operations", "account"].every(
+      ["service", "operations", "account", "notes"].every(
         (field) => access[field] === undefined,
       ),
     '"services" is a list of up to 10, instead of "service".',
@@ -286,7 +300,8 @@ const serviceIn = (capability: string) => /^api:([^:]+):/.exec(capability)?.[1];
 
 function checkIdea(value: unknown, actions: Set<string>, own: string[]): Idea {
   check(record(value) && slug(value.id), "An idea needs an id like my-idea.");
-  const { id, version, title, description, prompt, app, services } = value;
+  const { id, version, title, description, icon, prompt, app, services } =
+    value;
   function says(valid: unknown, problem: string): asserts valid {
     check(valid, `Idea "${id}" ${problem}`);
   }
@@ -296,6 +311,7 @@ function checkIdea(value: unknown, actions: Set<string>, own: string[]): Idea {
     text(description, 132),
     'needs a "description" of up to 132 characters.',
   );
+  says(icon === undefined || text(icon, 40), 'has an "icon" that is no name.');
   says(app !== undefined || prompt !== undefined, "needs an app or a prompt.");
   says(
     prompt === undefined || text(prompt, 2000),
@@ -367,6 +383,7 @@ function checkIdea(value: unknown, actions: Set<string>, own: string[]): Idea {
     version,
     title,
     description,
+    ...(icon && !known ? { icon } : {}),
     ...(prompt === undefined ? {} : { prompt }),
     ...(known ? { app: known } : {}),
     ...(others.length ? { services: others } : {}),
@@ -458,7 +475,11 @@ export function readPackage(value: unknown, strict = false) {
     strict,
   );
   // Every package with one service has its fields in this order.
-  const { account, ...connection } = { account: undefined, ...used };
+  const { account, notes, ...connection } = {
+    account: undefined,
+    notes: undefined,
+    ...used,
+  };
   const known: Package = {
     format: 1,
     version,
@@ -477,6 +498,7 @@ export function readPackage(value: unknown, strict = false) {
       ...(sites ? { sites } : {}),
       ...(visits ? { visits } : {}),
       ...(account ? { account } : {}),
+      ...(notes ? { notes } : {}),
     } as Access,
     ...(ideas.length ? { ideas } : {}),
   };

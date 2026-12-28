@@ -69,8 +69,8 @@ try {
   const frames = () => panel.ev("document.querySelectorAll('iframe').length");
 
   await panel.until(signedOut);
-  assert.equal(await panel.ev(text("title")), "Welcome to Harbor Notes");
-  assert.equal(await panel.ev(text("sign-in")), "Sign in to Harbor Notes");
+  assert.equal(await panel.ev(text("title")), "Harbor Notes");
+  assert.equal(await panel.ev(text("sign-in")), "Sign in");
   assert.equal(
     await panel.ev("document.querySelectorAll('#start button').length"),
     1,
@@ -295,7 +295,7 @@ try {
   try {
     const { worker, panel } = pier;
     await panel.until(signedOut);
-    assert.equal(await panel.ev(text("title")), "Welcome to Pier Notes");
+    assert.equal(await panel.ev(text("title")), "Pier Notes");
     await worker.ev("signInWindow = 'approved'");
     await panel.ev(click("sign-in"));
     const app = await pier.app(connected);

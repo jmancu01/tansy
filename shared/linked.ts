@@ -12,6 +12,7 @@ import {
   type Access,
   type Idea,
   type Package,
+  type Theme,
 } from "../branded/app";
 import { light, type Off, type Opened } from "../branded/messages";
 import { hasOpenTabs } from "../branded/pages";
@@ -130,6 +131,7 @@ export async function panelSession(share: string, type?: string) {
 }
 
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const onItsOwn = "open those pages and go through them on its own";
 const everyVisit = (sites: string) => `change ${sites} on every visit`;
@@ -139,7 +141,7 @@ const dataOf = (doing: string, service: string) =>
   `${doing} your ${serviceName(service)} data`;
 
 // Worded from what the app may do, never by the app.
-function describe(access: Access) {
+function describe(access: Access): string[] {
   const { capabilities, sites, visits } = access;
   const parts = connections(access).flatMap(({ service: { id } }) => {
     const used = new Set(
@@ -161,7 +163,7 @@ function describe(access: Access) {
   if (sites) parts.push(`read and change pages on ${list(sites.map(pagesOf))}`);
   if (capabilities.includes("tabs")) parts.push(onItsOwn);
   if (visits) parts.push(everyVisit(list(visits.map(pagesOf))));
-  return parts.length ? `It can ${list(parts)}.` : "";
+  return parts.map(upper);
 }
 
 // Everything the person agrees to, each with its words. A service they do not
@@ -396,18 +398,22 @@ export async function openLinked(share: string): Promise<Opened | Off> {
   }
   const { app, update, rev } = linked;
   if (linked.disabled) {
-    const { name, theme } = app;
-    return { off: true, rev, shell: { name, theme, icon: iconOf(app) } };
+    const shell = { name: app.name, theme: themeOf(app), icon: iconOf(app) };
+    return { off: true, rev, shell };
   }
   // Turned on again with more access: there is no older code, and the screen
   // that asks for it runs none.
   const { shell, app: tool, hosts } = readPackage(app.html ? app : update!.app);
   return {
     rev,
-    shell: { ...shell, icon: iconOf(app), can: describe(app.access) },
-    app: tool,
+    shell: {
+      ...shell,
+      theme: themeOf(app),
+      icon: iconOf(app),
+      can: describe(app.access),
+    },
+    app: { ...tool, theme: themeOf(app) },
     ...(!signsIn(app) && !linked.agreed ? { ask: true } : {}),
-    ...(app.ideas && !light ? { ideas: true } : {}),
     ...(light ? { hosts, others: (await linkedApps()).length > 1 } : {}),
     ...(update
       ? {
@@ -420,6 +426,10 @@ export async function openLinked(share: string): Promise<Opened | Off> {
       : {}),
   };
 }
+// A business brings its accent. Inside Tansy the app is as light as the rest of
+// the panel. The light build is only a frame around the app.
+export const themeOf = ({ theme }: Package): Theme =>
+  light ? theme : { accent: theme.accent, mode: "light" };
 export const iconOf = ({ icon }: Package) =>
   "data:image/svg+xml," + encodeURIComponent(icon);
 
@@ -470,11 +480,33 @@ export async function show(windowId: number, share = "") {
   await browser.storage.session.set({ [choiceOf(windowId)]: share });
   await browser.storage.local.set({ [choice]: share });
 }
+// The app whose actions are on screen. Its panel waits behind them, with what
+// the person wrote in it.
+const asideOf = (windowId: number) => "linkedAside:" + windowId;
+export const setAside = (windowId: number, share: string) =>
+  browser.storage.session.set({ [asideOf(windowId)]: share });
+export const endAside = (windowId: number) =>
+  browser.storage.session.remove(asideOf(windowId));
+export async function aside(windowId: number) {
+  const key = asideOf(windowId);
+  return (await browser.storage.session.get(key))[key] as string | undefined;
+}
+export function onAsideEnd(windowId: number, share: string, ended: () => void) {
+  const changed = (
+    changes: Record<string, { oldValue?: unknown; newValue?: unknown }>,
+  ) => {
+    const change = changes[asideOf(windowId)];
+    if (change?.oldValue === share && !change.newValue) ended();
+  };
+  browser.storage.session.onChanged.addListener(changed);
+  return () => browser.storage.session.onChanged.removeListener(changed);
+}
 export const forget = (windowId: number) =>
-  browser.storage.session.remove(choiceOf(windowId));
+  browser.storage.session.remove([choiceOf(windowId), asideOf(windowId)]);
 export function onShown(windowId: number, changed: () => void) {
   browser.storage.session.onChanged.addListener((changes) => {
-    if (choiceOf(windowId) in changes) changed();
+    if (choiceOf(windowId) in changes || asideOf(windowId) in changes)
+      changed();
   });
 }
 

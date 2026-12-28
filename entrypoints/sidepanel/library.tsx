@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { openFrame, closeFrame, hasFrame } from "../../extension/frames.js";
+import { surfaceText } from "../../extension/library.js";
 import { toolIcon } from "../../extension/tool-icons.js";
 import { describeAccess } from "../../shared/integrations/describe";
 import { integrations } from "../../shared/integrations/store";
@@ -61,6 +62,10 @@ type Actions = Inventory & {
 const Library = createContext<Actions | null>(null);
 export const useLibrary = () => useContext(Library)!;
 
+const whereOf = (app?: CatalogApp) => {
+  const text = app && surfaceText(app);
+  return !text || text === "All websites" ? "a website" : text;
+};
 function appIcon(app?: CatalogApp) {
   try {
     const { icon, surface, art } = parseTool(app?.kind === "html" && app.html);
@@ -272,7 +277,7 @@ export function LibraryProvider({
         frame.hidden = !show;
         if (show) setViewer(id);
       } else if (result.surface === "page" && !result.tabs)
-        tell("On. Open or reload a matching website.");
+        tell(`On. Open or reload ${whereOf(apps[id])}.`);
       else if (result.surface === "background")
         tell("Running in the background.");
       return true;
