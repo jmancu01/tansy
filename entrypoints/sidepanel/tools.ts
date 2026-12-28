@@ -50,7 +50,6 @@ import {
 import { parseTool } from "../../extension/parse.js";
 import { toolGuide } from "../../extension/prompt.js";
 import { checkUI } from "../../extension/ui/check.js";
-import { parseTool } from "../../extension/parse.js";
 import { loadToolUI } from "./tool-ui";
 import {
   command,
