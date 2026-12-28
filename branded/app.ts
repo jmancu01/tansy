@@ -34,6 +34,7 @@ export type App = {
   code: string;
   capabilities: string[];
   theme: Theme;
+  errors?: Record<string, string>; // what tk.why says, when it is not in English
   writes: string[]; // as "<service>:<operation>"
   pages?: boolean; // it needs Allow User Scripts for some of what it does
 };
@@ -533,6 +534,7 @@ export function readPackage(value: unknown, strict = false) {
       code: app.code,
       capabilities: app.capabilities,
       theme,
+      ...(app.errors ? { errors: app.errors } : {}),
       writes: services.flatMap(({ service, operations }) =>
         Object.values(operations)
           .filter((op) => op.effect === "write")

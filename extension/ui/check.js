@@ -1,3 +1,4 @@
+import { ERRORS } from '../errors.js';
 import { PARTS } from './registry.js';
 
 // Finds interface mistakes in a tool's markup and says how to fix each one. Works on text, so it runs in
@@ -44,5 +45,22 @@ export function checkUI(html, icons) {
   if (raw) add('raw-color', `The CSS uses a fixed colour (${raw}), which breaks dark mode and themes. Use a variable such as --ink, --surface, --line or --accent.`);
   const own = rules.find(r => TOKEN.test(r.name) || (/^font(-family)?$/.test(r.name) && !/var\(--(sans|mono)\)|inherit/.test(r.value)));
   if (own) add('own-look', `The CSS sets ${own.name}, so this app looks unlike the others. Remove it: the parts bring their shape, type and colour, and "theme" in the header is the only place to change them.`);
+  // What the script shows. It is read as text, so only patterns that are always wrong count.
+  const code = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].map(m => m[1]).join('\n').replace(/(^|[^:])\/\/.*$/gm, '$1').replace(/\btk\s*\.\s*log\([^;\n]*/g, '');
+  const calls = /\btk\s*\.\s*(integration|ai|fetch|page)\b/.test(code);
+  const looksUp = /\[\s*\w+\??\.message\s*\]/.test(code); // a table of its own sentences
+  if (calls && !/\btk\s*\.\s*why\b/.test(code) && !looksUp && /\.message\b(?!\s*[!=]==?)/.test(code))
+    add('raw-error', 'The script shows the message of an error, which is a code such as ACCESS_DENIED. Show tk.why(error) instead.');
+  if (/(\.toLocale(?:Date|Time)String|\bDateTimeFormat|\bRelativeTimeFormat)\(\s*(undefined|\[\s*\]|\))/.test(code))
+    add('no-language', 'A date is written in the language of the browser, which can differ from the rest of the app. Pass the language the app is written in, such as "en".');
+  // A date in another language tells that the app is in it, and tk.why has to follow.
+  const language = /(?:\.toLocale\w*String|\b(?:DateTime|Number|RelativeTime|List)Format)\(\s*['"`](?!en\b)([a-z]{2,3})\b/.exec(code)?.[1];
+  let errors = {}; try { errors = JSON.parse(/<!--\s*(?:tansy|toolsmith)\s*(\{[\s\S]*?\})\s*-->/.exec(html)[1]).errors ?? {}; } catch { /* parseTool says what is wrong with a header. */ }
+  const missing = Object.keys(ERRORS).filter(key => !errors[key]);
+  if (missing.length && (language || Object.keys(errors).length) && /\btk\s*\.\s*why\b/.test(code))
+    add('error-language', `tk.why speaks English in this app. Add "errors" to the header with these sentences in the language of the app: ${missing.join(', ')}.`);
+  const surface = /"surface"\s*:\s*"(\w+)"/.exec(/<!--\s*(?:tansy|toolsmith)\s*\{[\s\S]*?-->/.exec(html)?.[0] ?? '')?.[1];
+  if (/<!--\s*(?:tansy|toolsmith)/.test(html) && (surface ?? 'page') === 'page' && !/"ui"\s*:\s*false/.test(html) && rules.some(r => /^overflow(-y)?$/.test(r.name) && /auto|scroll/.test(r.value)))
+    add('own-scroll', 'The CSS gives part of the card its own scroll. The card already scrolls, and a second one cuts the edges of lists. Remove the overflow and the height that goes with it.');
   return found;
 }

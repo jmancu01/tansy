@@ -1,4 +1,5 @@
 import { isCapability } from './capabilities.js';
+import { ERRORS } from './errors.js';
 
 // Tools saved before the rename start with <!-- toolsmith {...} -->, and still load.
 const META = /<!--\s*(?:tansy|toolsmith)\s*(\{[\s\S]*?\})\s*-->/;
@@ -28,6 +29,9 @@ export function parseTool(html) {
   // Where a packaged template's integrations are documented, by integration id.
   const connect = Object.fromEntries(Object.entries(meta.connect ?? {})
     .filter(([, docs]) => typeof docs === 'string' && docs.startsWith('https://')));
+  // The sentences of tk.why in the language of the app.
+  const own = Object.entries(meta.errors ?? {}).filter(([key, text]) => Object.hasOwn(ERRORS, key) && typeof text === 'string' && text.trim());
+  const errors = own.length ? Object.fromEntries(own.map(([key, text]) => [key, text.trim().slice(0, 200)])) : undefined;
   const code = [...html.matchAll(SCRIPT)].map(s => s[1]).join('\n;\n');
   const markup = html.replace(META, '').replace(SCRIPT, '')
     .replace(/<!doctype[^>]*>|<\/?(html|head|body)\b[^>]*>|<meta\b[^>]*>|<title>[\s\S]*?<\/title>/gi, '').trim();
@@ -36,13 +40,16 @@ export function parseTool(html) {
     description: String(meta.description || ''),
     icon: typeof meta.icon === 'string' ? meta.icon : '',
     art: typeof meta.art === 'string' && meta.art.length <= 800 && ART.test(meta.art) ? meta.art : '',
-    surface, capabilities, connect, code, markup,
+    surface, capabilities, connect, code, markup, errors,
     matches,
     runAt: ['document_start', 'document_end', 'document_idle'].includes(meta.runAt) ? meta.runAt : 'document_idle',
     ui: meta.ui !== false,
     theme: meta.theme // checked where it is used: __ui.cleanTheme
   };
 }
+
+// Whether the patterns cover every website, however they are written.
+export const everywhere = patterns => patterns.some(p => /^(<all_urls>|(\*|https?):\/\/\*\/)/.test(p));
 
 // The same tool with some fields of its header changed.
 export const withHeader = (html, fields) => html.replace(META, (_, json) => `<!-- tansy ${JSON.stringify({ ...JSON.parse(json), ...fields })} -->`);

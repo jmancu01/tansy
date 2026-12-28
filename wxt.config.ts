@@ -30,6 +30,7 @@ const runtimeFiles = [
   "cloud.js",
   "parse.js",
   "capabilities.js",
+  "errors.js",
   "readers.js",
   "native.js",
   "brand.js",

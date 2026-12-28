@@ -2,6 +2,8 @@ import { checkActions } from '../shared/integrations/store.ts';
 import { CAPABILITIES, EVENTS, actionCapability, readerCapability } from './capabilities.js';
 import { readPage } from './readers.js';
 import { parseTool } from './parse.js';
+import { sp } from './brand.js';
+import { toolIcon } from './tool-icons.js';
 import { callIntegration } from '../shared/integrations/dispatch.ts';
 import { infer, getSettings } from './ai.js';
 import { nextHtmlApp, readHtmlApps, writeHtmlApps } from '../shared/catalog.ts';
@@ -97,7 +99,7 @@ export async function pageScripts(t, token) {
   })).catch(error => { sources = null; throw error; });
   const [uiSource, uiStyles, sdkSource] = await sources;
   const hasUI = t.ui || /\b(toast|confirm|busy|copy)\b/.test(t.code);
-  const meta = { id: t.id, token, name: t.name, ui: t.ui, markup: t.markup, theme: t.theme, css: hasUI ? uiStyles : '' };
+  const meta = { id: t.id, token, name: t.name, ui: t.ui, markup: t.markup, theme: t.theme, errors: t.errors, css: hasUI ? uiStyles : '', ...(t.ui && { icon: toolIcon(t.icon, 'page', 18, t.art), mark: sp.mark(20) }) };
   return [{ code: `${hasUI ? uiSource : ''}\n${sdkSource}\n__tansySdk.startPage(${JSON.stringify(meta)}, async function (tk, root, chrome) {\n${t.code}\n});` }];
 }
 const scriptId = id => 'tool:' + id;
@@ -184,8 +186,8 @@ function commitRuntime(state, changes) {
 }
 
 async function activate(t, changes) {
-  const { id, surface, markup, code, theme } = t;
-  const tool = { markup, code, theme };
+  const { id, surface, markup, code, theme, errors } = t;
+  const tool = { markup, code, theme, errors };
   const token = crypto.randomUUID();
   const { running = {}, tokens = {}, deferredPages = {} } = await local.get(['running', 'tokens', 'deferredPages']);
   // Let Chrome validate a replacement before disturbing the live copy.
@@ -214,12 +216,25 @@ async function activate(t, changes) {
   }
 }
 
+// Kept in memory only: it says where the person has been.
+const showCard = (id, site, open) => update(session, 'cards', cards => {
+  const sites = (cards[id] ||= {});
+  if (open) sites[site] = true; else delete sites[site];
+});
+// Whoever starts an app wants to see it, on the page in front of them.
+async function showHere({ id, surface, ui }) {
+  if (surface !== 'page' || !ui) return;
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (URL.canParse(tab?.url ?? '')) await showCard(id, new URL(tab.url).host, true);
+}
+
 async function run(id, updatedAt, owner) {
   const t = await getTool(id);
   if (updatedAt != null && updatedAt !== t.updatedAt) throw new Error('Tool changed. Review its permissions again.');
   const missing = await missingCaps(t);
   if (missing.length) return { needsApproval: missing, name: t.name, sites: t.matches, updatedAt: t.updatedAt };
   await checkCode(t);
+  await showHere(t);
   const result = await activate(t);
   if (t.surface === 'panel' && owner) {
     await update(session, 'panelOwners', owners => { owners[id] = owner; });
@@ -515,6 +530,13 @@ async function authenticatedCall(token, method, params = {}) {
     case 'store.get': return (await local.get(key))[key];
     case 'store.set': return local.set({ [key]: params.value });
     case 'store.remove': return local.remove(key);
+    // Whether the card of this app is open on a site. Closed until the person opens it.
+    case 'card': {
+      const site = String(params.host).slice(0, 255);
+      if (params.open === undefined) return !!(await session.get('cards')).cards?.[id]?.[site];
+      await showCard(id, site, params.open === true);
+      return;
+    }
     case 'log': return log(id, params.level, params.message);
     case 'stop': return stop(id);
     case 'fetch': {

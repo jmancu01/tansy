@@ -43,7 +43,7 @@ After code changes, run `pnpm run setup` again and reload Tansy on the extension
 - Setup installs a Node host in `~/Library/Application Support/Tansy` on macOS or `%LOCALAPPDATA%\Tansy` on Windows and registers it with Chrome through [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The host only accepts the Tansy extension origin.
 - For each full-access message the host starts the selected CLI without permission prompts: Claude Code with `--dangerously-skip-permissions`, Codex with `--dangerously-bypass-approvals-and-sandbox`. Both keep their normal tools, configuration and MCP servers, and also get the `tansy` MCP server.
 - The `tansy` MCP server relays tool calls through a private Unix socket on macOS or an authenticated named pipe on Windows to the host and over Native Messaging to the extension service worker. Each turn has its own connection and targets the tab selected at send time. Closing the panel detaches the view and leaves active connections running.
-  - `tool_guide` returns the SDK guide and, when available, the current HTML for a specific app.
+  - `tool_guide` returns the SDK guide and, when available, the current HTML for a specific app. It names the services chats can use, and those the person signed in to in an app they opened but chats cannot use yet.
   - `screenshot` captures the target only while it is visible.
   - `list_controls` lists visible buttons, links, tabs, disclosures and inputs with their state and selectors.
   - `inspect` describes one element: selector, box, visibility, attributes, state, styles, text, similar elements and subtree.
